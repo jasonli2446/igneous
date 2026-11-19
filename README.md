@@ -23,6 +23,7 @@ and a synthetic persona, an invented student's two years across every kind of so
 [Configuration](#configuration) ·
 [Command line](#command-line) ·
 [MCP server](#mcp-server) ·
+[LightRAG export](#lightrag-export) ·
 [Evaluation](#evaluation) ·
 [Troubleshooting](#troubleshooting) ·
 [Known limits](#known-limits) ·
@@ -138,8 +139,8 @@ privacy](#hosted-models-and-privacy) covers what this means in practice.
   computer and the web app's origin (`access.py`).
 - **The CLI** (`igneous`): everything the Sources page does, plus search, research, checks and exports.
 - **The MCP server** (`igneous mcp`): the graph as tools for Claude Code, Claude Desktop, Cursor or any MCP client.
-- **The LightRAG export** (`igneous export lightrag DIR`): the graph as LightRAG's custom knowledge graph
-  (`api/eval/README.md` measures it).
+- **The LightRAG export** (`igneous export lightrag FILE`): the graph's facts and the records each cites, as
+  LightRAG's custom knowledge graph ([LightRAG export](#lightrag-export); `api/eval/README.md` measures it).
 
 ## Requirements
 
@@ -516,7 +517,7 @@ uv run igneous schedule install                     # macOS: sync and rebuild ev
 
 uv run igneous search "from John Arnold in 2001"   # as the Search page does, with the filters it reads
 uv run igneous research "Brief me on Tidepool"      # a cited briefing from the research agent (paid)
-uv run igneous export lightrag ../data/kg.json     # the graph for LightRAG, from the opted-in sources
+uv run igneous export lightrag ../data/kg.json     # the graph and its evidence for LightRAG, from the opted-in sources
 
 uv run igneous persona generate ../data/persona     # the synthetic persona's exports (make persona does it all)
 uv run igneous sync persona                         # import them: only into igneous_persona or an empty database
@@ -585,6 +586,44 @@ holds through every rebuild, and nothing is ever written to a source. It is tagg
 client gives it when it connects (Claude Code's: `agent:claude-code`). The explorer shows the link with that origin
 ("Added by claude-code."), and **Remove** on it takes it out, with Undo. An agent can state facts only about you and
 about what it can see (what the opted-in records name), and never that two people are one.
+
+## LightRAG export
+
+`igneous export lightrag FILE` writes the graph as LightRAG's custom knowledge graph, which LightRAG loads with
+`insert_custom_kg` instead of extracting entities of its own. It carries what the graph knows, each fact citing its own
+evidence: the people and organizations messages mention and the topics they are about, life threads and projects,
+group conversations, organizations and schools, who took part in what and what is part of what, introductions,
+commitments and decisions. Hidden nodes, links that were dropped and facts with no record a model may read are left
+out.
+
+LightRAG sends what it loads to its model, so the export holds only what a hosted model may read
+([What a model may read](#what-a-model-may-read)): text from records in the sources in `IGNEOUS_LLM_SOURCES`, and names
+of what those records name. Use the Enron demo or the persona for anything you share, never personal data.
+
+```bash
+cd api
+IGNEOUS_LLM_SOURCES=email uv run igneous export lightrag ../data/kg.json
+uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/kg.json --load-only
+```
+
+- Exporting makes no model call and changes nothing in the database. `--limit N` keeps the facts the newest N records
+  support, from any source.
+- A fact cites the chunk of its record that holds its quoted span, or else the one that names its two ends. A record
+  that search doesn't index (a LinkedIn profile) is chunked for the export alone.
+- LightRAG keeps one relationship per pair of entities, so the facts about a pair share it: its description says each
+  one, and when they cite different records, it cites a bundle of their excerpts, each with where it came from. Two
+  things with the same name stay apart, each named with its type and id.
+- Loading makes no model call: LightRAG takes the entities and relationships as they are and embeds them on this
+  computer. A question costs LightRAG's calls to the model, for its keywords and its answer. `--context-only`, with the
+  entity to look up named by `--keyword`, shows what it retrieves without any call:
+
+```bash
+uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/kg.json \
+  "Who worked on <project>?" --context-only --keyword "<project>"
+```
+
+`tests/test_lightrag.py` checks the export; run it with LightRAG installed to check LightRAG's own loader and
+retrieval on it too: `uv run --with lightrag-hku==1.5.7 python -m pytest -q tests/test_lightrag.py`.
 
 ## Evaluation
 
