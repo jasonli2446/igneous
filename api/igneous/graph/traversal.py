@@ -508,14 +508,20 @@ def connection(s: Session, ids_a: list[int], ids_b: list[int], named: dict[str, 
         if not frontier:
             break
         # One step out from the frontier, through nodes that may be shown and aren't hubs (a mass mail, a big org).
+        # Each node reached is checked once, however many edges reach it, and its links are counted only up to the
+        # limit: a person with thousands of messages costs no more than one with a few hundred.
         layer = s.execute(text(f"""
-            WITH step AS (
+            WITH step AS MATERIALIZED (
                 SELECT e.*, CASE WHEN e.src = ANY(:f) THEN e.dst ELSE e.src END AS other FROM edges e
-                WHERE (e.src = ANY(:f) OR e.dst = ANY(:f)) AND e.type NOT IN ('HAS_CHUNK', 'SAME_AS'))
-            SELECT {edge_cols} FROM step e JOIN nodes o ON o.id = e.other
-            WHERE e.other = ANY(:goal)
-               OR ({shown('o')} AND (SELECT count(*) FROM (SELECT 1 FROM edges x WHERE x.src = e.other OR x.dst = e.other
-                                                          LIMIT :fan + 1) d) <= :fan)
+                WHERE (e.src = ANY(:f) OR e.dst = ANY(:f)) AND e.type NOT IN ('HAS_CHUNK', 'SAME_AS')),
+            passable AS (
+                SELECT o.id FROM (SELECT DISTINCT other FROM step) st JOIN nodes o ON o.id = st.other
+                WHERE o.id = ANY(:goal)
+                   OR ({shown('o')} AND (SELECT count(*) FROM (
+                           (SELECT 1 FROM edges x WHERE x.src = o.id LIMIT :fan + 1)
+                           UNION ALL (SELECT 1 FROM edges x WHERE x.dst = o.id AND x.src <> o.id LIMIT :fan + 1)) d)
+                       <= :fan))
+            SELECT {edge_cols} FROM step e JOIN passable p ON p.id = e.other
             ORDER BY e.id LIMIT 4000
         """), {"f": frontier, "goal": ids_b, "fan": PATH_FANOUT}).mappings().all()
         nxt = []

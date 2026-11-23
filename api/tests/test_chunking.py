@@ -173,6 +173,49 @@ def test_every_source_is_embedded_locally_and_each_vector_names_its_model(db, mo
     assert embed.run(db) == 0
 
 
+def test_each_window_is_embedded_shortest_first_and_a_stopped_run_keeps_its_batches(db, monkeypatch):
+    import pytest
+    from sqlalchemy import text
+
+    from igneous.rag import embed
+
+    monkeypatch.setattr(embed, "BATCH", 2)
+    monkeypatch.setattr(embed, "WINDOW", 2)  # windows of four chunks, in id order
+    sid, nid = _record(db, "fs", "a.md", "a.md", "text")
+    for word in ("a" * 9, "b" * 3, "c" * 7, "d", "e" * 5, "f" * 2):
+        db.execute(text("INSERT INTO chunks (source_item_id, node_id, ord, text) VALUES (:i, :n, :o, :t)"),
+                   {"i": sid, "n": nid, "o": len(word), "t": word})
+    calls: list[list[str]] = []
+
+    def stops_on_the_second_batch(texts):
+        calls.append(texts)
+        if len(calls) == 2:
+            raise RuntimeError("stopped")  # the process stopping mid-window
+        return [[0.1] * embed.DIM for _ in texts]
+
+    monkeypatch.setattr(embed, "embed_texts", stops_on_the_second_batch)
+    with pytest.raises(RuntimeError, match="stopped"):
+        embed.run(db)
+    db.rollback()
+    # The model pads a batch to its longest text: the first window's two shortest went first, and stayed.
+    assert calls == [["d", "bbb"], ["ccccccc", "aaaaaaaaa"]]
+    assert db.execute(text("SELECT text FROM chunks WHERE embedding IS NOT NULL ORDER BY 1")).scalars().all() == [
+        "bbb", "d"]
+    calls.clear()
+    monkeypatch.setattr(embed, "embed_texts", lambda texts: calls.append(texts) or [[0.1] * embed.DIM for _ in texts])
+    assert embed.run(db) == 4  # the rest, each embedded once
+    assert calls == [["ff", "eeeee"], ["ccccccc", "aaaaaaaaa"]]
+    assert db.execute(text("SELECT count(*) FROM chunks WHERE embedding IS NULL")).scalar() == 0
+
+
+def test_long_chunks_go_in_smaller_batches(monkeypatch):
+    from igneous.rag import embed
+
+    monkeypatch.setattr(embed, "BATCH", 3)
+    monkeypatch.setattr(embed, "BATCH_CHARS", 10)  # characters once padded to a batch's longest
+    assert embed.batches(["a", "bb", "ccc", "dddd", "eeeeeeeee", "f" * 12]) == [[0, 1, 2], [3], [4], [5]]
+
+
 def test_a_model_of_another_dimension_is_refused_before_anything_is_written(db, monkeypatch):
     import pytest
     from sqlalchemy import text
