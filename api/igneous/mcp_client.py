@@ -7,9 +7,10 @@ the server reads the database's password from api/.env and the model key from th
 
 `check` starts that same command as a client would, calls each tool once over the protocol with arguments it takes from
 the answers before (the owner from `me`, their closest node, a record of it, the person they are closest to), and
-reports each call's time and outcome. `ask` calls a paid model, so it runs only when asked for. The tools that add to
-the graph (`remember` and `link`, served with writes on) are listed, never called: a check changes nothing. The calls
-also bring what the tools read into the database's memory, so the first question of a demo doesn't wait on the disk.
+reports each call's time and outcome. `ask` and `research` call a paid model (`PAID`), so they run only when asked for.
+The tools that add to the graph (`remember` and `link`, served with writes on) are listed, never called: a check
+changes nothing. The calls also bring what the tools read into the database's memory, so the first question of a demo
+doesn't wait on the disk.
 """
 import asyncio
 import json
@@ -21,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 WRITES = frozenset({"remember", "link"})  # the tools that add to the graph (IGNEOUS_MCP_WRITE): `check` never calls
+PAID = frozenset({"ask", "research"})  # the tools that call the hosted model
+
 
 
 def command(database: str | None = None, sources: str | None = None, write: bool | None = None) -> list[str]:
@@ -94,7 +97,7 @@ def _people(answer) -> list[int]:
     return found
 
 
-async def _calls(target, ask: bool, query: str | None) -> list[Call]:
+async def _calls(target, paid: bool, query: str | None) -> list[Call]:
     from mcp import Client
 
     out: list[Call] = []
@@ -135,16 +138,17 @@ async def _calls(target, ask: bool, query: str | None) -> list[Call]:
             if people:
                 await call("topics", person_node_id=people[0], limit=3)
         await call("search", query=query or "meeting", k=5)
-        if ask:
+        if paid:
             await call("ask", question=query or "What happened most recently?")
+            await call("research", question=f"Brief me on {query}." if query else "What am I working on now?")
         called = {c.tool for c in out}
-        for tool in sorted(listed - called - ({"ask"} if not ask else set())):
+        for tool in sorted(listed - called - (set() if paid else PAID)):
             out.append(Call(tool, {}, 0.0, None, "served; not called: it adds to the graph" if tool in WRITES
                             else "not called: no node or record is shared to call it with"))
     return out
 
 
-def check(target=None, database: str | None = None, sources: str | None = None, ask: bool = False,
+def check(target=None, database: str | None = None, sources: str | None = None, paid: bool = False,
           query: str | None = None, write: bool | None = None) -> list[Call]:
     """Call every tool once through `target` (an in-process server in tests), else the server `command` starts. The
     tools that write are listed, never called."""
@@ -153,4 +157,4 @@ def check(target=None, database: str | None = None, sources: str | None = None, 
 
         exe, *args = command(database, sources, write)
         target = StdioServerParameters(command=exe, args=args)
-    return asyncio.run(_calls(target, ask, query))
+    return asyncio.run(_calls(target, paid, query))

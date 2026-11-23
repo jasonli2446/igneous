@@ -51,13 +51,13 @@ What is in them, so you know what to click:
    make web                         # :3000
    ```
 6. **Register the MCP server once** (user scope, so every new Claude Code session has it), a second one on the
-   Enron database for Ask at scale (prompt 7), and a third that may add facts (prompt 8):
+   Enron database for Ask at scale (prompt 8), and a third that may add facts (prompt 9):
    ```bash
    cd api
    uv run igneous mcp install --database igneous_persona --sources email,fs,takeout,gcal,linkedin,ai_chats,vcard
    uv run igneous mcp install --name igneous-enron --database igneous --sources email
    uv run igneous mcp install --name igneous-write --database igneous_persona --sources email,fs,takeout,gcal,linkedin,ai_chats,vcard --write
-   uv run igneous connect bedrock     # for `ask` only: the model key, saved where the server finds it
+   uv run igneous connect bedrock     # for `ask` and `research`: the model key, saved where the server finds it
    claude mcp list | grep igneous     # -> ✔ Connected, three times
    ```
    The persona's documents also need `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true` in `api/.env` (step 2). Nothing
@@ -66,8 +66,9 @@ What is in them, so you know what to click:
    (for example a stale `figma` entry) shows as one failed "waiting for MCP servers" step at the start of the session.
    Remove or disable it before recording.
 8. **Check it.** `uv run igneous mcp check --database igneous_persona --sources email,fs,takeout,gcal,linkedin,ai_chats,vcard`
-   starts the server as Claude Code does and calls every tool once (add `--ask` to try `ask`, which costs a model
-   call). It also brings what the tools read into the database's memory, so the first prompt doesn't wait on the disk.
+   starts the server as Claude Code does and calls every tool once (add `--paid` to try `ask` and `research`, which
+   cost model calls). It also brings what the tools read into the database's memory, so the first prompt doesn't wait
+   on the disk.
 
 ## 1. What Igneous is (1–1.5 min)
 
@@ -120,6 +121,7 @@ What is in them, so you know what to click:
 | `timeline`, `commitments` | Dated activity or a pair's history, and the promises found in a node's records |
 | `search` | Keyword + semantic search over the shared records (skips browsing history unless asked) |
 | `ask` | A cited answer from the text, or "can't answer" |
+| `research` | A cited briefing: Igneous's own agent reads the graph with the tools above, then writes people and their parts, a timeline and open items, every statement citing records it read |
 | `remember`, `link` | Only on a server registered with `--write`: add a fact the agent was told or found, shown in the explorer as added by it, with Remove and Undo |
 
 Everything a tool returns reaches the agent's model, so it carries text and names only from the sources opted in
@@ -171,13 +173,23 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
    Expect: `find` comes back empty for Tokyo and nothing `search` returns mentions it (semantic search still returns
    its nearest records), and it says there's no record of it, with no invented citations.
 
-7. **Ask at scale** (the Enron corpus, `igneous-enron`):
+7. **Research** (shows Igneous's own agent; needs the model key, about two minutes the first time):
+   > Using igneous, research: brief me on the Tidepool project.
+
+   Expect, from what the persona's records hold: Rafael Ortiz, who builds it with Mira, and Hannah Brooks of the city's
+   parks department, who piloted it; a timeline from its start in February 2025 through the CSV importer (March 2025),
+   the city's sampling data (September 2025) and the 2026 pilot; what is still open; every statement citing item_ids,
+   and `checked` showing nothing cited that the agent didn't read. Asked again, it answers at once from the stored
+   briefing. `uv run igneous research "Brief me on the Tidepool project"` prints each step as it happens. This prompt
+   has not been run with the model yet: run it once before recording.
+
+8. **Ask at scale** (the Enron corpus, `igneous-enron`):
    > Using igneous-enron, ask: what is the deadline for Phillip, Tim and Yevgeny to respond with approval on the revised high level design?
 
    Expect: `ask` answers "COB 10/23" and cites the email it comes from: question q002 of the Enron gold set
    (`api/eval/questions.jsonl`), answered in the demo mailbox `make demo` reads.
 
-8. **Remember something** (`igneous-write`, the server registered with `--write` in setup step 6):
+9. **Remember something** (`igneous-write`, the server registered with `--write` in setup step 6):
    > Using igneous-write: remember that Dana Kimura comes to my Thursday board game night.
 
    Expect: `find` (Dana) → `remember` with a new project "Board game night" (kind hobby). In the explorer, open Dana:
