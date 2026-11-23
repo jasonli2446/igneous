@@ -39,6 +39,7 @@ from igneous.connectors.mac_contacts import SOURCES as CONTACT_DBS
 from igneous.connectors.mac_contacts import norm_phone
 from igneous.connectors.macos import read_only
 from igneous.graph import identity
+from igneous.graph.derived import added_sql
 from igneous.graph.identity import OWNER_KEY, OWNER_NAME, self_id
 from igneous.graph.organizations import PERSONAL_DOMAINS
 
@@ -313,9 +314,9 @@ def run(s: Session) -> dict:
 
     s.execute(text("DELETE FROM edges WHERE type = 'SAME_AS' AND extractor = :ex"), {"ex": EXTRACTOR})
     me = self_id(s)
-    built = me is not None and s.execute(text("""
+    built = me is not None and s.execute(text(f"""
         SELECT EXISTS (SELECT 1 FROM spine_node_support WHERE node_id = :me)
-            OR EXISTS (SELECT 1 FROM edges WHERE (src = :me OR dst = :me) AND extractor = 'user')
+            OR EXISTS (SELECT 1 FROM edges WHERE (src = :me OR dst = :me) AND {added_sql('extractor')})
     """), {"me": me}).scalar()
     if found or built:
         me = s.execute(text("""

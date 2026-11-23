@@ -11,6 +11,7 @@ import sys
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp_agents import as_agent, facts_recorded, writes  # noqa: F401
 from mixed_sources import PRIVATE, T0, _edge, _item, _named, _node, build, chat_only_name, wipe
 from pipeline_data import local_models  # noqa: F401
 from sqlalchemy import text
@@ -82,18 +83,52 @@ def test_no_tool_discloses_text_or_names_outside_the_opt_in(graph):
         assert not [marker for marker in PRIVATE if marker in answer], (tool, args, answer)
 
 
-def test_a_link_you_add_never_names_its_ends(graph):
-    """Pat and Pat's trip, known only from texts, linked by you to opted-in mail: every tool still withholds them."""
+@pytest.mark.parametrize("by", ["user", "agent:helper"])
+def test_a_fact_you_or_an_agent_add_never_names_its_ends(graph, by):
+    """Pat and Pat's trip, known only from texts, linked to opted-in mail by you or an agent: every tool still
+    withholds them."""
     g = graph
     with SessionLocal() as s:
-        _edge(s, g["pat"], g["items"]["g0"], "RELATED_TO", "user")
-        _edge(s, g["items"]["g1"], g["pat_only"], "RELATED_TO", "user")
+        _edge(s, g["pat"], g["items"]["g0"], "RELATED_TO", by)
+        _edge(s, g["items"]["g1"], g["pat_only"], "RELATED_TO", by)
         s.commit()
     assert call("find", name="Pat")["results"] == []
     assert call("why_connected", a=g["pat"], b=g["items"]["g0"])["a"]["name"] is None
     for tool, args in every_call(g):
         answer = said(tool, **args)
         assert not [marker for marker in PRIVATE if marker in answer], (tool, args, answer)
+
+
+@pytest.mark.usefixtures("writes")
+def test_the_write_tools_name_only_what_the_opt_in_shares(graph, monkeypatch):
+    """`remember` and `link` (served with writes on): a fact about what the client may not name is refused, and an
+    answer names its ends only as any answer does."""
+    g = graph
+    hidden = as_agent("remember", subject=g["pat"], relation="INVOLVED_IN", object=g["atlas"], note="Pat went")
+    assert "isn't shared with you" in hidden["error"] and facts_recorded() == []
+    linked = as_agent("link", a=g["sam"], b=g["atlas"], why="Sam leads the Atlas demo")
+    assert (linked["from"]["name"], linked["to"]["name"], linked["by"]) == ("Sam Shared", "Atlas", "agent:claude-code")
+    new = as_agent("remember", agent="Cursor", subject=g["me"], relation="INVOLVED_IN",
+                   object={"name": "Board games", "kind": "hobby"}, note="the user plays on Fridays")
+    assert new["by"] == "agent:Cursor" and new["to"]["new"] and "name" not in new["to"]
+    answers = [json.dumps(a) for a in (hidden, linked, new)]
+    # What the facts brought in is named only as any name is: here, by no record the client may read.
+    found = as_agent("find", name="Board games")
+    assert found["results"] == [] and found["withheld"]["nodes"] == {"Project": 1}
+    answers += [json.dumps(as_agent(t, **a)) for t, a in (("open_node", {"node_id": g["me"]}),
+                                                         ("why_connected", {"a": g["me"], "b": new["to"]["node_id"]}),
+                                                         ("why_connected", {"a": g["sam"], "b": g["atlas"]}))]
+    assert not [m for a in answers for m in PRIVATE if m in a]
+    # With nothing opted in, only the user and new things can be stated about, and nothing is named.
+    monkeypatch.setattr(settings, "llm_sources", "")
+    assert "isn't shared with you" in as_agent("link", a=g["sam"], b=g["atlas"], why="again")["error"]
+    owner = as_agent("remember", subject=g["me"], relation="RELATED_TO", object={"name": "Climbing"}, note="it's hers")
+    assert owner["from"] == {"node_id": g["me"], "type": "Person", "name": None}
+    assert owner["withheld"]["nodes"] == {"Person": 1}
+    assert [(k, t, by) for k, t, by in facts_recorded()] == [
+        (["Person:email:sam@shared.test", "Project:thread:atlas"], "RELATED_TO", "agent:claude-code"),
+        (["Person:me", "Project:added:board games"], "INVOLVED_IN", "agent:Cursor"),
+        (["Person:me", "Project:added:climbing"], "RELATED_TO", "agent:claude-code")]
 
 
 def test_a_name_only_a_record_outside_the_opt_in_gave_stays_withheld(graph):

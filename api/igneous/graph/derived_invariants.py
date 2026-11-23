@@ -19,7 +19,7 @@
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from igneous.graph.derived import STATED, blocked_sql, follow, rejections
+from igneous.graph.derived import blocked_sql, follow, inferred, rejections
 from igneous.graph.invariants import Violation
 
 
@@ -32,8 +32,8 @@ def rejected_pair_violations(s: Session) -> list[Violation]:
                       message=f"{r.type} ({r.extractor}) joins a pair you said is wrong")
             for r in s.execute(text(f"""
                 SELECT e.id, e.src, e.dst, e.type, e.extractor FROM edges e
-                WHERE e.extractor <> ALL(:stated) AND {blocked_sql('e.src', 'e.dst')} ORDER BY e.id
-            """), {"stated": list(STATED), "blocked": blocked})]
+                WHERE {inferred('e.extractor')} AND {blocked_sql('e.src', 'e.dst')} ORDER BY e.id
+            """), {"blocked": blocked})]
 
 
 def registry_violations(s: Session) -> list[Violation]:
@@ -145,10 +145,10 @@ def one_thing_violations(s: Session) -> list[Violation]:
     return joined + unmerged + outside + [
         Violation(code="evidence_is_member", edge_id=r.id, details={"src": r.src, "dst": r.dst},
                   message="a record is a Project's evidence and one of its members at once")
-        for r in s.execute(text("""
+        for r in s.execute(text(f"""
             SELECT e.id, e.src, e.dst FROM edges e
-            JOIN edges m ON m.src = e.src AND m.dst = e.dst AND m.type = 'PART_OF' AND m.extractor <> ALL(:stated)
-            WHERE e.type = 'RELATED_TO' AND e.props->>'role' = 'evidence' ORDER BY e.id"""), {"stated": list(STATED)})]
+            JOIN edges m ON m.src = e.src AND m.dst = e.dst AND m.type = 'PART_OF' AND {inferred('m.extractor')}
+            WHERE e.type = 'RELATED_TO' AND e.props->>'role' = 'evidence' ORDER BY e.id"""))]
 
 
 def check(s: Session) -> list[Violation]:

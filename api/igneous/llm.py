@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from igneous import source_catalog
 from igneous.config import settings
+from igneous.graph.derived import added_sql
 from igneous.graph.identity import members_sql as identity_members
 from igneous.providers import LLMDisabled, ProviderError, ProviderUnavailable, bedrock_key, chat
 
@@ -89,9 +90,9 @@ def visible_nodes(s: Session, ids, sources: frozenset[str] | None = None) -> set
     return set(nameable(s, ids, sources))
 
 
-# The edges a record states: all but a link you added ("+ Connect to…", extractor 'user'), which is your word, not
-# something any record says, so it never makes either of its ends appear in a record.
-_STATED_BY_RECORDS = "e.extractor <> 'user'"
+# The edges a record states: all but a fact you or an agent added (graph/facts.py: extractor 'user' or 'agent:<name>'),
+# which is someone's word, not something any record says, so it never makes either of its ends appear in a record.
+_STATED_BY_RECORDS = f"NOT {added_sql('e.extractor')}"
 # The records a node appears in (the node's own record, the record of an edge a record states or of the node at its
 # other end, such an edge's evidence), from allowed sources, as EXISTS clauses over `m`; `{match}` narrows the record
 # `si`.
@@ -119,12 +120,13 @@ def _named_elsewhere(type_: str, props: dict, own_record_allowed: bool, given: b
     """Whether a node's name came from outside the allowed records it appears in, so the name itself must be found
     there: a person's, unless an allowed record gave them exactly that name (`given`: a mail header, or a card or
     LinkedIn connection whose source is allowed; never a calendar invite or chat that isn't, your resume, or another
-    identity's name shown for them); any organization's (contact cards, LinkedIn, your resume, a domain's signatures);
-    a Project named by your resume or by you; a chat or folder (named by its own source, which may not be allowed)."""
+    identity's name shown for them); any organization's (contact cards, LinkedIn, your resume, a domain's signatures, a
+    fact); a Project named by your resume, by you or by an agent (a fact brought it in: graph/facts.py); a chat or
+    folder (named by its own source, which may not be allowed)."""
     if type_ == "Person":
         return not given
     if type_ == "Project":
-        return bool(props.get("renamed")) or props.get("named_from") in ("profile", "you")
+        return bool(props.get("renamed")) or props.get("named_from") in ("profile", "you") or "added_by" in props
     if type_ == "Organization":
         return True
     return not own_record_allowed
@@ -134,8 +136,8 @@ def nameable(s: Session, ids, sources: frozenset[str] | None = None) -> dict[int
     """The nodes among `ids` a prompt may name, each with the name it may use.
 
     A node qualifies when it appears in a record from an allowed source: its own record, the record of an edge a
-    record states or of the node at that edge's other end, or that edge's evidence (a link you added is your word,
-    not a record's, so it never counts); for a person, any of their identities' records. Its name must be grounded in
+    record states or of the node at that edge's other end, or that edge's evidence (a fact you or an agent added is
+    someone's word, not a record's, so it never counts); for a person, any of their identities' records. Its name must be grounded in
     such records too: read from them (a calendar title, a term found in them; for a person, a name one of them gave
     them, such as a sender's display name) or given by a model that read only them (a judged thread). A name that
     came from elsewhere (`_named_elsewhere`: a person's from a calendar invite or chat whose source isn't allowed, a
