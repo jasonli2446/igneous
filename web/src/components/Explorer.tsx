@@ -398,13 +398,12 @@ export default function Explorer() {
   }
 
   // A connection you made: drawn once it applies, hanging off the node whose panel you made it in, with the other end
-  // joining the graph if it wasn't on it. Undo takes it away again (a Project put under a Project, which has no
-  // correction of its own, is taken out instead).
+  // joining the graph if it wasn't on it. Undo takes it away again; one you had made before stands, with no Undo here.
   async function linked(from: number, other: Thing, answer: LinkAdded) {
-    const { id, src, dst, type, override_id: overrideId } = answer;
+    const { id, src, dst, type, override_id: overrideId, already } = answer;
     const key = linkKey(src, dst, type);
-    const undo = overrideId !== null ? () => api.undoCorrection(overrideId) : id !== null ? () => api.removeLink(id) : undefined;
-    setToast({ text: `Connected to ${other.name}.`, undo, link: { key, shown: true },
+    setToast({ text: already ? `Already connected to ${other.name}.` : `Connected to ${other.name}.`,
+      undo: already ? undefined : () => api.undoCorrection(overrideId), link: { key, shown: true },
       note: answer.applied === "now" ? undefined : answer.note });
     // The other end as the graph draws it: on screen already, or read now (only for the centre it was made on).
     const mine = generation.current;

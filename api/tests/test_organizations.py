@@ -355,8 +355,8 @@ def test_your_name_for_its_thread_your_link_and_your_verdict_follow_an_organizat
     pipeline.run(db)
     thread = node_id(db, "backbone:acme.test")
     renamed = client.post(f"/graph/entity/{thread}/rename", json={"name": "Acme (my first job)"}).json()
-    added = client.post("/graph/link", json={"src": node_id(db, "dee@else.test"), "dst": node_id(db, "acme.test"),
-                                             "type": "WORKED_AT"}).json()
+    added = client.post("/facts", json={"subject": node_id(db, "dee@else.test"), "relation": "WORKED_AT",
+                                        "object": node_id(db, "acme.test")}).json()
     assert client.post("/graph/edge/confirm", json={"edge": link(db, "cy@acme.test")}).status_code == 200
     card(db, "acct/people/3", "Ana Ames", emails=["ana@acme.test"], orgs=["Acme Robotics"])
     for _ in range(2):
@@ -413,8 +413,8 @@ def test_a_thread_you_put_under_an_organizations_thread_stays_there_alone_when_t
                        SELECT n.id, :p, 'PART_OF', 'threads', n.source_item_id FROM nodes n
                        WHERE n.type = 'Message' AND n.name LIKE 'Re: Plan%'"""), {"p": project})
     db.commit()
-    added = client.post("/graph/link", json={"src": project, "dst": node_id(db, "backbone:acme.test"),
-                                             "type": "PART_OF"}).json()
+    added = client.post("/facts", json={"subject": project, "relation": "PART_OF",
+                                        "object": node_id(db, "backbone:acme.test")}).json()
     assert added["applied"] == "now"
     card(db, "acct/people/3", "Ana Ames", emails=["ana@acme.test"], orgs=["Acme Robotics"])
     for _ in range(2):

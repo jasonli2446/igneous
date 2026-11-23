@@ -3,9 +3,10 @@
 Reads: GET /graph/entity/{id} (with the corrections that shape it, for undo), GET /graph/suggestions (links the
 verifier was unsure about). Corrections: rename, hide, merge and unlink a Project (POST /graph/entity/{id}/...), "This
 is wrong" and "This is right" on any derived link (POST /graph/edge/wrong, /graph/edge/confirm), "same person" and
-"not the same person" (POST /graph/person/{id}/merge, /split), a connection you add or take out again (POST
-/graph/link, DELETE /graph/link/{id}), and undo of any of them (DELETE /overrides/{id}). Two people become one only
-through "same person", never through an added connection.
+"not the same person" (POST /graph/person/{id}/merge, /split), a fact you or an agent add (POST /facts,
+graph/facts.py: a connection, to something new if need be) and a link someone added taken out again (DELETE
+/graph/link/{id}), and undo of any of them (DELETE /overrides/{id}). Two people become one only through "same
+person", never through a fact.
 
 Each correction is an intent (graph/corrections.py): recorded at once by natural keys, then applied to the published
 graph in place, or by the final step of a rebuild. Every answer says which: {"applied": "now"}; {"applied":
@@ -15,13 +16,15 @@ the override id that undoes it. Those that add, remove or bring back links, and 
 touched (each end an identity head, as the explorer shows it) whether a link joins the two once they apply (`pairs`:
 [{a, b, still_linked}], still_linked null until then). No correction is refused because a rebuild is running.
 """
+from typing import Annotated, Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from igneous.db import get_session
-from igneous.graph import corrections, overrides
+from igneous.graph import corrections, facts, overrides
 from igneous.graph.corrections import apply_now, recording
 from igneous.graph.derived import merges, rekeyed
 from igneous.graph.visibility import group_conversation, not_service, shown
@@ -114,6 +117,7 @@ def entity(node_id: int = Path(ge=1), items: int = Query(30, ge=1, le=200), s: S
     return {"id": p["id"], "name": p["name"], "key": p["key"], "aliases": _aliases(props, p["name"]),
             "kind": props.get("kind"), "start": props.get("start"), "end": props.get("end"), "role_of": role_of,
             "anchors": props.get("anchors", []), "hidden": bool(props.get("hidden")),
+            "added_by": props.get("added_by"),  # a project a fact brought in: 'user' or 'agent:<name>'
             "people": people, "groups": groups, "events": events, "items": rows[:items],
             "counts": {"people": len(people), "groups": len(groups), "events": len(events), "items": len(rows)},
             "corrections": shaped}
@@ -167,14 +171,14 @@ def merge(node_id: int, body: MergeBody, s: Session = Depends(get_session)):
 @router.post("/graph/entity/{node_id}/unlink")
 def unlink(node_id: int, body: UnlinkBody, s: Session = Depends(get_session)):
     """Drop one item or person from this entity, and keep it dropped across rebuilds."""
-    from igneous.graph.derived import STATED
+    from igneous.graph.derived import inferred
 
     _project(s, node_id)
     with recording(s):
-        eid = s.execute(text("""
+        eid = s.execute(text(f"""
             SELECT id FROM edges WHERE src=:m AND dst=:p AND type IN ('PART_OF','INVOLVED_IN')
-                AND extractor <> ALL(:stated) ORDER BY id LIMIT 1
-        """), {"m": body.node, "p": node_id, "stated": list(STATED)}).scalar()
+                AND {inferred('extractor')} ORDER BY id LIMIT 1
+        """), {"m": body.node, "p": node_id}).scalar()
         if eid is None:
             raise HTTPException(404, "That isn't linked to this entity")
         result = corrections.reject(s, eid)
@@ -316,19 +320,6 @@ def split_people(body: SplitBody, node_id: int = Path(ge=1), s: Session = Depend
     return _settled(s, result)
 
 
-# How two kinds of thing can be connected, in plain words (the add-a-connection menu), and the edge each means.
-RELATIONS = {
-    ("Person", "Project"): [("went on it / took part", "INVOLVED_IN"), ("connected to it", "RELATED_TO")],
-    ("Project", "Project"): [("part of it", "PART_OF"), ("related to it", "RELATED_TO")],
-    ("Project", "Organization"): [("done at / for it", "PART_OF")],
-    ("Person", "Organization"): [("worked or studied there", "WORKED_AT"), ("is part of it", "MEMBER_OF")],
-    ("Thread", "Project"): [("this chat is about it", "PART_OF")],
-    ("Event", "Project"): [("part of it", "PART_OF")],
-    ("File", "Project"): [("part of it", "PART_OF")],
-    ("Message", "Project"): [("part of it", "PART_OF")],
-}
-
-
 def _type(s: Session, node_id: int) -> str:
     kind = s.execute(text("SELECT type FROM nodes WHERE id = :i"), {"i": node_id}).scalar()
     if kind is None:
@@ -338,60 +329,61 @@ def _type(s: Session, node_id: int) -> str:
 
 @router.get("/graph/link/options")
 def link_options(a: int = Query(ge=1), b: int = Query(ge=1), s: Session = Depends(get_session)):
-    """The plain-language ways two things can be connected (either direction), for the add-connection menu. Never
-    "same person": two people become one only through POST /graph/person/{id}/merge. 404 for an unknown node, 422
-    for a node and itself."""
+    """The plain-language ways two things can be connected (either direction), for the add-connection menu: each a
+    `relation` POST /facts takes from `src` to `dst`. Never "same person": two people become one only through POST
+    /graph/person/{id}/merge. 404 for an unknown node, 422 for a node and itself."""
     if a == b:
         raise HTTPException(422, "Pick two different things to connect")
     ta, tb = _type(s, a), _type(s, b)
-    out = [{"label": lbl, "type": t, "src": a, "dst": b} for lbl, t in RELATIONS.get((ta, tb), [])]
-    out += [{"label": lbl, "type": t, "src": b, "dst": a} for lbl, t in RELATIONS.get((tb, ta), [])]
-    return {"options": out or [{"label": "related", "type": "RELATED_TO", "src": a, "dst": b}]}
+    return {"options": [{"label": label, "type": t, "src": a if forward else b, "dst": b if forward else a}
+                        for label, t, forward in facts.options(ta, tb)]}
 
 
-class LinkBody(BaseModel):
-    src: int
-    dst: int
-    type: str
-    note: str | None = None
+class NewThing(BaseModel):
+    """Something the graph doesn't have yet, which the fact brings in."""
+    name: str = Field(min_length=1, max_length=facts.NAME_MAX)
+    type: Literal["Project", "Organization"] = "Project"
+    kind: str | None = Field(None, max_length=facts.KIND_MAX)  # a project's: hobby, trip, class, job, project...
 
 
-@router.post("/graph/link")
-def add_link(body: LinkBody, s: Session = Depends(get_session)):
-    """Add a connection you know about: stored as yours (extractor 'user'), never checked or dropped by the AI, kept
-    on every rebuild by natural keys (a Project under a Project is stated hierarchy, which the threads stage builds
-    on). Only what the menu offers: two people become one through POST /graph/person/{id}/merge, never a link. `id`:
-    the link in the graph once applied (null until then); `override_id` undoes it (null for a Project under a
-    Project, which DELETE /graph/link/{id} takes out); `pairs`: the two ends, joined once it applies, as every
-    correction that adds or takes out links answers."""
-    if body.src == body.dst:
-        raise HTTPException(422, "Pick two different things to connect")
-    with recording(s):
-        ends = {r.id: r for r in s.execute(text(
-            "SELECT id, type, type || ':' || key AS k FROM nodes WHERE id = ANY(:i)"), {"i": [body.src, body.dst]})}
-        if body.src not in ends or body.dst not in ends:
-            raise HTTPException(404, "No such node")
-        ta, tb = ends[body.src].type, ends[body.dst].type
-        if body.type == "SAME_AS":
-            raise HTTPException(400, "Two people become one through 'same person' (POST /graph/person/{id}/merge)")
-        # Only what the menu offers for these two kinds of thing (#181): any other pair would be an illegal edge.
-        if not (body.type == "RELATED_TO" or body.type in {t for _l, t in RELATIONS.get((ta, tb), [])}):
-            raise HTTPException(400, f"A {ta} can't be connected to a {tb} that way")
-        props = {"why": body.note or "you added this", "reason": body.note or "You added this connection."}
-        oid = corrections.link(s, ends[body.src].k, ends[body.dst].k, body.type, props)
-    applied = apply_now(s)
-    eid = s.execute(text("SELECT id FROM edges WHERE src = :a AND dst = :b AND type = :t AND extractor = 'user'"),
-                    {"a": body.src, "b": body.dst, "t": body.type}).scalar()
-    pairs = corrections.outcome(s, [(body.src, body.dst)], applied=applied["applied"] == "now")
-    s.rollback()
-    return {"id": eid, "src": body.src, "dst": body.dst, "type": body.type, "override_id": oid, "pairs": pairs,
-            **applied}
+class FactBody(BaseModel):
+    subject: Annotated[int, Field(ge=1)] | NewThing
+    relation: str = Field(min_length=1, max_length=40)  # an edge type GET /graph/link/options offers for the two
+    object: Annotated[int, Field(ge=1)] | NewThing
+    note: str | None = Field(None, max_length=facts.NOTE_MAX)
+    agent: str | None = Field(None, min_length=1, max_length=facts.AGENT_MAX)  # stated by this agent, not by you
+
+
+@router.post("/facts")
+def add_fact(body: FactBody, s: Session = Depends(get_session)):
+    """Add a fact: `subject relation object`, where each side is a node id or something new (a project or an
+    organization), and the relation one GET /graph/link/options offers for the two kinds of thing (RELATED_TO for any
+    two). Stated by you, or by `agent` (extractor 'agent:<agent>'); `note` says why. Kept on every rebuild, never
+    checked or dropped by the AI, and never written to a source. Never "same person": two people become one only
+    through POST /graph/person/{id}/merge. 404 for the id of nothing, 422 for a thing and itself, 400 for any other
+    fact that can't be stated.
+
+    Answers like every correction that adds a link (`applied`, `pairs`) with `override_id`, which undoes it (DELETE
+    /overrides/{override_id}); `id`, `src` and `dst`: its link and ends in the graph, once applied; `nodes`: the new
+    things it brought in; `already`: the same fact was stated before, and that one stands."""
+    def end(x: int | NewThing) -> int | facts.New:
+        return x if isinstance(x, int) else facts.New(x.type, x.name, x.kind)
+
+    try:
+        return facts.add(s, end(body.subject), body.relation, end(body.object), body.note,
+                         facts.agent(body.agent) if body.agent is not None else "user")
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except facts.SameThing as e:
+        raise HTTPException(422, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
 
 
 @router.delete("/graph/link/{edge_id}")
 def remove_link(edge_id: int, s: Session = Depends(get_session)):
-    """Take out a link you added (extractor 'user'): it stays out on every rebuild until you add it again, and undo
-    (DELETE /overrides/{override_id}) brings it back."""
+    """Take out a link you or an agent added (extractor 'user' or 'agent:<name>'), and a new thing only it named: it
+    stays out on every rebuild until it is added again, and undo (DELETE /overrides/{override_id}) brings it back."""
     with recording(s):
         try:
             result = corrections.remove_link(s, edge_id)

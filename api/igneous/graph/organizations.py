@@ -46,7 +46,7 @@ from sqlalchemy.orm import Session
 from igneous import source_catalog
 from igneous.config import settings
 from igneous.graph import identity
-from igneous.graph.derived import Writer, follow
+from igneous.graph.derived import Writer, added_sql, follow
 
 EXTRACTOR = "organizations"
 VERSION = "2"
@@ -317,12 +317,12 @@ def _companies(s: Session) -> set[str]:
 
 
 def _standing(s: Session) -> set[str]:
-    """The organizations something besides this stage and your own links keeps: LinkedIn, a model mention, your
-    resume's reading (read after this stage's links are gone)."""
-    return set(s.execute(text("""
+    """The organizations something besides this stage and the facts you or an agent added keeps: LinkedIn, a model
+    mention, your resume's reading (read after this stage's links are gone)."""
+    return set(s.execute(text(f"""
         SELECT n.key FROM nodes n WHERE n.type = 'Organization'
-          AND (EXISTS (SELECT 1 FROM edges e WHERE e.src = n.id AND e.extractor <> 'user')
-               OR EXISTS (SELECT 1 FROM edges e WHERE e.dst = n.id AND e.extractor <> 'user')
+          AND (EXISTS (SELECT 1 FROM edges e WHERE e.src = n.id AND NOT {added_sql('e.extractor')})
+               OR EXISTS (SELECT 1 FROM edges e WHERE e.dst = n.id AND NOT {added_sql('e.extractor')})
                OR EXISTS (SELECT 1 FROM spine_node_support x WHERE x.node_id = n.id))
     """)).scalars())
 
@@ -366,8 +366,8 @@ def _keys_now(s: Session, owners: dict[str, str], spellings: dict[str, str], sta
 
 
 def _rehome(s: Session, moved: dict[str, str]) -> None:
-    """The links you added to an organization by a key another organization has now go to that one, as the last step
-    writes them from your corrections (graph/overrides.py), so the stages in between see them there."""
+    """The facts you or an agent added about an organization by a key another organization has now go to that one, as
+    the last step writes them from the corrections (graph/overrides.py), so the stages in between see them there."""
     pairs = s.execute(text("""
         SELECT o.id, n.id FROM unnest(CAST(:old AS text[]), CAST(:new AS text[])) AS m(old, new)
         JOIN nodes o ON o.type = 'Organization' AND o.key = m.old JOIN nodes n ON n.type = 'Organization' AND n.key = m.new
@@ -376,11 +376,12 @@ def _rehome(s: Session, moved: dict[str, str]) -> None:
     for old, new in pairs:
         for end, other in (("dst", "src"), ("src", "dst")):
             s.execute(text(f"""
-                UPDATE edges e SET {end} = :new WHERE e.{end} = :old AND e.extractor = 'user' AND e.{other} <> :new
+                UPDATE edges e SET {end} = :new WHERE e.{end} = :old AND {added_sql('e.extractor')} AND e.{other} <> :new
                   AND NOT EXISTS (SELECT 1 FROM edges x WHERE x.{end} = :new AND x.{other} = e.{other}
-                                    AND x.type = e.type AND x.extractor = 'user')
+                                    AND x.type = e.type AND x.extractor = e.extractor)
             """), {"old": old, "new": new})
-        s.execute(text("DELETE FROM edges WHERE extractor = 'user' AND (src = :old OR dst = :old)"), {"old": old})
+        s.execute(text(f"DELETE FROM edges WHERE {added_sql('extractor')} AND (src = :old OR dst = :old)"),
+                  {"old": old})
 
 
 def _domain_names(s: Session, domains: set[str], claims: dict[str, tuple[str, str]]) -> dict[str, tuple[str, str]]:

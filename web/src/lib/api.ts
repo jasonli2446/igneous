@@ -120,10 +120,10 @@ export type Settled = Applied & { pairs?: Pair[] };
 type PairCorrection = Applied & { override_id: number; pairs: Pair[] };
 export type Rejected = PairCorrection & { removed: number; also_removed: number; edges: number[] };
 export type EntityCorrected = Applied & { override_id: number; id: number };
-/** A connection you added: `id` is its link once it applies (null until then); `override_id` undoes it (null for a
- *  Project put under a Project, which removeLink takes out). */
+/** A fact you added (POST /facts): `id` is its link once it applies (null until then); `override_id` undoes it;
+ *  `already`: you had said the same before, and that one stands. */
 export type LinkAdded = Applied & {
-  id: number | null; src: number; dst: number; type: string; override_id: number | null; pairs: Pair[];
+  id: number | null; src: number; dst: number; type: string; override_id: number; pairs: Pair[]; already: boolean;
 };
 export type Undone = Applied & { undone: number; op: string; pairs: Pair[] };
 
@@ -403,8 +403,9 @@ export const api = {
   // ---- Corrections: each answers when it applies, and how to undo it
   edgeIsWrong: (edge: number) => send<Rejected>("POST", "/graph/edge/wrong", { edge }),
   edgeIsRight: (edge: number) => send<Applied & { confirmed: number }>("POST", "/graph/edge/confirm", { edge }),
+  /** A fact you add between two things in the graph: the one write path, also the MCP tools'. */
   addLink: (src: number, dst: number, type: string, note?: string) =>
-    send<LinkAdded>("POST", "/graph/link", { src, dst, type, note }),
+    send<LinkAdded>("POST", "/facts", { subject: src, relation: type, object: dst, note }),
   removeLink: (edge: number) => send<PairCorrection & { removed: number }>("DELETE", `/graph/link/${edge}`),
   mergePeople: (id: number, other: number) =>
     send<Applied & { merged: [number, number]; person: number; override_id: number }>("POST", `/graph/person/${id}/merge`, { other }),
