@@ -414,3 +414,24 @@ def test_the_timeline_names_counterparts_as_the_explorer_does(world, client, mon
     assert {e["counterpart"]["name"] for e in edges if e["counterpart"]["type"] == "Message"} >= {"Acme plans"}
     people = [e["counterpart"] for e in edges if e["counterpart"]["type"] in ("Person", "Organization")]
     assert people and all(c["name"] for c in people)
+
+
+def test_why_two_strangers_are_linked_goes_around_hubs_and_hidden_nodes(db, monkeypatch):
+    """With nothing in common, two people are joined by the shortest route through nodes that may be shown, never
+    through a hub (more links than PATH_FANOUT), however many of the route's edges reach it."""
+    from igneous.graph import traversal
+
+    monkeypatch.setattr(traversal, "PATH_FANOUT", 3)
+    ann, bea = (_node(db, "Person", f"{n}@x.test", n.title()) for n in ("ann", "bea"))
+    hub = _node(db, "Organization", "hub.test", "Hub Corp")
+    for p in (ann, bea, *(_node(db, "Person", f"p{i}@x.test", f"Pat{i} Lee") for i in range(2))):
+        _edge(db, p, hub, "WORKED_AT", "organizations")  # four links where three is the most a route passes
+    secret = _node(db, "Project", "project:secret", "Secret", hidden=True)
+    club = _node(db, "Project", "project:club", "Book club")
+    for p in (ann, bea):
+        _edge(db, p, secret, "INVOLVED_IN", "entities")
+        _edge(db, p, club, "INVOLVED_IN", "entities")
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    why = traversal.explain(db, ann, bea)
+    assert why["messages"] == 0 and why["direct"] == []
+    assert [(hop["from"], hop["to"]) for hop in why["path"]] == [(ann, club), (club, bea)]
