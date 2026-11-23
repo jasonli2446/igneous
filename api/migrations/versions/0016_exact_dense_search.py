@@ -6,13 +6,13 @@ of the same records found different passages, and under a filter it returned onl
 filtering. No query reads it now. Kept, it would slow every embedding write, and a planner that can sort on it
 (Postgres 17 and later) could answer approximately again. eval/README.md has the measurements.
 
-Revision ID: 0015
-Revises: 0014
+Revision ID: 0016
+Revises: 0015
 """
 from alembic import op
 
-revision = "0015"
-down_revision = "0014"
+revision = "0016"
+down_revision = "0015"
 
 
 def upgrade():
