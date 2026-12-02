@@ -95,6 +95,11 @@ def test_an_internship_then_a_full_time_job_at_one_company(db):
                                                   "Jun 2024 - Aug 2024",
                    "Atlas": "your resume lists it under Acme Robotics, while you were Software Engineering Intern "
                             "there (Jun 2024 - Aug 2024)"}
+    # What the Why panel opens for a placement your resume states: the resume.
+    assert rows(db, """SELECT DISTINCT si.title FROM edges e JOIN nodes c ON c.id = e.src
+                       JOIN source_items si ON si.id = e.source_item_id
+                       WHERE e.type = 'PART_OF' AND c.name IN ('Atlas', 'Kiosk', 'Hiring Day')""") == [
+        ("Mo_Self_Resume_2024.pdf",)]
     # The explorer: the company once among your orgs, opening to its roles, each with when you held it.
     assert [o for o, _school, _until in traversal.your_orgs(db, [me_id])] == [link.id]
     opened = rows(db, "SELECT name FROM nodes WHERE id = ANY(:i)", i=traversal.children(db, link.id, "Organization"))
@@ -262,6 +267,57 @@ def test_only_what_an_org_holds_goes_under_it_by_its_domain(db):
     assert why["Acme · Dec 2024"] == "named for Acme Robotics; 100% of its conversations involve acme.test"
     assert why["Atlas · Feb 2025"] == "what you wrote about your Engineer role (since Jan 2025) names Atlas"
     assert why["Beacon rollout"] == "a work project; 100% of its conversations involve acme.test"
+
+
+def test_why_shows_a_placement_by_its_own_link_and_this_is_wrong_keeps_it_out(db, monkeypatch):
+    """The explorer draws a class the backbone placed under State University as linked to the university, which
+    stands for its own thread. Why shows the placement itself (its reason and its records), drawn between the two;
+    "This is wrong" on it takes it out, and the next build doesn't place the class there again."""
+    me(db)
+    linkedin(db, education=[("State University", "BS", "2021-09", "2025-05")])
+    db.commit()
+    profile.run(db, log=None)
+    db.execute(text("""UPDATE nodes SET props = props || '{"domains": ["state.edu"]}' WHERE type = 'Organization'"""))
+    found(db, "CS 401 · Sep-Oct 2024", "CS 401", "cy@state.edu", ["CS 401 homework 1", "CS 401 homework 2",
+                                                                  "CS 401 midterm"], 0)
+    backbone.run(db, log=None)
+    school = db.execute(text("SELECT id FROM nodes WHERE type = 'Organization'")).scalar_one()
+    course = db.execute(text("SELECT id FROM nodes WHERE name = 'CS 401 · Sep-Oct 2024'")).scalar_one()
+    client = TestClient(app)
+    why = client.get("/graph/explain", params={"a": school, "b": course}).json()
+    (link,) = why["direct"]
+    assert (link["src"], link["dst"], link["src_name"], link["dst_name"]) == (
+        course, school, "CS 401 · Sep-Oct 2024", "State University")
+    assert link["why"] == "most of its records name CS 401; 100% of its conversations involve state.edu"
+    assert sorted(card["title"] for card in link["evidence"]) == ["CS 401 homework 1", "CS 401 homework 2",
+                                                                  "CS 401 midterm"]
+    assert not link["stated"] and why["path"] is None
+    # What it is part of, to an MCP client too, is the university, not its thread.
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail,linkedin")  # what names them: the client may see them
+    assert [p["node_id"] for p in mcp_call("open_node", node_id=course)["part_of"]] == [school]
+    wrong = client.post("/graph/edge/wrong", json={"edge": link["id"]}).json()
+    # The pair it reports is the one drawn (the university and the class), no longer linked; so is the correction the
+    # Why panel lists.
+    assert [(p["a"], p["b"], p["still_linked"]) for p in wrong["pairs"]] == [(*sorted((school, course)), False)]
+    after = client.get("/graph/explain", params={"a": school, "b": course}).json()
+    assert after["direct"] == []
+    assert [(c["src"], c["dst"], c["src_name"], c["dst_name"]) for c in after["corrections"]] == [
+        (course, school, "CS 401 · Sep-Oct 2024", "State University")]
+    backbone.run(db, log=None)  # the next build: the class is still one, and still mostly the school's mail
+    assert "CS 401 · Sep-Oct 2024" not in parents(db)
+    # An organization and its own thread are one thing drawn: asking why they are connected is asking about one.
+    thread = db.execute(text("SELECT (props->>'thread')::bigint FROM nodes WHERE id = :o"), {"o": school}).scalar()
+    assert client.get("/graph/explain", params={"a": school, "b": thread}).status_code == 422
+
+
+def mcp_call(tool: str, **args) -> dict:
+    import asyncio
+
+    from igneous import mcp_server
+
+    result = asyncio.run(mcp_server.server.call_tool(tool, args))
+    assert not result.is_error, result.content[0].text
+    return json.loads(result.content[0].text)
 
 
 def school_and_job(s) -> None:
