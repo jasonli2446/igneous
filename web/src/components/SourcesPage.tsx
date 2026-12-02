@@ -239,15 +239,17 @@ function ModelPanel({ model }: { model: ModelStatus }) {
   const sourceLabel = useSourceLabel();
   let state: string;
   if (!model.enabled) {
-    state = "Hosted model calls are off (IGNEOUS_LLM_ENABLED=false). Search and the graph work; Ask is unavailable.";
+    state = "Hosted model calls are off (IGNEOUS_LLM_ENABLED=false). Search and the graph work; Ask and Brief me are "
+      + "unavailable.";
   } else if (!model.configured) {
-    state = "No Bedrock key is set, so no model is called and Ask is unavailable: save one with `igneous connect "
-      + "bedrock`, or set AWS_BEARER_TOKEN_BEDROCK in the API's environment. Search and the graph work without it.";
+    state = "No Bedrock key is set, so no model is called and Ask and Brief me are unavailable: save one with "
+      + "`igneous connect bedrock`, or set AWS_BEARER_TOKEN_BEDROCK in the API's environment. Search and the graph "
+      + "work without it.";
   } else {
-    state = "Ask, AI extraction, summaries, naming your life threads and projects, reading your resume, and the "
-      + "checks on each connection send text to a model on Amazon Bedrock. They read only the sources opted in here; "
-      + "everything else stays on this computer and reaches the model only as a count. Search may also send your "
-      + "question, never your records, to pick out names and dates.";
+    state = "Ask, Brief me (the research agent), AI extraction, summaries, naming your life threads and projects, "
+      + "reading your resume, and the checks on each connection send text to a model on Amazon Bedrock. They read "
+      + "only the sources opted in here; everything else stays on this computer and reaches the model only as a "
+      + "count. Search may also send your question, never your records, to pick out names and dates.";
   }
   return (
     <section id="model" tabIndex={-1} className="mt-8 scroll-mt-4 rounded-md border border-line bg-panel px-5 py-4 outline-none target:border-accent"
@@ -255,7 +257,7 @@ function ModelPanel({ model }: { model: ModelStatus }) {
       <h2 id="model-heading" className="text-sm font-medium text-ink">Hosted model</h2>
       <p className="mt-1 max-w-xl text-sm leading-6 text-muted">{state}</p>
       <p className="mt-2 text-sm text-soft">
-        Opted in: {model.sources.length ? [...new Set(model.sources.map(sourceLabel))].join(", ") : "nothing yet, so Ask stays off."}
+        Opted in: {model.sources.length ? [...new Set(model.sources.map(sourceLabel))].join(", ") : "nothing yet, so Ask and Brief me stay off."}
       </p>
       <p className="mt-2 max-w-xl text-xs leading-5 text-muted">
         To opt a source in, add the id its entry shows to IGNEOUS_LLM_SOURCES in api/.env (comma-separated) and
