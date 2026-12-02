@@ -106,6 +106,15 @@ def item_card(row: dict, named: dict[str, str] | None = None) -> dict:
 
 CARD_COLS = """si.id, si.source, si.external_id, si.title, si.occurred_at, si.raw_meta,
                left(si.body_text, 600) AS body_text"""
+
+
+def cards(s: Session, ids, named: dict[str, str] | None = None) -> dict[int, dict]:
+    """The records `ids` as cards (item_card), by id; a record that is gone is missing."""
+    ids = sorted({int(i) for i in ids})
+    if not ids:
+        return {}
+    return {r["id"]: item_card(dict(r), named) for r in s.execute(text(
+        f"SELECT {CARD_COLS} FROM source_items si WHERE si.id = ANY(CAST(:ids AS bigint[]))"), {"ids": ids}).mappings()}
 ITEM_COLS = "id, source, external_id, title, body_text, occurred_at, raw_meta"
 
 
