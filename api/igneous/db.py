@@ -8,7 +8,17 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from igneous.config import settings
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+
+def _engine(url):
+    """An engine whose every connection counts days in your zone (igneous/when.py): a date Postgres casts or
+    truncates from a time, and a time given without a zone (a filter's "June 2, 2025"), are in it. A time it returns is
+    the same instant, given with your zone's offset."""
+    from igneous import when
+
+    return create_engine(url, pool_pre_ping=True, connect_args={"options": f"-c TimeZone={when.name()}"})
+
+
+engine = _engine(settings.database_url)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 API_DIR = Path(__file__).resolve().parents[1]
@@ -40,7 +50,7 @@ def use_database(name: str) -> None:
     url = make_url(settings.database_url).set(database=name)
     settings.database_url = url.render_as_string(hide_password=False)
     engine.dispose()
-    engine = create_engine(url, pool_pre_ping=True)
+    engine = _engine(url)
     SessionLocal.configure(bind=engine)
 
 

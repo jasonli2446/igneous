@@ -20,11 +20,11 @@ from dataclasses import dataclass, replace
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from igneous import llm, source_catalog
+from igneous import llm, source_catalog, when
 from igneous.config import settings
 from igneous.rag.constraints import apply, describe
 from igneous.rag.rerank import rerank
-from igneous.rag.search import Filters, _where, hybrid
+from igneous.rag.search import Filters, _where, answered, hybrid
 
 CONTEXT_CHUNKS = 8  # passages the model sees
 EXPAND_PER_HIT = 2  # graph neighbours kept per hit, the closest first
@@ -95,7 +95,8 @@ def expand(s: Session, hits: list[dict], per_hit: int = EXPAND_PER_HIT, f: Filte
             WHERE abs(extract(epoch FROM other.valid_from - snd.valid_from)) < 14 * 86400
               AND (SELECT count(*) FROM edges r WHERE r.src = hit.node AND r.type = 'RECEIVED') <= :max_recipients)
         SELECT c.id, c.text, c.node_id, si.id AS source_item_id, si.source, si.external_id, si.title,
-               si.occurred_at, n.via, n.pri, abs(extract(epoch FROM si.occurred_at - n.at)) AS distance
+               si.occurred_at, {when.date_only_sql('si')} AS date_only, n.via, n.pri,
+               abs(extract(epoch FROM si.occurred_at - n.at)) AS distance
         FROM (SELECT * FROM reply UNION ALL SELECT * FROM thread_sib UNION ALL SELECT * FROM pair_sib) n
         JOIN chunks c ON c.node_id = n.msg AND c.ord = 0
         JOIN source_items si ON si.id = c.source_item_id
@@ -116,7 +117,8 @@ def expand(s: Session, hits: list[dict], per_hit: int = EXPAND_PER_HIT, f: Filte
         also = hits[rank[r["id"]]]["matched"] if r["id"] in rank else []
         out.append({"chunk_id": r["id"], "text": r["text"], "node_id": r["node_id"],
                     "source_item_id": r["source_item_id"], "source": r["source"], "external_id": r["external_id"],
-                    "title": r["title"], "occurred_at": r["occurred_at"], "matched": [*also, "graph"],
+                    "title": r["title"], "occurred_at": r["occurred_at"], "date_only": r["date_only"],
+                    "matched": [*also, "graph"],
                     "score": hit["score"], "via_chunk_id": hit["chunk_id"], "relation": RELATION[r["pri"]]})
     return out
 
@@ -173,9 +175,9 @@ def choose(question: str, hits: list[dict], neighbours: list[dict], keep: int = 
 def _evidence_block(items: list[dict]) -> str:
     parts = []
     for it in items:
-        when = it["occurred_at"].date().isoformat() if it["occurred_at"] else "undated"
+        day = when.record_day(it["occurred_at"], it.get("date_only", False)) or "undated"
         link = f", {it['relation']} of c{it['via_chunk_id']}" if it.get("via_chunk_id") else ""
-        parts.append(f"[c{it['chunk_id']}] ({it['source']}, {when}{link}) {it['title'] or ''}\n{it['text'][:1500]}")
+        parts.append(f"[c{it['chunk_id']}] ({it['source']}, {day}{link}) {it['title'] or ''}\n{it['text'][:1500]}")
     return "\n\n---\n\n".join(parts)
 
 
@@ -268,8 +270,8 @@ def answer(s: Session, question: str, f: Filters | None = None, use_graph: bool 
         "answerable": answerable,
         "answer": out["answer"] if answerable or not out["answerable"] else
         "The model answered without citing the evidence, so the answer was withheld.",
-        "citations": cited if answerable else [],
-        "evidence": context,
+        "citations": answered(cited) if answerable else [],
+        "evidence": answered(context),
         "filters": filters,
         "timing": {"retrieve_s": round(t_retrieve, 2), "total_s": round(time.time() - t0, 2)},
         "usage": usage,

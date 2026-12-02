@@ -2,7 +2,8 @@
 
 - Settings start from their defaults. Neither api/.env nor IGNEOUS_* variables in the shell reach the tests (nor the
   subprocesses they start), and the Bedrock token is removed from the environment, so no test can make a hosted
-  model call or read your data folder. The web app's URL is the test client's (http://testserver).
+  model call or read your data folder. The web app's URL is the test client's (http://testserver), and the zone days
+  are counted in is UTC, not the zone of the machine the tests run on.
 - The run's database, igneous_test_<pid>_<key>, lives on the Postgres server your configuration points at, never in
   the database it names. `test_db` creates and migrates it once per run and drops it when the run ends; databases
   left behind by runs that died are dropped first. Two runs at once (two worktrees, two agents, two containers) never
@@ -44,6 +45,7 @@ settings.database_url = _server.set(database=TEST_DB).render_as_string(hide_pass
 settings.data_dir = DATA_DIR
 # The web app is where FastAPI's test client calls from, so the API's local-only guard (igneous/access.py) lets it in.
 settings.web_url = "http://testserver"
+settings.timezone = "UTC"  # the default, this computer's zone, would make a test's days depend on where it runs
 uploads.ROOT = Path(DATA_DIR) / "uploads"
 
 # Subprocesses (the CLI, the MCP server) build their own Settings: give them every value explicitly, which takes

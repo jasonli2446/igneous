@@ -28,6 +28,7 @@ from igneous.graph import corrections, facts, overrides
 from igneous.graph.corrections import apply_now, recording
 from igneous.graph.derived import merges, rekeyed
 from igneous.graph.visibility import group_conversation, not_service, shown
+from igneous.when import answered, date_only_sql
 
 router = APIRouter()
 MEMBER_TYPES = ("Person", "Thread", "Event", "Message", "File", "Folder")
@@ -63,7 +64,9 @@ def entity(node_id: int = Path(ge=1), items: int = Query(30, ge=1, le=200), s: S
     members = s.execute(text(f"""
         SELECT n.id, n.type, n.name, e.type AS edge, e.props AS eprops, e.confidence,
                COALESCE(si.source, si2.source) AS source,
-               COALESCE(si.occurred_at, si2.occurred_at) AS at
+               COALESCE(si.occurred_at, si2.occurred_at) AS at,
+               CASE WHEN si.occurred_at IS NOT NULL THEN {date_only_sql('si')} ELSE {date_only_sql('si2')} END
+                   AS date_only
         FROM edges e LEFT JOIN canonical c ON c.node_id = e.src JOIN nodes n ON n.id = COALESCE(c.canonical_id, e.src)
         LEFT JOIN source_items si ON si.id = e.source_item_id
         LEFT JOIN source_items si2 ON si2.id = n.source_item_id
@@ -85,10 +88,11 @@ def entity(node_id: int = Path(ge=1), items: int = Query(30, ge=1, le=200), s: S
             groups.append({"id": m["id"], "name": label(m["name"], "Thread", named),
                            "why": ep.get("why"), "days": ep.get("days")})
         elif m["type"] == "Event":
-            events.append({"id": m["id"], "name": m["name"], "date": m["at"], "why": ep.get("why")})
+            events.append({"id": m["id"], "name": m["name"], "date": answered(m["at"], m["date_only"]),
+                           "why": ep.get("why")})
         elif m["type"] != "Person":
             rows.append({"id": m["id"], "type": m["type"], "name": m["name"], "why": ep.get("why"),
-                         "quote": ep.get("quote"), "source": m["source"], "date": m["at"],
+                         "quote": ep.get("quote"), "source": m["source"], "date": answered(m["at"], m["date_only"]),
                          "confidence": m["confidence"]})
     people = sorted(team.values(), key=lambda x: -x["items"])
     groups.sort(key=lambda x: -(x["days"] or 0))

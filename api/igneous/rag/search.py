@@ -10,6 +10,7 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from igneous import when
 from igneous.config import settings
 from igneous.graph import identity
 from igneous.graph.visibility import not_service
@@ -137,18 +138,23 @@ def hybrid(s: Session, q: str, f: Filters | None = None, k: int = 10, mode: str 
     if not fused:
         return []
     ids = [cid for cid, _ in fused]
-    rows = {r.id: r for r in s.execute(text("""
+    rows = {r.id: r for r in s.execute(text(f"""
         SELECT c.id, c.text, c.node_id, si.id AS source_item_id, si.source, si.external_id, si.title,
-               si.occurred_at
+               si.occurred_at, {when.date_only_sql('si')} AS date_only
         FROM chunks c JOIN source_items si ON si.id = c.source_item_id WHERE c.id = ANY(:ids)
     """), {"ids": ids})}
     return [{
         "chunk_id": cid, "score": round(score, 5), "text": rows[cid].text, "node_id": rows[cid].node_id,
         "source_item_id": rows[cid].source_item_id, "source": rows[cid].source,
         "external_id": rows[cid].external_id, "title": rows[cid].title,
-        "occurred_at": rows[cid].occurred_at,
+        "occurred_at": rows[cid].occurred_at, "date_only": rows[cid].date_only,
         "matched": [m for m, lst in (("lexical", lex), ("dense", den)) if cid in lst],
     } for cid, score in fused]
+
+
+def answered(passages: list[dict]) -> list[dict]:
+    """Passages as an answer carries them: a date-only record's date as its date (igneous/when.py answered)."""
+    return [{**p, "occurred_at": when.answered(p["occurred_at"], p.get("date_only", False))} for p in passages]
 
 
 def experts(s: Session, q: str, k: int = 10, evidence_limit: int = 3, mode: str = "hybrid",
@@ -202,7 +208,8 @@ def experts(s: Session, q: str, k: int = 10, evidence_limit: int = 3, mode: str 
             WHERE e.type = 'ATTENDED'
         ), evidence AS (
             SELECT i.person_id, i.source_item_id, array_agg(DISTINCT i.kind ORDER BY i.kind) AS involvement,
-                   ci.relevance, si.source, si.external_id, si.title, si.occurred_at
+                   ci.relevance, si.source, si.external_id, si.title, si.occurred_at,
+                   bool_or({when.date_only_sql('si')}) AS date_only
             FROM involvement i
             JOIN nodes pn ON pn.id = i.person_id AND {not_service('pn')}
             JOIN candidate_items ci ON ci.item_id = i.source_item_id
@@ -221,7 +228,7 @@ def experts(s: Session, q: str, k: int = 10, evidence_limit: int = 3, mode: str 
             FROM evidence e JOIN ranked_people p ON p.person_id = e.person_id
         )
         SELECT p.person_id, n.name, p.score, p.evidence_count, e.source_item_id, e.involvement,
-               e.source, e.external_id, e.title, e.occurred_at
+               e.source, e.external_id, e.title, e.occurred_at, e.date_only
         FROM ranked_people p
         JOIN nodes n ON n.id = p.person_id
         JOIN ranked_evidence e ON e.person_id = p.person_id AND e.item_rank <= :evidence_limit
@@ -240,7 +247,8 @@ def experts(s: Session, q: str, k: int = 10, evidence_limit: int = 3, mode: str 
         })
         expert["evidence"].append({
             "source_item_id": row["source_item_id"], "source": row["source"],
-            "external_id": row["external_id"], "title": row["title"], "occurred_at": row["occurred_at"],
+            "external_id": row["external_id"], "title": row["title"],
+            "occurred_at": when.answered(row["occurred_at"], row["date_only"]),
             "involvement": list(row["involvement"]), "excerpt": excerpts[row["source_item_id"]],
         })
     return list(out.values())
