@@ -46,6 +46,10 @@ reads again every mail record with an X-From (all 26k of the baseline's records,
 synced before this migration has no X-To, X-cc or X-bcc stored, so someone only those headers name (a correspondent who
 never wrote back) keeps the name their address spells until the mailbox is synced into a new database.
 
+Upgrading to migration 0019 (any name a mail header gives an address outranks what the address spells, unless it only
+shortens it: "Clifts" for coachcfb@, not "Coachcfb", but jennifer.white@'s "Jennifer White" over "J. White"): the next
+Rebuild or `igneous pipeline` reads every mail record again (the baseline's 26k in about a minute).
+
 Tests (`make test`) never use that database or your personal one, nor your `api/.env` or model credentials: each
 run creates, migrates and finally drops its own `igneous_test_<pid>_<key>` database on the same server
 (`api/tests/conftest.py`), so two runs can share a server, from any process namespace (a container, a sandbox).
@@ -331,9 +335,10 @@ cd api && uv run igneous sync imessage && uv run igneous pipeline
 - The owner's other addresses join them only on what the mail shows (`graph/self_identity.py`): an address that sends
   from their sent folders under their name, one their mail came to under their exact first name and surname, or one
   nothing names but their initial and surname at the domain of an address of theirs. Enron gives recipients' names
-  only in X-To, which the connector doesn't keep, and at another domain the same local part can be someone else's
-  (Enron filed mail for Jennifer Arnold at jarnold@ees.enron.com in John Arnold's mailbox), so Phillip Allen's
-  pallen@ect.enron.com stays a person of its own.
+  only in X-To, which a mailbox keeps when synced since migration 0016: there, Phillip Allen's pallen@ect.enron.com,
+  which his mail came to as "Phillip K Allen", is his. In a mailbox synced before, nothing names it, and at another
+  domain the same local part can be someone else's (Enron filed mail for Jennifer Arnold at jarnold@ees.enron.com in
+  John Arnold's mailbox), so it stays a person of its own.
 - Embeddings are made on this computer (`bge-small-en-v1.5`, 384-d, FastEmbed; `docs/decisions/0001-local-embeddings.md`);
   Bedrock as a second index was dropped (`docs/decisions/0002-bedrock-interop.md`). Each chunk records the model behind its vector: setting
   `IGNEOUS_EMBEDDING_MODEL` to another 384-dimensional model re-embeds every chunk on the next pipeline run, and search
