@@ -32,11 +32,12 @@ from igneous import mcp_server
 log = logging.getLogger(__name__)
 
 TOOLS = ("me", "find", "open_node", "why_connected", "sources", "read_item", "search", "commitments", "timeline",
-         "correspondents")
+         "correspondents", "topics")
 # The most one call may return, so that a few calls can't spend the budget: (argument, largest value). The model sees
 # the cap as the argument's maximum, and a larger value is lowered to it.
 CAPS = {"read_item": ("max_chars", 8000), "sources": ("limit", 20), "search": ("k", 10),
-        "commitments": ("limit", 30), "timeline": ("limit", 30), "correspondents": ("limit", 20)}
+        "commitments": ("limit", 30), "timeline": ("limit", 30), "correspondents": ("limit", 20),
+        "topics": ("limit", 6)}
 
 
 @lru_cache(maxsize=1)
