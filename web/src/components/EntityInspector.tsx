@@ -3,6 +3,7 @@
 import { useState } from "react";
 import ConnectTo from "@/components/ConnectTo";
 import NodeSummary from "@/components/NodeSummary";
+import ResearchPanel from "@/components/ResearchPanel";
 import Sources from "@/components/SourceList";
 import { InlineError, Section, Skeleton } from "@/components/ui";
 import { api, type EntityCorrected, type EntityDetail, type LinkAdded, type Rejected, type Thing } from "@/lib/api";
@@ -208,6 +209,8 @@ export default function EntityInspector({ id, revision, onSelectAction, onCloseA
       <NodeSummary id={id} revision={revision} onSelectAction={onSelectAction} showConnections={false} />
 
       <ConnectTo id={id} name={e.name} type="Project" onLinkedAction={(other, answer) => onLinkedAction(id, other, answer)} />
+
+      <ResearchPanel key={id} id={id} name={e.name} onSelectAction={onSelectAction} />
 
       {e.anchors.length > 0 && (
         <Section title="Known from">
