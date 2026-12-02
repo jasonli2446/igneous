@@ -5,7 +5,9 @@
 //      brought on the graph stay until then, and both are gone once it publishes; then it is undone from the panel.
 //   2. Links you added: "+ Connect to…" never offers "same person"; someone not on the graph joins it with the link,
 //      leaves with Undo and joins again when you connect them once more; a link to a top connection shows as yours in
-//      the Why panel, is removed there and brought back with Undo.
+//      the Why panel, is removed there and brought back with Undo. A fact an agent states (POST /facts with its name,
+//      as an MCP client's agent does) shows in the Why panel with that name, and is removed and brought back the same
+//      way.
 //   3. "Same person as…" asks you to confirm (the check goes back without merging).
 //   4. A person split: "Not the same person" on one of a person's other identities, then Undo.
 //   5. A project renamed and hidden, each undone from its panel once the notice has gone.
@@ -281,6 +283,29 @@ async function graph(page) {
   check((await apiJson(`/overrides/${added}`, { method: "DELETE" })).applied === "now", "undoing the link didn't apply");
   check(await left() === 0, "the link you added left a correction behind");
   pass("shown as yours, removed, brought back with Undo, undone");
+
+  step = `a fact an agent stated about ${LINKER} and ${LINKED}, removed from the Why panel and brought back`;
+  const [linker, linked] = await Promise.all([LINKER, LINKED].map(async (name) => (await apiJson(
+    `/graph/find?${new URLSearchParams({ q: name, types: "Person" })}`)).results.find((r) => r.name === name)?.id));
+  check(linker && linked, "the two people weren't found");
+  const theirs = await apiJson("/facts", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ subject: linker, relation: "RELATED_TO", object: linked, agent: "check", note: "the check said so" }) });
+  made.add(theirs.override_id);
+  check(theirs.applied === "now" && theirs.by === "agent:check", `the agent's fact answered ${JSON.stringify(theirs)}`);
+  await page.keyboard.press("Escape");
+  await open(LINKER);
+  await panel.getByRole("button", { name: `Why is ${LINKED} connected?` }).click({ timeout: TIMEOUT });
+  await panel.getByText("Added by check", { exact: true }).waitFor({ timeout: TIMEOUT });
+  await remove.click();
+  await notice("Removed the connection check added.").getByRole("button", { name: "Undo" }).click({ timeout: TIMEOUT });
+  await notice("Undone.").waitFor({ timeout: TIMEOUT });
+  await panel.getByText("Added by check", { exact: true }).waitFor({ timeout: TIMEOUT }); // back, and still theirs
+  const [stated] = (await sql("SELECT id FROM overrides WHERE op = 'link' AND undone_at IS NULL AND created_at >= :'since'",
+    { since })).split("\n").filter(Boolean);
+  check(stated, "the agent's fact has no correction to undo");
+  check((await apiJson(`/overrides/${stated}`, { method: "DELETE" })).applied === "now", "undoing the agent's fact didn't apply");
+  check(await left() === 0, "the agent's fact left a correction behind");
+  pass("shown with the agent's name, removed, brought back with Undo, undone");
 
   step = "same person asks first";
   await page.keyboard.press("Escape");

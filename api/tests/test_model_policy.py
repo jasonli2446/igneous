@@ -52,15 +52,16 @@ def test_visible_nodes_are_those_grounded_in_opted_in_records(graph):
         assert g["pat"] in llm.visible_nodes(s, ids, frozenset({"imessage"}))
 
 
-def test_a_link_you_add_never_lets_a_prompt_name_its_ends(graph):
-    """A connection you add is your word, not a record's: linking Pat (known only from texts) and Pat's trip to
-    opted-in mail changes nothing a prompt may name."""
+@pytest.mark.parametrize("by", ["user", "agent:helper"])
+def test_a_fact_you_or_an_agent_add_never_lets_a_prompt_name_its_ends(graph, by):
+    """A fact you or an agent add is someone's word, not a record's: linking Pat (known only from texts) and Pat's
+    trip to opted-in mail changes nothing a prompt may name."""
     g = graph
     with SessionLocal() as s:
         ids = s.execute(text("SELECT id FROM nodes")).scalars().all()
         before = llm.nameable(s, ids, frozenset({"gmail"}))
-        _edge(s, g["pat"], g["items"]["g0"], "RELATED_TO", "user")
-        _edge(s, g["items"]["g1"], g["pat_only"], "RELATED_TO", "user")
+        _edge(s, g["pat"], g["items"]["g0"], "RELATED_TO", by)
+        _edge(s, g["items"]["g1"], g["pat_only"], "RELATED_TO", by)
         assert llm.nameable(s, ids, frozenset({"gmail"})) == before
         assert g["pat"] not in before and g["pat_only"] not in before
         s.rollback()
