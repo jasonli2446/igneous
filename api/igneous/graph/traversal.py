@@ -24,6 +24,7 @@ from igneous.graph import dirty, identity, visibility
 from igneous.graph.derived import added_sql
 from igneous.graph.organizations import PERSONAL_DOMAINS, YOUR_ORGS
 from igneous.graph.visibility import group_conversation, not_owner, shown, visible
+from igneous.when import answered, date_only_sql
 
 HALF_LIFE_DAYS = 90  # an interaction's weight halves every 90 days: last week ~1, six months ~0.25, 2 years ~0
 CONTAINED = 0.8  # share of two people's common records inside one project or group chat that makes it "that's how they know each other"
@@ -417,7 +418,7 @@ def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | 
         GROUP BY t
     """), {"t": [c["thread_id"] for c in convo]}).all()) if convo else {}
     events = s.execute(text(f"""
-        SELECT e.id, e.name, si.occurred_at AS at
+        SELECT e.id, e.name, si.occurred_at AS at, bool_or({date_only_sql('si')}) AS date_only
         FROM edges x JOIN edges y ON x.dst = y.dst AND x.type = 'ATTENDED' AND y.type = 'ATTENDED'
         JOIN nodes e ON e.id = x.dst AND {visible('e')} LEFT JOIN source_items si ON si.id = e.source_item_id
         WHERE x.src = ANY(:a) AND y.src = ANY(:b) GROUP BY e.id, e.name, si.occurred_at
@@ -443,7 +444,8 @@ def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | 
                 c[f"{end}_name"] = shown[c[end]]
     return {"a": {"id": na["id"], "name": label(na["name"], na["type"], named)},
             "b": {"id": nb["id"], "name": label(nb["name"], nb["type"], named)},
-            "messages": total, "conversations": conversations, "events": [dict(e) for e in events],
+            "messages": total, "conversations": conversations,
+            "events": [{"id": e["id"], "name": e["name"], "at": answered(e["at"], e["date_only"])} for e in events],
             "shared": shared_items(s, ids_a, ids_b, named) if total else [],
             "corrections": corrected, **links}
 

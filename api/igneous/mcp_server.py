@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from igneous import source_catalog
+from igneous import source_catalog, when
 from igneous.config import settings
 from igneous.db import SessionLocal, read_only_session
 from igneous.graph import identity
@@ -84,13 +84,23 @@ def _reading() -> Iterator[tuple[Session, "Disclosure"]]:
 
 
 def _day(value: date | datetime | str | None) -> str | None:
+    """A date as the tools give it: the day an instant was in the user's zone (igneous/when.py); a date, or a record's
+    date already given as one (a date-only value: items.date_only), as it is."""
     if value is None:
         return None
-    return value.isoformat()[:10] if isinstance(value, date | datetime) else str(value)[:10]
+    if isinstance(value, datetime):
+        return when.day(value)
+    return value.isoformat() if isinstance(value, date) else str(value)[:10]
 
 
-def _when(value: date | datetime | None) -> str | None:
-    return value.isoformat() if value is not None else None
+def _when(value: date | datetime | str | None) -> str | None:
+    """An instant as the tools give it: ISO 8601 in the user's zone, with its offset; a date-only record's date as
+    that date."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return when.local(value).isoformat()
+    return value.isoformat() if isinstance(value, date) else str(value)
 
 
 def _facts(s: Session, ids: list[int]) -> dict[int, dict]:
@@ -385,7 +395,8 @@ def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_no
         f = replace(f, sources=tuple(sorted(within)))
         hits = d.records(hybrid(s, query, f, k=k))
         return d.report({"results": [{"item_id": h["source_item_id"], "chunk_id": h["chunk_id"], "node_id": h["node_id"],
-                                      "source": h["source"], "title": h["title"], "date": _day(h["occurred_at"]),
+                                      "source": h["source"], "title": h["title"],
+                                      "date": when.record_day(h["occurred_at"], h["date_only"]),
                                       "matched": h["matched"], "excerpt": h["text"][:600]} for h in hits],
                          "filters": _filters(d, describe(s, f))})
 
