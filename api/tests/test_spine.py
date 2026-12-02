@@ -996,7 +996,7 @@ def test_an_existing_database_threads_each_conversation_once_after_one_run(test_
             assert spine.run(s) == 4
             assert threads(s)["fp-1"] != threads(s)["fp-2"]
             monkeypatch.setattr(spine, "thread_keys", current)
-        command.upgrade(config, "head")
+        command.upgrade(config, "0015")
         with Session(engine) as s:
             assert s.execute(text("SELECT external_id FROM source_items WHERE spined_hash IS NULL ORDER BY id")) \
                 .scalars().all() == ["box/1", "box/2"]

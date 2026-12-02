@@ -216,6 +216,31 @@ def test_the_spine_names_people_by_the_names_their_x_headers_quote(db):
     assert named(db, "events@x.test") == "Events"   # no X-From: its address's local part
 
 
+def test_any_name_a_header_gives_outranks_what_the_address_spells_unless_it_only_shortens_it(db):
+    """A one-word or initial header name ("Clifts", "J. Wise") names its address over what the address spells
+    ("Coachcfb", "Ban Bury"), however long; a name that reads as a person's two words outranks it however few records
+    give it ("Chris Clifts"); and one that only shortens the full name the address spells ("J. White" for
+    jennifer.white@) leaves that name."""
+    for n, (sender, x_from) in enumerate([("coachcfb@gdinet.com", '"Clifts" <coachcfb@gdinet.com>'),
+                                          ("ban_bury@swbell.net", '"J. Wise" <ban_bury@swbell.net>'),
+                                          ("jennifer.white@oceanenergy.com", '"J. White" <jennifer.white@oceanenergy.com>'),
+                                          ("kc@x.test", '"Clifts" <kc@x.test>'), ("kc@x.test", '"Clifts" <kc@x.test>')]):
+        put(db, "email", f"lay-k/inbox/{n}", {"from": [{"email": sender}], "to": [{"email": "kenneth.lay@enron.com"}],
+                                              "fingerprint": f"fp-{n}", "x_from": x_from}, "Hello", n)
+    # The addresses again, with no name: what each spells is offered too.
+    put(db, "email", "lay-k/sent/9", {
+        "from": [{"email": "kenneth.lay@enron.com"}], "fingerprint": "fp-9",
+        "to": [{"email": a} for a in ("coachcfb@gdinet.com", "ban_bury@swbell.net", "jennifer.white@oceanenergy.com")],
+    }, "Re: Hello", 9)
+    put(db, "gmail", "acct/10", {"from": [{"email": "kc@x.test", "name": "Chris Clifts"}],
+                                 "to": [{"email": "kenneth.lay@enron.com"}], "fingerprint": "fp-10"}, "Lunch", 10)
+    spine.run(db)
+    assert named(db, "coachcfb@gdinet.com") == "Clifts"
+    assert named(db, "ban_bury@swbell.net") == "J. Wise"
+    assert named(db, "jennifer.white@oceanenergy.com") == "Jennifer White"
+    assert named(db, "kc@x.test") == "Chris Clifts"
+
+
 # --- upgrading a database built before ------------------------------------------------------------------------------
 
 @contextmanager
@@ -298,9 +323,39 @@ def test_a_database_built_before_reads_the_names_x_from_quotes_after_one_run(tes
             assert spine.run(s) == 3
             assert named(s, "markskilling@hotmail.com") == "Markskilling"
             monkeypatch.setattr(spine, "x_names", current)
-        upgrade("head")
+        upgrade("0016")
         with Session(engine) as s:
             assert pending(s) == ["lay-k/inbox/1"]
             assert spine.run(s) == 1
             assert named(s, "markskilling@hotmail.com") == "Mark Skilling"
+            assert spine.run(s) == 0
+
+
+def test_a_database_built_before_names_people_by_any_name_their_headers_give_after_one_run(test_db, monkeypatch):
+    """Migration 0019: every mail record is pending for the spine again, and the next run builds it with the names its
+    headers give: "Clifts" for coachcfb@, where what the address spells won before."""
+    with database_at("0018", monkeypatch) as (engine, upgrade):
+        with Session(engine) as s:   # the rank as it was: only a two-word header name outranked the address
+            current = spine._header_name
+
+            def before(addr, x_name=None):
+                name, rank = current(addr, x_name)
+                return (name, rank) if spine.TWO_WORDS.search(name) else (spine._name_from(addr), spine.RANK_NAMED)
+
+            monkeypatch.setattr(spine, "_header_name", before)
+            put(s, "email", "lay-k/inbox/1", {
+                "from": [{"email": "coachcfb@gdinet.com"}], "to": [{"email": "kenneth.lay@enron.com"}],
+                "fingerprint": "fp-1", "x_from": '"Clifts" <coachcfb@gdinet.com>'}, "Hello")
+            put(s, "email", "lay-k/sent/1", {
+                "from": [{"email": "kenneth.lay@enron.com"}], "to": [{"email": "coachcfb@gdinet.com"}],
+                "fingerprint": "fp-2", "x_from": "Ken Lay"}, "Re: Hello", 1)
+            put(s, "gcontacts", "acct/people/1", {"emails": ["orders@acme.test"]}, "Acme", 2)
+            assert spine.run(s) == 3
+            assert named(s, "coachcfb@gdinet.com") == "Coachcfb"
+            monkeypatch.setattr(spine, "_header_name", current)
+        upgrade("head")
+        with Session(engine) as s:
+            assert pending(s) == ["lay-k/inbox/1", "lay-k/sent/1"]  # mail, not the card
+            assert spine.run(s) == 2
+            assert named(s, "coachcfb@gdinet.com") == "Clifts"
             assert spine.run(s) == 0
