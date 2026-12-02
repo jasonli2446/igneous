@@ -166,6 +166,7 @@ def read_routes(w):
     for node in (w.me, w.me_work, w.sam2, w.ana, w.crew, w.atlas, w.acme, w.standup):
         routes += [(f"/graph/node/{node}", {}), (f"/graph/node/{node}/summary", {}),
                    (f"/graph/node/{node}/sources", {}), ("/timeline", {"a": node})]
+    routes += [(f"/graph/node/{person}/topics", {}) for person in (w.sam2, w.ana, w.bo)]
     routes += [("/timeline", {"a": w.me_work, "b": w.sam2}), ("/graph/entity/" + str(w.atlas), {}),
                ("/commitments", {"status": "all"}), ("/ask/suggestions", {}), ("/graph/suggestions", {}),
                ("/experts", {"q": "robotics demo", "mode": "lexical"}), ("/graph/version", {})]
@@ -191,6 +192,33 @@ def test_every_read_route_answers_heads_only_and_never_hidden_nodes_or_services(
             if listing:
                 listed = [x["id"] for x in listing]
                 assert len(listed) == len(set(listed)), (path, params, "someone twice")
+
+
+def test_topics_answer_heads_only_and_never_hidden_nodes_or_services(db, world, client):
+    """Once the records have vectors to cluster, what you talk about with Sam, Ana and Bo names only heads (a topic's
+    thread, its group chats), never a hidden node or a service, and pages through its records the same way."""
+    from igneous.config import settings
+
+    w = world
+    for chunk, said in db.execute(text("SELECT id, text FROM chunks")).all():
+        vector = [0.0] * 384
+        vector[100], vector[{"Lunch": 1, "Crew": 2, "Acme": 3, "Re:": 3}.get(said.split()[0], 4 + chunk % 50)] = 0.6, 0.8
+        db.execute(text("UPDATE chunks SET embedding = CAST(:v AS vector), embedding_model = :m WHERE id = :i"),
+                   {"v": str(vector), "m": settings.embedding_model, "i": chunk})
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    found = 0
+    for person in (w.sam2, w.ana, w.bo):
+        body = client.get(f"/graph/node/{person}/topics").json()
+        topics = body["lately"] + body["earlier"]
+        found += len(topics)
+        ids = set(node_ids(body))
+        for topic in topics:
+            page = client.get(f"/graph/node/{person}/topics/{topic['key']}/items", params={"limit": 50})
+            assert page.status_code == 200 and len(page.json()["items"]) == topic["records"], page.text
+            ids |= set(node_ids(page.json()))
+        assert not w.aliases & ids, (person, "another address of a person, not the person")
+        assert not (w.hidden - {person}) & ids, (person, "hidden or service")
+    assert found >= 2  # Sam and the crew's days are topics to check, not an empty answer
 
 
 def test_a_person_is_opened_and_shown_as_their_identity_head(world, client):
@@ -422,7 +450,8 @@ def test_dead_routes_are_gone():
                  "/graph/people", "/graph/network", "/graph/node/{node_id}/evidence"):
         assert dead not in paths, dead
     for live in ("/graph/view", "/graph/expand", "/graph/explain", "/graph/find", "/graph/node/{node_id}",
-                 "/graph/node/{node_id}/summary", "/graph/node/{node_id}/sources", "/timeline"):
+                 "/graph/node/{node_id}/summary", "/graph/node/{node_id}/sources", "/graph/node/{node_id}/topics",
+                 "/timeline"):
         assert live in paths, live
 
 
