@@ -4,11 +4,12 @@ A rejection of yours ("This is wrong", or unlinking something from a project) is
 nodes, keyed by their natural keys (`Type:key`). It holds for the pair, not one rule's spelling of a link: no
 derived edge of any type, in either direction, joins them again. It also holds for the pair's identities: a person
 is their identity head (another address of theirs is still them), a Project is the Project it was folded into
-(a merge you made, or two threads found to be one), and an organization is the one its key stands for now (a domain
-its company took over: graph/organizations.py), with the backbone's thread keyed by it (`rekeyed`). `rejections`
-reads those pairs, for the writers and for what reads the graph (`Rejections.heads`: the pairs as the explorer shows
-identities); `Writer` never writes an edge between one. Every other reader of a correction's keys resolves them the
-same way (`merges`, or `rekeyed` for what is the same thing under another key).
+(a merge you made, two threads found to be one, or a folder's Project that joined the thread it is about), and an
+organization is the one its key stands for now (a domain its company took over: graph/organizations.py), with the
+backbone's thread keyed by it (`rekeyed`). `rejections` reads those pairs, for the writers and for what reads the graph
+(`Rejections.heads`: the pairs as the explorer shows identities); `Writer` never writes an edge between one. Every
+other reader of a correction's keys resolves them the same way (`merges`, or `rekeyed` for what is the same thing under
+another key).
 
 A Project is written under one contract by every stage that derives Projects (entities, threads with their
 umbrellas, backbone): `Writer.project` upserts it by key with the props the stage derives this run, records the name
@@ -71,8 +72,9 @@ def rekeyed(s: Session) -> dict[str, str]:
 
 
 def merges(s: Session) -> dict[str, str]:
-    """Every Project folded into another, by natural key: threads the registry merged (merged_into) and merges you
-    made in the inspector, each mapped to the Project it ends up in; and what is the same thing under another key now
+    """Every Project folded into another, by natural key: the registry's merged rows (threads found to be one, and the
+    Project of a folder, series or chat that joined the thread it is about: graph/entities.py) and merges you made in
+    the inspector, each mapped to the Project it ends up in; and what is the same thing under another key now
     (`rekeyed`)."""
     from igneous.graph import overrides
 
