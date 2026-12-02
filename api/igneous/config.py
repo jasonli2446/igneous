@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     # The local embedding model. chunks.embedding is vector(384) (migration 0001), so it must make 384-dimensional
     # vectors; changing it to another such model re-embeds every chunk on the next pipeline run (rag/embed.py).
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    # The most chunks embedded in one batch; a batch of long chunks holds fewer (rag/embed.py).
     embedding_batch_size: int = 128
     # Where FastEmbed keeps the embedding and reranker models it downloads. Empty: <data_dir>/models, which a
     # container keeps whenever it keeps the data folder. A relative path is relative to the api folder.

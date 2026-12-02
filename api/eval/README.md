@@ -262,6 +262,67 @@ second run:
 - With the model off, threads keep their fallback names ("Lisbon · Jan-Mar 2025", kind "thread"). `--qa` needs the
   model.
 
+## Scale (criterion 1)
+
+The scale test builds the ten Enron mailboxes `make enron` extracts (the baseline's six and kaminski-v, kean-s,
+dasovich-j and beck-s): 120,139 emails, 51,211 messages once duplicate copies merge, into a database of their own.
+
+```bash
+make enron                                          # once
+createdb -h localhost -U igneous igneous_scale      # with Docker: docker compose exec db createdb -U igneous igneous_scale
+make scale EXTRACT=0                                # migrate, sync the ten mailboxes, then the pipeline
+export IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_scale
+uv run python eval/scale_eval.py                    # what it holds, its size, API latencies: results/<date>-scale-<db>.json
+IGNEOUS_LLM_SOURCES=email uv run python eval/run_eval.py --no-qa --out eval/results/<date>-scale.json
+```
+
+A run that stops (a killed sync or pipeline) is resumed by running the same command again. `scale_eval.py` times each
+explorer route once per input taken from the database (the ten people with the most mail, their consecutive pairs,
+the five largest conversations) and `/search` in each mode over the gold questions; `run_eval.py --no-qa` measures
+recall and Ask's evidence at that size.
+
+Measured 2026-11-23 on a 4-CPU, 16 GB virtual machine shared with other jobs the whole time, the build niced below
+them. The load average (4 means every core busy) is beside each time; at these loads an idle machine is several times
+faster.
+
+| Step | Result | Time | Load |
+|---|---|---|---|
+| sync | 120,139 new, 344 credentials redacted | 13.4 min (CPU 8.4 min, 109 MB) | 8.9 (4.9 to 16) |
+| spine | 51,211 messages, 43,126 threads, 30,521 people; 371,559 RECEIVED edges | 20.7 min | 24 (20 to 30) |
+| chunk | 81,285 chunks | 2.6 min | 17 |
+| embed | not finished: 1,795 of 81,285 in 18 min, about 1.7 chunks/s | (hours) | 25 (20 to 31) |
+| derived stages, all | self 5.6 s, resolve 8.6 s (1,593 links, 1,001 clusters), thread flags 25 s, introductions 33 s, threads 103 s (none found: mail is one kind of source), the rest under 1 s | 3.0 min (912 MB) | 18 |
+
+The database held 1.5 GB before embedding (source items 661 MB, chunks 228 MB, spine support 351 MB, nodes 162 MB,
+edges 115 MB). Ten people's mailboxes have no owner, so the stages that start from you (organizations, profile,
+backbone) have nothing to do here; a single person's archive of this size would exercise them.
+
+API latencies with the derived graph built and no vectors yet (dense search had nothing to compare), at a load of 20 to
+24, p50 / p95: `/search` hybrid 1.0 / 2.9 s and lexical 1.1 / 2.7 s; `/graph/find` 0.36 / 0.77 s; `/graph/view` 2.9 /
+6.1 s and `/graph/expand` 2.6 / 4.6 s (most of it the centre's relationships, in proportion to their mail);
+`/graph/node/{id}/sources` 0.21 / 2.1 s; `/timeline` 0.12 / 0.19 s for one node and 0.01 / 0.03 s for a pair;
+`/graph/node/{id}` 0.01 / 0.02 s. `/graph/explain` was 0.6 s at p50 but 28 s for the one pair with no message in common
+(the path search, below).
+
+**Resume after kill, the sync:** a sync of the ten mailboxes into an empty database, killed (SIGKILL) at 60,000 stored
+items, kept exactly those (the last checkpoint); the next run stored 60,139 new, 0 updated, 0 unchanged, leaving
+120,139 items with no duplicate id and the same ids and content hashes as the uninterrupted build. Killing the pipeline
+mid-embed and mid-derived-stage at this size is still to do; `embed.run` resuming after a stop mid-window is covered by
+`tests/test_chunking.py`.
+
+What the scale test changed:
+
+- **Embedding pads less and holds less.** The model pads every text in a batch to the batch's longest. On 16,395 Enron
+  chunks (224 tokens on average, 4.8% at the 512-token limit), batches of 128 in stored order ran 2.24 times the real
+  tokens; each window of 16 batches embedded shortest first runs 1.07 times, 2.1 times fewer tokens and 2.8 times less
+  attention work (counted, so machine load doesn't change it). A batch's memory grows with its padded size times its
+  longest text: 128 chunks at the limit took 4.4 GB, so a batch now holds at most 64,000 characters, padded (32 long
+  chunks, 1.3 GB peak), for 14% more time (18% more CPU) on those batches only (`rag/embed.py`).
+- **The explain path search checks each node once.** With no message in common, `/graph/explain` searches for a route
+  of up to three hops that avoids hubs. It counted every reached node's links once per edge that reached it, reading
+  all of a busy person's links each time: 29 s for the second hop from a person with a thousand messages. It now
+  checks each node once and stops counting at the hub limit: 0.6 s, the same edges at every hop (`graph/traversal.py`).
+
 ## LightRAG on Igneous's graph (criterion 5)
 
 `lightrag_demo.py` loads `igneous export lightrag` into LightRAG and answers a question from it; see its docstring.
