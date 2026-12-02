@@ -82,9 +82,9 @@ all run `sources.sync`.
 
 `make check` runs them: `cd api && uv run ruff check . && uv run pytest -q` and
 `cd web && npx next typegen && npx tsc --noEmit && npm run lint && npm run build`.
-pytest is hermetic (`api/tests/conftest.py`): settings start from their defaults, no model credentials reach it,
-and each run uses its own `igneous_test_<pid>` database, so parallel runs are safe. DB-backed tests request `db` (an
-empty graph rolled back after the test; every `SessionLocal` session joins it) or `committed_db` (for code that
+pytest is hermetic (`api/tests/conftest.py`): settings start from their defaults, no model credentials reach it, and
+each run uses its own `igneous_test_<pid>_<key>` database, so parallel runs are safe. DB-backed tests request `db`
+(an empty graph rolled back after the test; every `SessionLocal` session joins it) or `committed_db` (for code that
 commits from other threads or processes). A warning fails the test that raised it (`filterwarnings = ["error"]` in
 `api/pyproject.toml`): fix its cause, such as a file or connection left open; only a dependency's warning gets an
 `ignore` entry there, naming it exactly, with the reason.
