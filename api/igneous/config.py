@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     # Where the browser UI lives: the only site whose pages may call the API (igneous/access.py), and where the
     # Google sign-in callback sends you back. The API also answers to this host's name besides localhost.
     web_url: str = "http://localhost:3000"
+    # The zone your days are in, an IANA name such as America/Los_Angeles: which day a message, a chat turn or a visit
+    # falls on, and the time of day it shows (igneous/when.py). Empty: this computer's zone.
+    timezone: str = ""
     # The Local files folders, comma-separated. Empty: the Documents, Desktop, Downloads and iCloud Drive folders
     # that exist (sources.fs_roots).
     filesystem_roots: str = ""
@@ -67,6 +70,19 @@ class Settings(BaseSettings):
             return value
         path = Path(value).expanduser()
         return str(path if path.is_absolute() else (API_DIR / path).resolve())
+
+    @field_validator("timezone")
+    @classmethod
+    def _zone_name(cls, value: str) -> str:
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        value = value.strip()
+        try:
+            if value:
+                ZoneInfo(value)
+        except (ZoneInfoNotFoundError, ValueError) as e:
+            raise ValueError(f"IGNEOUS_TIMEZONE is {value!r}: name a zone such as America/Los_Angeles") from e
+        return value
 
     @property
     def models_dir(self) -> str:

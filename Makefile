@@ -27,8 +27,10 @@ synthetic-corpus:  ## generate small synthetic files and calendar data (no impor
 	$(IGN) synthetic-corpus ../data/synthetic-cross-source
 	$(IGN) verify-synthetic-corpus ../data/synthetic-cross-source
 
-# Every step reads and writes the persona's database (Postgres must be running: make db, or your own).
+# Every step reads and writes the persona's database (Postgres must be running: make db, or your own). The persona
+# lives in US Eastern time: her days are that zone's wherever the graph is built.
 persona: export IGNEOUS_DATABASE_URL = $(PERSONA_URL)
+persona: export IGNEOUS_TIMEZONE = America/New_York
 persona:  ## the synthetic persona end to end: generate data/persona, create igneous_persona, import it, build the graph
 	cd api && uv sync
 	$(IGN) persona generate ../data/persona

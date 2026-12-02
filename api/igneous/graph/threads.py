@@ -63,7 +63,7 @@ from types import SimpleNamespace
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from igneous import source_catalog
+from igneous import source_catalog, when
 from igneous.config import settings
 from igneous.graph.derived import Writer, follow, norm
 
@@ -162,9 +162,10 @@ def _items(s: Session) -> list:
     """Every record of the life sources: `node_id` is the node that points at it (a message, file or event), and
     `unit` the one it is, which every occurrence of a repeating event shares (its Event) as copies of one email share
     their Message."""
-    return s.execute(text("""
-        SELECT DISTINCT ON (si.id) si.id, si.source, si.occurred_at, coalesce(si.title, '') AS title,
-               left(coalesce(si.body_text, ''), 4000) AS body, n.id AS node_id, u.node_id AS unit
+    return s.execute(text(f"""
+        SELECT DISTINCT ON (si.id) si.id, si.source, si.occurred_at, {when.date_only_sql('si')} AS date_only,
+               coalesce(si.title, '') AS title, left(coalesce(si.body_text, ''), 4000) AS body, n.id AS node_id,
+               u.node_id AS unit
         FROM source_items si
         LEFT JOIN nodes n ON n.source_item_id = si.id AND n.type IN ('Message', 'File', 'Event')
         LEFT JOIN (spine_node_support u JOIN nodes un ON un.id = u.node_id AND un.type IN ('Message', 'File', 'Event'))
@@ -344,9 +345,9 @@ def _sample(items: list, n: int = 40) -> list:
 
 
 def _fallback_name(c: dict) -> str:
-    """A candidate's name without the model: its first term and its months ("Portland · Aug 2026")."""
-    month = c["start"].strftime("%b %Y") if c["start"].strftime("%b %Y") == c["end"].strftime("%b %Y") \
-        else f"{c['start']:%b}-{c['end']:%b %Y}"
+    """A candidate's name without the model: its first term and its months, in your zone ("Portland · Aug 2026")."""
+    start, end = when.local(c["start"]), when.local(c["end"])
+    month = f"{start:%b %Y}" if f"{start:%b %Y}" == f"{end:%b %Y}" else f"{start:%b}-{end:%b %Y}"
     return f"{c['terms'][0]} · {month}"
 
 
@@ -364,12 +365,12 @@ def _judge(s: Session, c: dict, may_call: bool = True) -> tuple[dict | None, boo
     shown = _sample([r for r in c["items"].values() if r.source in allowed])
     if not settings.llm_enabled or not shown:
         return fallback, False
-    lines = [f"{i}. [{r.source}, {r.occurred_at:%Y-%m-%d}] {r.title[:120]} :: {re.sub(r'\\s+', ' ', r.body)[:240]}"
-             for i, r in enumerate(shown)]
+    lines = [f"{i}. [{r.source}, {when.record_day(r.occurred_at, getattr(r, 'date_only', False))}] {r.title[:120]} :: "
+             f"{' '.join(r.body.split())[:240]}" for i, r in enumerate(shown)]
     others = {src: n for src, n in sorted(c["sources"].items()) if src not in allowed}
 
     def prompt_with(terms: list[str]) -> str:
-        return (f"Shared terms: {', '.join(terms)}\nWindow: {c['start']:%Y-%m-%d} to {c['end']:%Y-%m-%d}"
+        return (f"Shared terms: {', '.join(terms)}\nWindow: {when.day(c['start'])} to {when.day(c['end'])}"
                 f" ({len(c['items'])} records; a sample is listed)\nRecords:\n" + "\n".join(lines) +
                 (f"\nAlso, records not shown (counts only): {json.dumps(others)}" if others else ""))
     seen = " ".join(f"{r.title} {r.body}" for r in shown).lower()

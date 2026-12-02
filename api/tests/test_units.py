@@ -113,10 +113,10 @@ def test_experts_uses_retrieved_items_and_returns_bounded_evidence(monkeypatch):
             return [
                 {"person_id": 7, "name": "Pat Smith", "score": 0.04, "evidence_count": 2,
                  "source_item_id": 10, "involvement": ["authored", "mentioned"], "source": "gmail",
-                 "external_id": "m-10", "title": "Plan", "occurred_at": None},
+                 "external_id": "m-10", "title": "Plan", "occurred_at": None, "date_only": False},
                 {"person_id": 7, "name": "Pat Smith", "score": 0.04, "evidence_count": 2,
                  "source_item_id": 20, "involvement": ["attended"], "source": "gcal",
-                 "external_id": "e-20", "title": "Review", "occurred_at": None},
+                 "external_id": "e-20", "title": "Review", "occurred_at": None, "date_only": False},
             ]
 
     class Session:

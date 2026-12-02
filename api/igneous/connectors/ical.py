@@ -366,7 +366,8 @@ class _Event:
             raw_meta={"calendar": self.cal.name, "calendar_id": self.cal.id, "attendees": attendees,
                       "organizer": organizer, "start": when(start), "end": when(end), "account": self.owner,
                       "series_key": f"{self.scope}/{series or self.uid}", "recurring": recurring,
-                      "event_key": f"gcal:{self.uid}", "product": "Calendar"})
+                      "event_key": f"gcal:{self.uid}", "product": "Calendar",
+                      **({"date_only": True} if all_day else {})})
         return at, external_id, item
 
 

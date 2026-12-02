@@ -80,7 +80,16 @@ IGNEOUS_LLM_SOURCES=
 # IGNEOUS_WEB_URL=http://localhost:3000 # where Google sign-in sends you back
 # IGNEOUS_DATA_DIR=../data              # OAuth client, token encryption key, Enron mailboxes (relative to api/)
 # IGNEOUS_MCP_WRITE=true                # let an MCP agent add facts (remember, link), each undone in one click
+# IGNEOUS_TIMEZONE=America/Los_Angeles  # the zone your days are in (default: this computer's)
 ```
+
+**Your days are in your zone.** Messages, AI chats and Takeout's Chat, activity, Chrome history and visits keep one
+record per conversation per day: the day in `IGNEOUS_TIMEZONE`, or this computer's zone, with each line's local time. A
+conversation from 5 pm to 1 am is one evening, and Ask and the explorer read and show your days. Name your zone if this
+computer moves between zones (a laptop that sets its zone where it is). When the zone changes, the next sync of
+Messages and AI chats moves their days stored in another zone into the new zone's days, without duplicates, and
+importing an export again does the same for its days. An all-day event and a LinkedIn connection's day are dates: the
+same day in every zone.
 
 The Bedrock key is not a setting in `api/.env`. Save it once, and every process finds it (the API, the CLI, and the MCP
 server its client starts):

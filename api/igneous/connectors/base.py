@@ -1,15 +1,16 @@
 """Connector contract and the sync runner that makes every connector resumable and idempotent.
 
 A connector yields SourceItems with Checkpoints between them, and for what was deleted Tombstones, a CompletedWindow
-for a part it listed completely from a date on, or a final CompletedScan. `run_sync` is the storage boundary: it
-stores each item without NUL characters and with every credential in its title, its text and the text in its metadata
-redacted (`redact.py`), then upserts it, skipping it when its content hash is unchanged.
+for a part it listed completely from a date on, or a final CompletedScan. A connector that keeps one item per
+conversation per day yields DaysRead for a part it read again into the days of your zone. `run_sync` is the storage
+boundary: it stores each item without NUL characters and with every credential in its title, its text and the text in
+its metadata redacted (`redact.py`), then upserts it, skipping it when its content hash is unchanged.
 """
 import hashlib
 import json
 import time
 from bisect import bisect_left
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Protocol
@@ -73,7 +74,7 @@ STRUCTURAL = frozenset({
     "account", "path", "folders", "drive_id", "parents", "url", "web_view_link", "repo_url",
     "gmail_thread_id", "message_id", "in_reply_to", "references", "fingerprint", "labels",
     "series_key", "event_key", "event_id", "calendar_id", "start", "end", "modified_time",
-    "chat", "participants", "senders", "session", "session_id", "tool", "day", "kind", "product", "group",
+    "chat", "participants", "senders", "session", "session_id", "tool", "day", "zone", "kind", "product", "group",
     "repo", "repo_path", "cwd", "branches", "number", "sha", "author", "login",
     "email", "emails", "phones", "key", "place_id",
     "parser", "original_mime", "parse_status", "size", "redactions", "boundaries_redacted",
@@ -185,6 +186,20 @@ class CompletedWindow:
 
 
 @dataclass
+class DaysRead:
+    """Every record of one scope (a conversation, a chat session, a product's history) from `since` to `until` was
+    read again into day items keyed by the days of `zone` (igneous/when.py), each recording it as raw_meta.zone. The
+    stored day items of `source` in `scope` keyed in another zone (one recording none was keyed in UTC) that start in
+    that span held those same records under that zone's days, so they are deleted. Items keyed in `zone` never are:
+    reading a scope again in the same zone deletes nothing."""
+    source: str
+    scope: str
+    since: datetime
+    until: datetime
+    zone: str
+
+
+@dataclass
 class Tombstone:
     """An item a change feed reports removed. With `prefix`, every item in the scope `external_id` names (the id
     and everything below it, as in a CompletedScan)."""
@@ -196,7 +211,8 @@ class Tombstone:
 class Connector(Protocol):
     name: str
 
-    def sync(self, cursor: dict) -> Iterator[SourceItem | Checkpoint | CompletedScan | CompletedWindow | Tombstone]: ...
+    def sync(self, cursor: dict) -> Iterator[SourceItem | Checkpoint | CompletedScan | CompletedWindow | DaysRead
+                                              | Tombstone]: ...
 
 
 UPSERT = text("""
@@ -270,6 +286,36 @@ def _reconcile_window(s: Session, window: CompletedWindow) -> int:
            "observed": sorted(window.external_ids)}).rowcount
 
 
+def _reconcile_days(s: Session, read: DaysRead) -> int:
+    """Delete the day items in a scope read again into the days of a zone that were keyed in another zone and start
+    in the span read."""
+    return s.execute(text(f"""
+        DELETE FROM source_items WHERE source = :source AND {_in_scopes('scopes')}
+          AND occurred_at BETWEEN :since AND :until AND COALESCE(raw_meta->>'zone', 'UTC') <> :zone
+    """), {"source": read.source, "scopes": [read.scope], "since": read.since, "until": read.until,
+           "zone": read.zone}).rowcount
+
+
+def first_day_elsewhere(s: Session, source: str) -> Callable[[str], datetime | None]:
+    """For a connector that keeps one item per conversation per day: when the oldest of `source`'s stored day items
+    keyed in a zone other than the one given starts (the start of its day, in the zone it was keyed in), or None when
+    every day is keyed in that zone. Reading again from there covers every such item (DaysRead)."""
+    from igneous import when
+
+    def first(zone: str) -> datetime | None:
+        row = s.execute(text("""
+            SELECT raw_meta->>'day' AS day, COALESCE(raw_meta->>'zone', 'UTC') AS zone, occurred_at FROM source_items
+            WHERE source = :source AND raw_meta ? 'day' AND COALESCE(raw_meta->>'zone', 'UTC') <> :zone
+            ORDER BY occurred_at NULLS LAST LIMIT 1
+        """), {"source": source, "zone": zone}).first()
+        if row is None:
+            return None
+        if row.day and when.valid(row.zone):
+            return min(when.day_start(row.day, row.zone), row.occurred_at or datetime.max.replace(tzinfo=UTC))
+        return row.occurred_at
+    return first
+
+
 def _delete(s: Session, tombstone: Tombstone) -> int:
     where = _in_scopes("scopes") if tombstone.prefix else "external_id = :external_id"
     return s.execute(text(f"DELETE FROM source_items WHERE source = :source AND {where}"), {
@@ -286,7 +332,8 @@ def _deleted(s: Session, n: int) -> int:
 
 
 def run_sync(s: Session, connector: Connector, account: str = "default", limit: int | None = None) -> dict:
-    """Upsert every item; delete only what a Tombstone names or a CompletedWindow or CompletedScan did not observe.
+    """Upsert every item; delete only what a Tombstone names, what a CompletedWindow or CompletedScan did not
+    observe, and the day items a DaysRead says were keyed in another zone.
 
     A Checkpoint commits what came before it and never implies a complete scan, so an exception, a stopped process
     or `limit` (which stops at the first checkpoint after that many items) can store additions and updates but never
@@ -306,6 +353,9 @@ def run_sync(s: Session, connector: Connector, account: str = "default", limit: 
             continue
         if isinstance(obj, CompletedWindow):
             stats["deleted"] += _deleted(s, _reconcile_window(s, obj))
+            continue
+        if isinstance(obj, DaysRead):
+            stats["deleted"] += _deleted(s, _reconcile_days(s, obj))
             continue
         if isinstance(obj, Checkpoint):
             save_cursor(s, connector.name, account, obj.cursor)

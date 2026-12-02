@@ -37,6 +37,7 @@ import re
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from igneous import when
 from igneous.config import settings
 from igneous.graph.derived import inferred
 
@@ -202,9 +203,9 @@ def _evidence(s: Session, edge: dict, sources: frozenset[str]) -> tuple[list[dic
         """), {"a": edge["src_id"], "b": edge["dst_id"]}).scalars())
     if not ids:
         return [], False
-    rows = s.execute(text("""
-        SELECT si.id, si.source, si.occurred_at, coalesce(si.title, '') AS title,
-               left(coalesce(si.body_text, ''), 1200) AS body,
+    rows = s.execute(text(f"""
+        SELECT si.id, si.source, si.occurred_at, {when.date_only_sql('si')} AS date_only,
+               coalesce(si.title, '') AS title, left(coalesce(si.body_text, ''), 1200) AS body,
                (SELECT count(*) FROM jsonb_array_elements(COALESCE(si.raw_meta->'to', '[]') || COALESCE(si.raw_meta->'cc', '[]'))) AS recipients,
                EXISTS (SELECT 1 FROM source_items o WHERE o.id = ANY(:ids)
                        AND NOT (o.source = ANY(CAST(:src AS text[])))) AS unseen
@@ -253,7 +254,8 @@ def _describe(edge: dict, evidence: list[dict], unseen: bool = False, names: dic
     and its evidence."""
     names = names or {}
     src, dst = names.get(edge["src_id"], edge["src_name"]), names.get(edge["dst_id"], edge["dst_name"])
-    lines = [f"  - [{e['source']}, {e['occurred_at']:%Y-%m-%d}{f', {e['recipients']} recipients' if e['recipients'] else ''}] "
+    lines = [f"  - [{e['source']}, {when.record_day(e['occurred_at'], e.get('date_only', False))}"
+             f"{f', {e['recipients']} recipients' if e['recipients'] else ''}] "
              f"{e['title'][:100]} :: {_snippet(e, [dst, src])}" for e in evidence if e.get("occurred_at")]
     head = (f"A = {edge['src_type']} '{src}'; B = {edge['dst_type']} '{dst}'"
             + (f" ({edge['dst_kind']})" if edge.get("dst_kind") else ""))

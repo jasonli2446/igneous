@@ -46,6 +46,7 @@ from igneous.persona.cast import (
 )
 from igneous.persona.life import Life, Mail, address_of, name_of
 from igneous.persona.profile import EDUCATION, HEADLINE, LANGUAGES, POSITIONS, PROJECTS, SKILLS, SUMMARY
+from igneous.when import day as day_in_zone
 
 MAILBOX = "mira"
 DOCUMENTS = "Documents"
@@ -186,8 +187,8 @@ def takeout_chat(life: Life) -> tuple[list[tuple[str, bytes]], dict[str, dict]]:
             msgs.append({"creator": _member(x.sender), "created_date": _chat_date(x.at), "text": x.text,
                          "topic_id": topic, "message_id": f"{space.space_id.split()[-1]}/{topic}/{_hash(i, x.at)[:11]}"})
             if x.tag:
-                keys[x.tag] = {"source": "takeout_chat",
-                               "external_id": f"chat/{_slug(space.space_id)}/{x.at.astimezone(UTC).date()}"}
+                # The day in the zone the persona is built in, as the import keys it (igneous/when.py).
+                keys[x.tag] = {"source": "takeout_chat", "external_id": f"chat/{_slug(space.space_id)}/{day_in_zone(x.at)}"}
         members += [(f"{group}/group_info.json", _json(info)), (f"{group}/messages.json", _json({"messages": msgs}))]
     user = {"user": _member(ME), "membership_info": [
         {"group_name": s.name or "", "group_id": s.space_id.split()[-1], "membership_state": "MEMBER"}
@@ -540,8 +541,7 @@ def write_chatgpt(life: Life, path: Path) -> dict[str, dict]:
                       "conversation_template_id": None, "gizmo_id": None, "is_archived": False, "safe_urls": [],
                       "id": cid})
         if c.tag:
-            keys[c.tag] = {"source": "ai_chats",
-                           "external_id": f"chatgpt/{cid}/{c.turns[0][0].astimezone(UTC).date()}"}
+            keys[c.tag] = {"source": "ai_chats", "external_id": f"chatgpt/{cid}/{day_in_zone(c.turns[0][0])}"}
     convs.sort(key=lambda x: x["update_time"], reverse=True)  # the export lists the most recent first
     html = "<html><head><title>ChatGPT Data Export</title></head><body>" + "".join(
         f"<h4>{c['title']}</h4>" for c in convs) + "</body></html>"
