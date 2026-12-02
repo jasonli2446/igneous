@@ -253,22 +253,24 @@ def suggestions(limit: int = Query(50, ge=1, le=200), s: Session = Depends(get_s
     wrong' (POST /graph/edge/wrong). Each answer becomes a label the verifier learns from. Most confident first, the
     first `limit` of `total`. Each end is shown as the explorer shows it: a person as their identity head, named as
     everywhere else, and never a hidden node or a service; a link between two identities of one person is not asked
-    here (the person's panel lists their identities, each of which can be split off)."""
+    here (the person's panel lists their identities, each of which can be split off). A verdict recorded under a key
+    that stands for another now (an organization's earlier key) is asked about the link as it is keyed now."""
     from igneous.graph.traversal import label, names
-    from igneous.graph.verify import CLAIMS, claim_of
+    from igneous.graph.verify import CLAIMS, claim_of, verdicts_now
 
+    verdicts, keyed = verdicts_now(s)
     rows = s.execute(text(f"""
         SELECT e.id AS edge, e.type, e.extractor, a.type AS src_type, b.type AS dst_type, b.props->>'kind' AS dst_kind,
                ha.id AS src, ha.name AS src_name, hb.id AS dst, hb.name AS dst_name, v.reason, v.confidence,
                count(*) OVER () AS total
         FROM edges e JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst
-        JOIN edge_verdicts v ON v.src_key = a.type || ':' || a.key AND v.dst_key = b.type || ':' || b.key
+        JOIN {verdicts} v ON v.src_key = a.type || ':' || a.key AND v.dst_key = b.type || ':' || b.key
             AND v.type = e.type AND v.extractor = e.extractor
         LEFT JOIN canonical ca ON ca.node_id = a.id LEFT JOIN canonical cb ON cb.node_id = b.id
         JOIN nodes ha ON ha.id = COALESCE(ca.canonical_id, a.id) JOIN nodes hb ON hb.id = COALESCE(cb.canonical_id, b.id)
         WHERE v.verdict = 'unsure' AND v.source <> 'user' AND ha.id <> hb.id AND {shown('ha')} AND {shown('hb')}
         ORDER BY v.confidence DESC NULLS LAST, e.id LIMIT :n
-    """), {"n": limit}).mappings().all()
+    """), {"n": limit, **keyed}).mappings().all()
     named = names(s)
     shown_rows = [{k: v for k, v in r.items() if k != "total"} for r in rows]
     return {"suggestions": [{**r, "src_name": label(r["src_name"], r["src_type"], named),
