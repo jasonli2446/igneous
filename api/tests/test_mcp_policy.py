@@ -188,6 +188,23 @@ def test_with_nothing_opted_in_only_structure_and_counts_leave(graph, monkeypatc
             assert name not in answer, (tool, args, answer)
 
 
+def test_no_tool_discloses_outside_the_opt_in_once_there_are_topics_to_find(graph, monkeypatch):
+    """The sweep again, on conversations with vectors to cluster (person topics find their topics); an answer gives
+    at most person_topics.ITEM_IDS record ids per topic, the newest, while `records` counts them all."""
+    from mixed_sources import talk
+
+    from igneous.graph import person_topics as pt
+
+    g = talk(graph)
+    for tool, args in every_call(g):
+        answer = said(tool, **args)
+        assert not [marker for marker in PRIVATE if marker in answer], (tool, args, answer)
+    monkeypatch.setattr(pt, "ITEM_IDS", 2)
+    answer = call("topics", person_node_id=g["sam"])
+    topics = answer["lately"] + answer["earlier"]
+    assert topics and all(len(t["item_ids"]) == 2 < t["records"] for t in topics)
+
+
 def test_topics_share_what_the_opted_in_records_say_and_count_the_rest(graph, monkeypatch):
     """Sam's mail is opted in, his texts (Pat's number, folded into him) never: a topic shows only his mail's ids and is
     named from its words; the topic only texts hold (dinner) isn't shared at all; every text is counted."""

@@ -46,7 +46,7 @@ import numpy as np
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from igneous import source_catalog
+from igneous import source_catalog, when
 from igneous.config import settings
 from igneous.graph import dirty, identity
 from igneous.graph.traversal import HALF_LIFE_DAYS, label, names, rejected
@@ -466,7 +466,7 @@ def prompt(records: tuple[Record, ...], members: tuple[int, ...], sources: froze
     quoted.sort(key=lambda i: (records[i].at, records[i].id), reverse=True)
     if not quoted:
         return "", []
-    lines = [f"- {records[i].at:%Y-%m-%d}: {records[i].excerpt}" for i in quoted]
+    lines = [f"- {when.day(records[i].at)}: {records[i].excerpt}" for i in quoted]  # the day in your zone
     return "Excerpts:\n" + "\n".join(lines), [records[i].id for i in quoted]
 
 
