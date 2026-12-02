@@ -995,8 +995,8 @@ def children(s: Session, node: int, ntype: str) -> list[int]:
     stated = s.execute(text(f"""
         SELECT DISTINCT e.src FROM edges e JOIN nodes c ON c.id = e.src AND c.type = 'Project' AND {visible('c')}
         LEFT JOIN thread_registry r ON r.key = c.key AND r.pinned AND r.status = 'active'
-        -- Stated by you or an agent (a fact, your resume) or pinned by you (the gold set): always shown, however many
-        -- siblings.
+        -- Stated by you or an agent (a fact, your resume) or pinned in the thread registry (your resume's projects,
+        -- graph/profile.py, or a row a gold set pinned): always shown, however many siblings.
         WHERE e.dst = :n AND e.type = 'PART_OF' AND (e.extractor = 'profile' OR {added_sql('e.extractor')}
                                                     OR r.key IS NOT NULL)
         ORDER BY e.src
