@@ -177,6 +177,22 @@ def test_only_personal_mail_reaches_its_correspondents_other_messages(db):
     assert neighbours("report") == []
 
 
+def test_correspondents_neighbours_are_the_pairs_own_mail_either_way_within_14_days(db):
+    """For a hit from Sam to you: what either of you sent the other within 14 days, either way, and nothing Sam sent
+    anyone else, nothing older, and nothing a recipient who is also its sender sent themselves."""
+    box = Mailbox(db)
+    ana = _node(db, "Person", "ana@example.test", "Ana Ames")
+    box.mail("note", "Quick question", "Can you check the numbers?", T0)
+    box.mail("earlier", "Numbers due", "The numbers are due soon.", T0 - timedelta(days=2))  # Sam to you
+    box.mail("reply", "Numbers", "Here are the numbers.", T0 + timedelta(days=3), sender=box.me, recipient=box.sam)
+    box.mail("elsewhere", "Lunch", "Lunch on Friday?", T0 + timedelta(days=1), recipient=ana)  # Sam to Ana
+    box.mail("old", "Numbers again", "Last month's numbers.", T0 + timedelta(days=20), sender=box.me, recipient=box.sam)
+    db.flush()
+    out = qa.expand(db, [{"chunk_id": box.chunks["note"], "node_id": box.nodes["note"], "score": 0.1}], per_hit=10)
+    assert {(n["chunk_id"], n["relation"]) for n in out} == {
+        (box.chunks["earlier"], "correspondents"), (box.chunks["reply"], "correspondents")}
+
+
 def test_citations_come_only_with_an_answer_and_carry_item_and_node_ids(mailbox, model, monkeypatch):
     monkeypatch.setattr(rerank.settings, "reranker_enabled", False)
     b1 = mailbox.chunks["b1"]

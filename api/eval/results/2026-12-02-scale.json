@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-02",
+  "provenance": {
+    "commit": "a625bf3cf48c3aa4a78e7923bfd1890742963efc",
+    "uncommitted_changes": true,
+    "database": "igneous_scale",
+    "corpus": {
+      "source_items": {
+        "email": 120139
+      },
+      "chunks": 81285,
+      "embedded": 81285
+    },
+    "models": {
+      "answer": "us.anthropic.claude-sonnet-5-5",
+      "question_filters": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+      "embedding": "BAAI/bge-small-en-v1.5",
+      "reranker": "Xenova/ms-marco-MiniLM-L-6-v2"
+    },
+    "settings": {
+      "recall_k": 10,
+      "context_chunks": 8,
+      "graph_slots": 3,
+      "expand_per_hit": 2,
+      "reranker_pool_size": 16,
+      "llm_sources": [
+        "email"
+      ]
+    },
+    "configs": {}
+  },
+  "questions": {
+    "answerable": 70,
+    "unanswerable": 12,
+    "gold_not_in_database": []
+  },
+  "recall@10": {
+    "hybrid": 0.743,
+    "dense": 0.814,
+    "lexical": 0.243
+  },
+  "recall@10_multihop": {
+    "hybrid": 0.6,
+    "dense": 0.75
+  },
+  "evidence": {
+    "full@16": {
+      "evidence_recall": 0.843,
+      "p50_s": 2.15,
+      "p95_s": 4.65
+    },
+    "graph@16": {
+      "evidence_recall": 0.771,
+      "p50_s": 1.76,
+      "p95_s": 4.12
+    },
+    "baseline": {
+      "evidence_recall": 0.771,
+      "p50_s": 0.15,
+      "p95_s": 0.17
+    }
+  }
+}
