@@ -228,15 +228,17 @@ def _snippet(item: dict, terms: list[str]) -> str:
 
 def _examples(s: Session, claim: tuple, batch: list[dict], sources: frozenset[str], k: int = EXAMPLES) -> list[str]:
     """Your own corrections of this claim, the most similar to the batch first (about the same thing or person, then
-    the most recent), as lines a prompt may show: both ends named (llm.nameable), with the reason you gave."""
-    from igneous.graph.derived import rekeyed
+    the most recent), as lines a prompt may show: both ends named (llm.nameable), with the reason you gave. They are
+    your verdicts on links of the claim's own extractor, and those you made whatever made the link (extractor 'user':
+    "not the same person" is one, graph/corrections.py `split`)."""
     from igneous.llm import nameable
 
-    verdicts, keyed = _verdicts(rekeyed(s))
+    verdicts, keyed = verdicts_now(s)
     rows = [dict(r) for r in s.execute(text(f"""
         SELECT v.src_key, v.dst_key, v.verdict, v.reason, a.id AS a, b.id AS b FROM {verdicts} v
         JOIN nodes a ON a.type || ':' || a.key = v.src_key JOIN nodes b ON b.type || ':' || b.key = v.dst_key
-        WHERE v.source = 'user' AND v.type = :t AND v.extractor = :x ORDER BY v.updated_at DESC, v.src_key LIMIT :n
+        WHERE v.source = 'user' AND v.type = :t AND v.extractor IN (:x, 'user')
+        ORDER BY v.updated_at DESC, v.src_key LIMIT :n
     """), {"t": claim[0], "x": claim[1], "n": k * 10, **keyed}).mappings()]
     near = {e["dst_key"] for e in batch} | {e["src_key"] for e in batch}
     rows.sort(key=lambda r: (r["dst_key"] not in near and r["src_key"] not in near))
@@ -326,6 +328,14 @@ def _store(rows: list[dict], forget: list[dict] = ()) -> None:
         vs.commit()
 
 
+def verdicts_now(s: Session) -> tuple[str, dict]:
+    """`edge_verdicts` as the graph is keyed now, for a FROM clause, with its parameters: a verdict recorded under a
+    key that stands for another now (an organization's earlier key, graph/derived.py `rekeyed`) is that key's."""
+    from igneous.graph.derived import rekeyed
+
+    return _verdicts(rekeyed(s))
+
+
 def _verdicts(moved: dict[str, str]) -> tuple[str, dict]:
     """`edge_verdicts` as the graph is keyed now, for a FROM clause, with its parameters: a verdict recorded under a
     key that stands for another now (`moved`, graph/derived.py rekeyed) is that key's, and of two verdicts on one link
@@ -361,12 +371,11 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
     """Settle the links with direct evidence, judge every other derived edge that has no verdict for what it would
     be judged on now (storing each batch as it arrives), then apply every verdict in the caller's transaction.
     `progress(count, total)` follows the model calls."""
-    from igneous.graph.derived import rekeyed
     from igneous.llm import allowed_sources, nameable
 
     stats = {"judged": 0, "keep": 0, "drop": 0, "unsure": 0, "cached": 0, "calls": 0, "strong": 0, "not_shared": 0,
              "settled": 0}
-    verdicts, keyed = _verdicts(rekeyed(s))
+    verdicts, keyed = verdicts_now(s)
     known = {(r[0], r[1], r[2], r[3]): (r[4], r[5], r[6]) for r in s.execute(text(
         f"SELECT src_key, dst_key, type, extractor, evidence, source, verdict FROM {verdicts} v"), keyed)}
     confirmed = {(y["a"], y["b"], y["t"], y["x"]) for y in _confirmed_folded(s)}
@@ -502,10 +511,10 @@ def apply_verdicts(s: Session) -> int:
         key), and a 'keep' of yours on a dropped link ('This is right' that lands while a rebuild drops it, or one on
         the link it was before a fold: `_confirmed_folded`) brings it back; a row whose verdict no longer drops it goes;
       - every other verdict rides on its link (props.verdict, reason, confidence, verified_by)."""
-    from igneous.graph.derived import blocked_sql, rejections, rekeyed
+    from igneous.graph.derived import blocked_sql, rejections
 
     blocked = rejections(s).id_pairs()
-    verdicts, keyed = _verdicts(rekeyed(s))
+    verdicts, keyed = verdicts_now(s)
     confirmed = json.dumps(_confirmed_folded(s))
     removed = s.execute(text(f"""
         DELETE FROM edges e WHERE {inferred('e.extractor')} AND {blocked_sql('e.src', 'e.dst')} RETURNING e.type
