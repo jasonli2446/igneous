@@ -5,6 +5,7 @@ import ConnectTo from "@/components/ConnectTo";
 import EntityInspector from "@/components/EntityInspector";
 import NodeSummary from "@/components/NodeSummary";
 import PersonTopics from "@/components/PersonTopics";
+import ResearchPanel from "@/components/ResearchPanel";
 import Sources, { participants } from "@/components/SourceList";
 import { InlineError, Section, Skeleton } from "@/components/ui";
 import { api, type Identity, type LinkAdded, type Thing } from "@/lib/api";
@@ -89,6 +90,10 @@ export default function Inspector({ id, revision, onExpandAction, onCloseAction,
 
       {node.type === "Person" && node.key !== "me" && (
         <PersonTopics id={node.id} revision={revision} onSelectAction={onSelectAction} />
+      )}
+
+      {((node.type === "Person" && node.key !== "me") || node.type === "Organization") && (
+        <ResearchPanel key={node.id} id={node.id} name={node.name} onSelectAction={onSelectAction} />
       )}
 
       <button type="button" disabled={busy} aria-pressed={expanded}

@@ -180,8 +180,9 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
    parks department, who piloted it; a timeline from its start in February 2025 through the CSV importer (March 2025),
    the city's sampling data (September 2025) and the 2026 pilot; what is still open; every statement citing item_ids,
    and `checked` showing nothing cited that the agent didn't read. Asked again, it answers at once from the stored
-   briefing. `uv run igneous research "Brief me on the Tidepool project"` prints each step as it happens. This prompt
-   has not been run with the model yet: run it once before recording.
+   briefing. `uv run igneous research "Brief me on the Tidepool project"` prints each step as it happens, and Brief me
+   on Tidepool's panel in the explorer shows them live. This prompt has not been run with the model yet: run it once
+   before recording.
 
 8. **Ask at scale** (the Enron corpus, `igneous-enron`):
    > Using igneous-enron, ask: what is the deadline for Phillip, Tim and Yevgeny to respond with approval on the revised high level design?

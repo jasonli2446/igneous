@@ -535,6 +535,27 @@ def test_the_research_agent_reads_only_opted_in_records_and_names(graph, monkeyp
     assert not [marker for marker in PRIVATE if marker in json.dumps(out)]
 
 
+def test_brief_me_names_a_node_only_when_the_model_may(graph, monkeypatch):
+    """"Brief me" asks about a node by its name only when a record the model may read names it: Pat, and the trip
+    only texts name, are refused before any model call, so their names never leave; Atlas is asked about by name."""
+    from igneous.agent import research
+
+    rec = _record_prompts(monkeypatch, "gmail")
+    monkeypatch.setattr(llm, "unavailable", lambda: None)
+    with SessionLocal() as s:
+        for node, what in ((graph["pat_only"], "this project"), (graph["pat"], "this person")):
+            with pytest.raises(research.NothingShared, match=f"names {what}") as refused:
+                research.question_about(s, node)
+            assert not [marker for marker in PRIVATE if marker in str(refused.value)]
+        assert research.question_about(s, graph["atlas"]) == f"Brief me on Atlas (node_id {graph['atlas']})"
+        with pytest.raises(research.NotBriefable):
+            research.question_about(s, graph["items"]["g0"])
+        monkeypatch.setattr(llm.settings, "llm_sources", "")
+        with pytest.raises(research.NothingShared, match="no source is opted in"):
+            research.question_about(s, graph["atlas"])
+    assert rec.prompts == []
+
+
 def test_with_nothing_opted_in_research_calls_no_model(graph, monkeypatch):
     from igneous.agent import research
 

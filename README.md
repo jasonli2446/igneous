@@ -406,10 +406,12 @@ there first. The test suite never runs it.
 ## Research agent
 
 "Brief me on the Tidepool project": the research agent (`api/igneous/agent/`) answers with a cited briefing, who is
-involved and the part each plays, what happened when, and what is still open. Ask it from the command line
-(`uv run igneous research "Brief me on the Tidepool project"`), through the API (`POST /research`, then
-`GET /research/{id}`), or from an MCP client (`research`). It calls the hosted model, so it needs the key and an
-opted-in source.
+involved and the part each plays, what happened when, and what is still open. Ask for one with **Brief me** on a
+person's, project's or organization's panel in the explorer, which shows the research live and opens each citation's
+record; from the command line (`uv run igneous research "Brief me on the Tidepool project"`); through the API
+(`POST /research` with a `question` or a `node_id`, then `GET /research/{id}`); or from an MCP client (`research`). It
+calls the hosted model, so it needs the key and an opted-in source. Brief me asks about the node by its name only when
+a record the model may read names it; otherwise it says so and sends nothing.
 
 - **How it researches.** The model works in turns. Each turn it calls the MCP server's read tools (`find`,
   `open_node`, `why_connected`, `sources`, `read_item`, `search`, `commitments`, `timeline`, `correspondents`,

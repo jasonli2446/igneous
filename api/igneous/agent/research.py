@@ -46,7 +46,7 @@ from igneous import jobs, llm
 from igneous.agent import report, tools
 from igneous.config import settings
 from igneous.db import SessionLocal
-from igneous.graph import dirty
+from igneous.graph import dirty, identity
 
 log = logging.getLogger(__name__)
 
@@ -103,7 +103,31 @@ INTERRUPTED = "Interrupted: the process running it stopped. Ask again."
 
 
 class NothingShared(ValueError):
-    """No source is opted in to the hosted model, so the agent could read nothing."""
+    """No source is opted in to the hosted model, so the agent could read nothing: none at all, or none that names
+    the node a briefing was asked about."""
+
+
+class NotBriefable(ValueError):
+    """A briefing was asked about a node that is not a person, project or organization."""
+
+
+BRIEFED = {"Person": "this person", "Project": "this project", "Organization": "this organization"}  # what "Brief me" is for
+
+
+def question_about(s, node_id: int) -> str:
+    """The question "Brief me" asks about a person, project or organization: its name, as a prompt may give it, and
+    its node_id, so the agent opens the very node. Raises identity.NotFound for no such node, NotBriefable for another
+    type of node, and NothingShared when no record the model may read names it (its name would leave with nothing to
+    read)."""
+    node = identity.node(s, node_id)
+    if node["type"] not in BRIEFED:
+        raise NotBriefable(f"a briefing is on a person, project or organization, not a {node['type']}")
+    _ready()
+    name = llm.nameable(s, [node["id"]]).get(node["id"])
+    if name is None:
+        raise NothingShared(f"No record the model may read names {BRIEFED[node['type']]}: its records are from sources "
+                            "not opted in (IGNEOUS_LLM_SOURCES). The Sources page shows each source's id.")
+    return f"Brief me on {name} (node_id {node['id']})"
 
 
 @dataclass
