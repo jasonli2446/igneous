@@ -229,16 +229,23 @@ def _snippet(item: dict, terms: list[str]) -> str:
 def _examples(s: Session, claim: tuple, batch: list[dict], sources: frozenset[str], k: int = EXAMPLES) -> list[str]:
     """Your own corrections of this claim, the most similar to the batch first (about the same thing or person, then
     the most recent), as lines a prompt may show: both ends named (llm.nameable), with the reason you gave. They are
-    your verdicts on links of the claim's own extractor, and those you made whatever made the link (extractor 'user':
-    "not the same person" is one, graph/corrections.py `split`)."""
+    your verdicts on links of the claim's own extractor, those you made whatever made the link (extractor 'user':
+    "not the same person" is one, graph/corrections.py `split`), and the links of its kind you added yourself (a fact,
+    "same person as"), each a 'keep'."""
     from igneous.llm import nameable
 
     verdicts, keyed = verdicts_now(s)
     rows = [dict(r) for r in s.execute(text(f"""
-        SELECT v.src_key, v.dst_key, v.verdict, v.reason, a.id AS a, b.id AS b FROM {verdicts} v
-        JOIN nodes a ON a.type || ':' || a.key = v.src_key JOIN nodes b ON b.type || ':' || b.key = v.dst_key
-        WHERE v.source = 'user' AND v.type = :t AND v.extractor IN (:x, 'user')
-        ORDER BY v.updated_at DESC, v.src_key LIMIT :n
+        SELECT * FROM (
+            SELECT v.src_key, v.dst_key, v.verdict, v.reason, a.id AS a, b.id AS b, v.updated_at AS at FROM {verdicts} v
+            JOIN nodes a ON a.type || ':' || a.key = v.src_key JOIN nodes b ON b.type || ':' || b.key = v.dst_key
+            WHERE v.source = 'user' AND v.type = :t AND v.extractor IN (:x, 'user')
+            UNION ALL
+            SELECT o.node_keys[1], o.node_keys[2], 'keep', COALESCE(o.data->'props'->>'why', 'you added it'), a.id,
+                   b.id, o.created_at FROM overrides o
+            JOIN nodes a ON a.type || ':' || a.key = o.node_keys[1] JOIN nodes b ON b.type || ':' || b.key = o.node_keys[2]
+            WHERE o.op = 'link' AND o.value = :t AND o.undone_at IS NULL AND COALESCE(o.data->>'by', 'user') = 'user'
+        ) yours ORDER BY at DESC, src_key, dst_key LIMIT :n
     """), {"t": claim[0], "x": claim[1], "n": k * 10, **keyed}).mappings()]
     near = {e["dst_key"] for e in batch} | {e["src_key"] for e in batch}
     rows.sort(key=lambda r: (r["dst_key"] not in near and r["src_key"] not in near))
@@ -601,12 +608,19 @@ def apply_verdicts(s: Session) -> int:
 def record_correction(s: Session, src_key: str, dst_key: str, type_: str, extractor: str, verdict: str,
                       reason: str | None = None, override_id: int | None = None) -> None:
     """A user's correction is a verdict that wins forever and teaches the judge (few-shot): 'drop' rejects the pair
-    (graph/derived.py), 'keep' confirms the link."""
+    (graph/derived.py), 'keep' confirms the link. The verdict it replaces (the verifier's, or one the link's own
+    record settled) stays with it as its prior, for measuring the verifier against you (api/eval/labels_eval.py)."""
     s.execute(text("""
         INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, confidence, reason, source)
         VALUES (:a, :b, :t, :x, :evidence, :v, 1.0, :r, 'user')
         ON CONFLICT (src_key, dst_key, type, extractor) DO UPDATE SET verdict = EXCLUDED.verdict,
             evidence = EXCLUDED.evidence, reason = EXCLUDED.reason, source = 'user', confidence = 1.0,
-            updated_at = now()
+            updated_at = now(),
+            prior_verdict = CASE WHEN edge_verdicts.source = 'user' THEN edge_verdicts.prior_verdict
+                                 ELSE edge_verdicts.verdict END,
+            prior_confidence = CASE WHEN edge_verdicts.source = 'user' THEN edge_verdicts.prior_confidence
+                                    ELSE edge_verdicts.confidence END,
+            prior_source = CASE WHEN edge_verdicts.source = 'user' THEN edge_verdicts.prior_source
+                                ELSE edge_verdicts.source END
     """), {"a": src_key, "b": dst_key, "t": type_, "x": extractor, "v": verdict, "r": reason,
            "evidence": f"override:{override_id}" if override_id is not None else "user"})
