@@ -4,6 +4,7 @@ import { useState } from "react";
 import ConnectTo from "@/components/ConnectTo";
 import EntityInspector from "@/components/EntityInspector";
 import NodeSummary from "@/components/NodeSummary";
+import PersonTopics from "@/components/PersonTopics";
 import Sources, { participants } from "@/components/SourceList";
 import { InlineError, Section, Skeleton } from "@/components/ui";
 import { api, type Identity, type LinkAdded, type Thing } from "@/lib/api";
@@ -85,6 +86,10 @@ export default function Inspector({ id, revision, onExpandAction, onCloseAction,
       </header>
 
       <NodeSummary id={node.id} revision={revision} onSelectAction={onSelectAction} onWhyAction={onWhyAction} />
+
+      {node.type === "Person" && node.key !== "me" && (
+        <PersonTopics id={node.id} revision={revision} onSelectAction={onSelectAction} />
+      )}
 
       <button type="button" disabled={busy} aria-pressed={expanded}
         onClick={async () => { setBusy(true); try { await onExpandAction(node.id); } finally { setBusy(false); } }}

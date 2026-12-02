@@ -25,6 +25,20 @@ export type ThingType = "Person" | "Project" | "Thread" | "Event" | "Organizatio
 /** A thing Jump to or a picker found. `context`: one line about it ("12 messages with you", "You"). */
 export type Thing = { id: number; type: ThingType; name: string; category: string | null; context: string; score: number };
 
+/** One subject of your conversations with a person (GET /graph/node/{id}/topics): how many records and when, the
+ *  life thread and group chats it belongs to, and cards of its newest records (topicItems pages through the rest). */
+export type Topic = {
+  key: string; name: string; named_by: "model" | "terms"; terms: string[];
+  records: number; recent: number; first: string; last: string; sources: string[];
+  thread: { id: number; name: string } | null;
+  conversations: { id: number; name: string; records: number }[];
+  items: SourceCard[];
+};
+/** What you talk about with a person: the topics with a record since `since` (lately), and the rest (earlier). */
+export type PersonTopics = {
+  person: { id: number; name: string }; since: string; lately: Topic[]; earlier: Topic[];
+  more: { lately: number; earlier: number }; records: number;
+};
 export type NodeSummary = {
   summary: string;
   highlights: { id: number; name: string; type: string; category: string | null; why: string }[];
@@ -390,6 +404,11 @@ export const api = {
   explain: (a: number, b: number, signal?: AbortSignal) => get<Explanation>("/graph/explain", { a, b }, signal),
   node: (id: number, signal?: AbortSignal) => get<NodeDetail>(`/graph/node/${id}`, {}, signal),
   nodeSummary: (id: number, signal?: AbortSignal) => get<NodeSummary>(`/graph/node/${id}/summary`, {}, signal),
+  /** What you talk about with a person (anyone but you). */
+  nodeTopics: (id: number, signal?: AbortSignal) => get<PersonTopics>(`/graph/node/${id}/topics`, {}, signal),
+  /** A topic's records, newest first, `limit` from `offset`. */
+  topicItems: (id: number, key: string, offset: number, limit = 5, signal?: AbortSignal) =>
+    get<{ items: SourceCard[]; more: boolean }>(`/graph/node/${id}/topics/${key}/items`, { offset, limit }, signal),
   nodeSources: (id: number, offset = 0, limit = 8, signal?: AbortSignal) =>
     get<{ items: SourceCard[]; more: boolean }>(`/graph/node/${id}/sources`, { offset, limit }, signal),
   entity: (id: number, signal?: AbortSignal) => get<EntityDetail>(`/graph/entity/${id}`, {}, signal),
