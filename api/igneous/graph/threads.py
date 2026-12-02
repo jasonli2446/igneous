@@ -77,6 +77,9 @@ UMBRELLA_MONTHS = 6      # an umbrella (org, program, lab) is present across at 
 UMBRELLA_SHARE = 0.2     # ...and makes up at least this share of the items of...
 UMBRELLA_THREADS = 2     # ...at least this many threads
 PAD = timedelta(days=30)  # around a thread's or anchor's own dates: planning before, photos and follow-ups after
+# Name seeds whose own records carry their name: a group chat's days, a calendar series' occurrences. Folded into a
+# thread found otherwise (the trip it was planned in), such a seed adds only its records from while that thread happened.
+NAMED_ANCHORS = ("chat", "series")
 
 # Where the threads of a life show up: messages, calendars, documents, code, AI chats and browsing.
 SOURCES = source_catalog.LIFE
@@ -728,15 +731,21 @@ def _rows(s: Session) -> list:
 
 def _build(w: Writer, row, rows: list, found: dict[str, dict]) -> set[int]:
     """Build one active row's thread from its records and those of its facets (the rows merged into it), and return
-    the records it holds (none when it has too few to be built: fewer than 3, or none for a pinned row)."""
+    the records it holds (none when it has too few to be built: fewer than 3, or none for a pinned row). A group chat
+    or calendar series that resolution folded into a thread with a window of its own adds only its records from inside
+    that window: the trip's chat goes on after the trip ("remember Lisbon?"), and that isn't the trip."""
     into = {r.key: r.merged_into for r in rows if r.status == "merged" and r.merged_into}
     # The entities stage's rows (an anchor this thread is about) add their records themselves, after this stage.
     facets = sorted((r for r in rows if r.status == "merged" and r.origin != "entities"
                      and follow(into, r.key) == row.key), key=lambda r: r.key)
     members = dict(found.get(row.key, {}))
     facet_of: dict[int, str] = {}
+    lo, hi = window(row) or (None, None)
     for f in facets:
+        clip = lo is not None and f.merged_by is None and f.anchor in NAMED_ANCHORS
         for iid, it in sorted(found.get(f.key, {}).items()):
+            if clip and not lo <= it.occurred_at <= hi:
+                continue
             if iid not in members:
                 members[iid] = it
                 if f.merged_by == "user":

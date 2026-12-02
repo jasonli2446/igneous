@@ -446,3 +446,51 @@ def test_a_chat_days_title_is_its_conversations_name_not_something_said_that_day
     assert "Climbing Crew" not in {c["terms"][0] for c in threads.burst_candidates(days + others + rest, set())}
     days[0].body = days[1].body = days[2].body = "Climbing Crew tonight?"  # said in the chat: it counts
     assert "Climbing Crew" in {c["terms"][0] for c in threads.burst_candidates(days + others + rest, set())}
+
+
+@pytest.mark.usefixtures("local_models")
+def test_a_trip_and_the_group_chat_named_for_it_are_one_thread_without_the_chat_after_it(db):
+    """With the model off: the friends' chat "Lisbon spring break" (with the calendar's hold of that name) seeds a
+    thread of its own, and the burst of "Lisbon" in the bookings, plans and itinerary finds the trip. They are one
+    thread, the trip: it holds the chat's days from its weeks, never the "remember Lisbon?" six months on."""
+    life_threads._everyday(db)
+    crew, phones = ["ana@pals.test", "bo@pals.test"], ["+15550000001", "+15550000002"]
+    life_threads._trip(db, "Lisbon", 60, crew, "chat-lisbon", "Lisbon spring break", "lisbon")
+    life_threads._event(db, "cal/lisbon-break", "Lisbon spring break", at(79), crew)
+    life_threads._chat_day(db, "chat-lisbon", "Lisbon spring break", phones, at(250), "remember Lisbon? best week")
+    db.commit()
+    pipeline.run(db)
+    (name,) = [n for n in thread_names(db) if "lisbon" in n.lower()]
+    assert name.startswith("Lisbon · ")
+    held = records(db, project(db, name))
+    chat = dict(db.execute(text("SELECT external_id, id FROM source_items WHERE source = 'imessage'")).all())
+    later = chat.pop(f"chat-lisbon/{at(250):%Y-%m-%d}")
+    assert set(chat.values()) <= held and later not in held
+    # The chat's own thread is the trip's facet: found again on every run, folded into the trip.
+    assert db.execute(text("SELECT status, merged_by FROM thread_registry WHERE anchor = 'chat'")).all() == [
+        ("merged", None)]
+    pipeline.run(db)
+    assert [n for n in thread_names(db) if "lisbon" in n.lower()] == [name]  # a second run keeps it one
+
+
+def test_a_chat_or_series_is_a_burst_of_a_word_of_its_name_only_in_its_weeks_and_with_its_people():
+    """The rule `same_anchor` applies: the trip's chat and the trip are one thing; a year-long club chat a week's trip
+    shares a word with is not, and neither is a chat of other people."""
+    from igneous.graph.resolve_threads import same_anchor
+
+    def burst(term, start, days, people):
+        return {"name": f"{term} · ...", "terms": [term], "origin": "burst", "anchor": None, "anchor_name": None,
+                "a": at(start), "b": at(start + days), "people": set(people), "dates": []}
+
+    def anchored(name, dates, people, anchor="chat"):
+        return {"name": f"{name} · ...", "terms": [name], "origin": "name", "anchor": anchor, "anchor_name": name,
+                "a": at(min(dates)), "b": at(max(dates)), "people": set(people), "dates": [at(d) for d in dates]}
+
+    trip = burst("Lisbon", 60, 25, [1, 2, 3])
+    assert same_anchor(anchored("Lisbon spring break", [62, 66, 70, 74, 80, 250], [1, 2]), trip)["relation"] == "same"
+    assert same_anchor(trip, anchored("Heron field trials", [61, 70], [1], anchor="series")) is None  # not its word
+    club = anchored("Lisbon climbing", list(range(0, 360, 14)), [1, 2])  # every other week of the year
+    assert same_anchor(club, trip) is None
+    assert same_anchor(anchored("Lisbon spring break", [62, 66, 70], [7, 8]), trip) is None  # other people
+    assert same_anchor(anchored("Lisbon spring break", [62, 66, 70], [1, 2]),
+                       {**trip, "origin": "name", "anchor": "course"}) is None  # two named things: the judge's call
