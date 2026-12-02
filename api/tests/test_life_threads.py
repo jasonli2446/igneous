@@ -39,6 +39,13 @@ def test_every_gold_thread_is_found_once_under_its_parent_and_the_long_stages_sa
     assert any(st["note"] == "resolving duplicate threads" and st["count"] is None for st in states)
     counted = [(st["count"], st["total"]) for st in states if st["stage"] == "verify" and st["count"]]
     assert counted and counted[-1][0] == counted[-1][1]  # every planned model call made
+    # check-graph holds, and every link between two threads cites records of both.
+    from igneous.graph.invariants import check_graph
+    assert [v.as_dict() for v in check_graph(db)] == []
+    cited = db.execute(text("""
+        SELECT e.id, count(ev.source_item_id) FROM edges e LEFT JOIN edge_evidence ev ON ev.edge_id = e.id
+        WHERE e.extractor IN ('hierarchy', 'thread-resolution') GROUP BY e.id""")).all()
+    assert cited and all(n >= 2 for _edge, n in cited)
 
 
 def snapshot(s) -> dict:

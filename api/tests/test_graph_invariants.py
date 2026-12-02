@@ -169,6 +169,62 @@ def test_canonical_must_be_the_clusters_same_as_forms(db):
     assert {("canonical_split", refused[2]), ("canonical_split", refused[3])} <= set(_codes(db))  # else one person
 
 
+def test_one_you_and_no_service_among_identities_scoring_or_the_self_stage_made(db):
+    """Only your node is marked as you, and it heads your identity cluster; no service is among your identities, and
+    neither scoring nor the self stage links a service to anyone."""
+    from igneous.graph import resolve
+
+    def person(key, props=None):
+        return db.execute(text("INSERT INTO nodes (type, key, name, props) VALUES ('Person', :k, :k, "
+                               "CAST(:p AS jsonb)) RETURNING id"), {"k": key, "p": json.dumps(props or {})}).scalar_one()
+
+    def link(a, b, extractor):
+        return db.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, 'SAME_AS', :x) "
+                               "RETURNING id"), {"a": min(a, b), "b": max(a, b), "x": extractor}).scalar_one()
+
+    owner = ("self_not_owner", "owner_not_head", "service_is_you", "service_linked")
+    me, mine = person("me", {"self": True}), person("mo@x.test")
+    link(me, mine, "self")
+    resolve.refresh_canonical(db)
+    assert _codes(db) == []
+    marked = person("mo@y.test", {"self": True})  # only the self stage marks you, and only your node
+    feed = person("calendar@import.calendar.google.com", {"kind": "service"})
+    scored = link(person("ann@x.test"), feed, "er")  # scoring never proposes a service
+    link(me, feed, "user")  # a link you stated puts it among your identities
+    resolve.refresh_canonical(db)
+    assert [c for c in _codes(db) if c[0] in owner] == [
+        ("self_not_owner", marked), ("service_is_you", feed), ("service_linked", scored)]
+    db.execute(text("UPDATE canonical SET canonical_id = :mine WHERE canonical_id = :me"), {"me": me, "mine": mine})
+    assert ("owner_not_head", me) in _codes(db)
+
+
+def test_every_derived_link_cites_a_record(db):
+    """A derived link cites a record of its own, an evidence row, or the record at one of its ends; an identity link
+    needs none."""
+    def node(type_, key, item=None):
+        return db.execute(text("INSERT INTO nodes (type, key, name, source_item_id) VALUES (:t, :k, :k, :i) "
+                               "RETURNING id"), {"t": type_, "k": key, "i": item}).scalar_one()
+
+    def edge(a, b, type_, extractor):
+        return db.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, :t, :x) RETURNING id"),
+                          {"a": a, "b": b, "t": type_, "x": extractor}).scalar_one()
+
+    item = _put(db, "gmail", "m1", "Atlas kickoff", {})
+    ana, bo, atlas, lab = node("Person", "ana@x.test"), node("Person", "bo@x.test"), node("Project", "thread:atlas"), \
+        node("Project", "thread:lab")
+    message = node("Message", "gmail:m1", item)
+    bare = edge(ana, atlas, "INVOLVED_IN", "threads")
+    cited = edge(bo, atlas, "INVOLVED_IN", "threads")
+    db.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'sent')"),
+               {"e": cited, "i": item})
+    edge(message, atlas, "PART_OF", "threads")  # the message's own record
+    unsupported_pair = edge(atlas, lab, "PART_OF", "hierarchy")
+    edge(ana, bo, "SAME_AS", "er")
+    edge(ana, atlas, "RELATED_TO", "user")  # a fact you added is your word, not a derived link
+    assert [c for c in _codes(db) if c[0] == "derived_edge_unsupported"] == [
+        ("derived_edge_unsupported", bare), ("derived_edge_unsupported", unsupported_pair)]
+
+
 def test_replies_thread_violations_include_edge_endpoints():
     (violation,) = invariants.replies_thread_violations([{"id": 7, "src": 11, "dst": 12}])
 
