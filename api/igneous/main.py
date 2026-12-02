@@ -324,6 +324,37 @@ def github_disconnect(account: str, s: Session = Depends(get_session)):
     return {"removed": account}
 
 
+@app.delete("/sources/calendar_feed/accounts/{account}")
+def calendar_feed_disconnect(account: str, s: Session = Depends(get_session)):
+    """Forget a calendar feed's link, so nothing syncs it. What it synced stays."""
+    from igneous.connectors.calendar_feed import PROVIDER
+
+    if not secrets.delete(s, PROVIDER, account):
+        raise HTTPException(404, f"No calendar feed is saved as {account}.")
+    return {"removed": account}
+
+
+class CalendarFeed(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    url: str = Field(min_length=1, max_length=2000)
+
+
+@app.post("/sources/calendar_feed/feeds")
+def calendar_feed_save(body: CalendarFeed, s: Session = Depends(get_session)):
+    """Save a calendar's feed link (Canvas's Calendar Feed, any iCal or webcal:// link) under a name, encrypted at rest;
+    it is never returned or logged. A link saved under the same name replaces it. The next sync reads it. 422 for a
+    name or link that won't do, or in a database that stores no account (the persona's)."""
+    from igneous.connectors.calendar_feed import PROVIDER, FeedError, feed_name, link
+    from igneous.persona.load import Refused
+
+    try:
+        name = feed_name(body.name)
+        secrets.save(s, PROVIDER, name, link(body.url))
+    except (FeedError, Refused) as e:
+        raise HTTPException(422, str(e)) from e
+    return {"stored": True, "account": name}
+
+
 class GithubToken(BaseModel):
     token: str
 
@@ -536,6 +567,20 @@ def graph_node_summary(node_id: int = PathParam(ge=1), s: Session = Depends(get_
     """2-4 plain sentences on how this node connects to the rest of the graph, its top connections, and the
     source items the summary drew on. Cached; a deterministic summary stands in when the model is off."""
     return summarize(s, node_id)
+
+
+@app.get("/graph/you")
+def graph_you(s: Session = Depends(get_session)):
+    """Your profile, for your own panel: `history` (where you worked and studied, newest first: each role with its
+    organization, dates, where it comes from (`via`: your resume, your LinkedIn, or you), the record that lists it
+    (`source`) and the role's own thread when there is one), `projects` your resume or LinkedIn names, and `documents`,
+    the records it is read from, as cards (graph/profile.py `you`). 404 when no source says which person is you."""
+    from igneous.graph.profile import you
+
+    found = you(s)
+    if found is None:
+        raise HTTPException(404, "No source says which person is you yet")
+    return found
 
 
 @app.get("/graph/node/{node_id}/topics")

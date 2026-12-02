@@ -66,8 +66,47 @@ function GithubToken({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-/** Forget a connected account's token, after a second press. What it synced stays. */
-function Disconnect({ provider, account, onDone }: { provider: "google" | "github"; account: string; onDone: () => void }) {
+/** A calendar's feed link and the name it is saved under (Canvas). The link is a secret: it is never shown again. */
+function CalendarFeedLink({ onSaved }: { onSaved: () => void }) {
+  const nameId = useId();
+  const linkId = useId();
+  const [name, setName] = useState("Canvas");
+  const [link, setLink] = useState("");
+  const [state, setState] = useState<{ busy: boolean; error?: string; saved?: string }>({ busy: false });
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setState({ busy: true });
+    try {
+      const { account } = await api.saveCalendarFeed(name, link);
+      setLink("");
+      setState({ busy: false, saved: account });
+      onSaved();
+    } catch (cause) {
+      setState({ busy: false, error: cause instanceof Error ? cause.message : String(cause) });
+    }
+  }
+  const field = "min-w-0 rounded-md border border-line bg-bg px-3 py-1.5 text-sm outline-none placeholder:text-muted focus-visible:border-accent";
+  return (
+    <form onSubmit={save} className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
+      <label htmlFor={nameId} className="sr-only">Feed name</label>
+      <input id={nameId} value={name} onChange={(e) => setName(e.target.value)} placeholder="Canvas" maxLength={60}
+        className={`${field} sm:w-32`} />
+      <label htmlFor={linkId} className="sr-only">Feed link</label>
+      <input id={linkId} type="password" autoComplete="off" value={link} onChange={(e) => setLink(e.target.value)}
+        placeholder="https://... or webcal://..." className={`${field} flex-1 font-mono`} />
+      <button type="submit" disabled={state.busy || !name.trim() || !link.trim()} className={secondary}>
+        {state.busy ? "Saving..." : "Save feed"}
+      </button>
+      {state.saved && <span className="text-xs text-accent" role="status">Saved {state.saved}, encrypted.</span>}
+      {state.error && <InlineError message={state.error} />}
+    </form>
+  );
+}
+
+/** Forget a connected account's token (or a feed's link), after a second press. What it synced stays. */
+function Disconnect({ provider, account, onDone }: {
+  provider: "google" | "github" | "calendar_feed"; account: string; onDone: () => void;
+}) {
   const [state, setState] = useState<"idle" | "confirm" | "busy">("idle");
   const [error, setError] = useState<string | null>(null);
   async function confirm() {
@@ -116,6 +155,7 @@ function SourceCard({ source, busy, onSync, onRefresh, noticed = false }: {
   const sofar = job && job.kind !== "pipeline" ? job.progress.items ?? 0 : 0;
   const isGoogle = source.kind === "google";
   const isGithub = source.id === "github";
+  const isFeed = source.id === "calendar_feed";
   const needsGoogle = isGoogle && source.accounts.length === 0;
   const [newToken, setNewToken] = useState(false);
 
@@ -124,6 +164,8 @@ function SourceCard({ source, busy, onSync, onRefresh, noticed = false }: {
     // Nothing to connect, sync or import here; the message says why.
   } else if (isGithub && source.accounts.length === 0) {
     action = <GithubToken onSaved={onRefresh} />;
+  } else if (isFeed && source.accounts.length === 0) {
+    action = <CalendarFeedLink onSaved={onRefresh} />;
   } else if (needsGoogle) {
     // Without the OAuth client file Google can't be asked; the message says how to add it.
     action = source.requirements_ok
@@ -133,9 +175,9 @@ function SourceCard({ source, busy, onSync, onRefresh, noticed = false }: {
     action = (
       <div className="flex gap-2">
         {isGoogle && <a href={api.googleConnectUrl()} className={secondary}>Add another account</a>}
-        {isGithub && (
+        {(isGithub || isFeed) && (
           <button type="button" onClick={() => setNewToken(!newToken)} aria-expanded={newToken} className={secondary}>
-            Replace or add a token
+            {isFeed ? "Add or replace a feed" : "Replace or add a token"}
           </button>
         )}
         <button type="button" onClick={() => onSync(source.id)} disabled={running || busy} className={primary}>
@@ -200,6 +242,9 @@ function SourceCard({ source, busy, onSync, onRefresh, noticed = false }: {
       {isGithub && newToken && source.accounts.length > 0 && (
         <GithubToken onSaved={() => { setNewToken(false); onRefresh(); }} />
       )}
+      {isFeed && newToken && source.accounts.length > 0 && (
+        <CalendarFeedLink onSaved={() => { setNewToken(false); onRefresh(); }} />
+      )}
 
       {source.accounts.length > 0 && (
         <ul className="mt-3 space-y-1" aria-label={`${source.name} accounts`}>
@@ -207,8 +252,9 @@ function SourceCard({ source, busy, onSync, onRefresh, noticed = false }: {
             <li key={a.account} className="font-mono text-xs text-soft">
               {a.account}{a.last_sync && <span className="text-muted"> · synced {when(a.last_sync)}</span>}
               {/* The four Google services share one sign-in: disconnect it once, under Gmail. */}
-              {(isGithub || source.id === "gmail") && (
-                <Disconnect provider={isGithub ? "github" : "google"} account={a.account} onDone={onRefresh} />
+              {(isGithub || isFeed || source.id === "gmail") && (
+                <Disconnect provider={isGithub ? "github" : isFeed ? "calendar_feed" : "google"} account={a.account}
+                  onDone={onRefresh} />
               )}
             </li>
           ))}

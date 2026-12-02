@@ -202,7 +202,8 @@ def _neighbor_connections(s: Session, nid: int) -> tuple[dict, list[dict]]:
 def gather(s: Session, node_id: int) -> dict:
     """Everything the summary may say, from edges and source items. Raises identity.NotFound."""
     n = identity.node(s, node_id)
-    node = {"id": n["id"], "type": n["type"], "name": n["name"], "key": n["key"]}
+    node = {"id": n["id"], "type": n["type"], "name": n["name"], "key": n["key"],
+            "you": n["type"] == "Person" and n["key"] == identity.OWNER_KEY}
     props = n["props"] or {}
     if n["type"] == "Project" and props.get("kind") == "role" and props.get("role_of"):
         # A role you had (graph/backbone.py): where, and when.
@@ -218,9 +219,12 @@ def gather(s: Session, node_id: int) -> dict:
     seen: set[int] = set()
     conns = [c for c in conns if not (c["id"] in seen or seen.add(c["id"]))][:MAX_CONNECTIONS]
     named = names(s)
+    me = identity.self_id(s)
     for c in conns:
         c["last"] = c["last"].isoformat() if isinstance(c["last"], datetime) else c["last"]
         c["name"] = label(c["name"], c["type"], named)
+        if c["id"] == me:
+            c["you"] = True
     node["name"] = label(node["name"], node["type"], named)
     for k in ("first", "last"):
         if isinstance(stats.get(k), datetime):
@@ -254,7 +258,9 @@ def prompt_for(facts: dict, sources: frozenset[str], snips: list[dict], visible_
     """The user prompt, plus the source items it drew on. `visible_ids` are the nodes the model policy lets it name
     (llm.visible_nodes); every other connection is a count."""
     node, stats = facts["node"], facts["stats"]
-    lines = [f"Item: {node['name']} ({LABEL.get(node['type'], node['type'].lower())})"]
+    what = ("the person whose graph this is: write to them as \"you\"" if node.get("you")
+            else LABEL.get(node["type"], node["type"].lower()))
+    lines = [f"Item: {node['name']} ({what})"]
     if stats.get("messages"):
         lines.append(f"Messages: {stats['messages']:,}, from {_month(stats.get('first'))} to {_month(stats.get('last'))}"
                      f"; {stats.get('recent', 0)} in the last 30 days")
@@ -263,7 +269,7 @@ def prompt_for(facts: dict, sources: frozenset[str], snips: list[dict], visible_
     named = [c for c in facts["connections"] if _allowed(c, sources, visible_ids)]
     counted = [c for c in facts["connections"] if not _allowed(c, sources, visible_ids)]
     for c in named:
-        lines.append(f"- {c['type']} {c['name']}: {c['why']}")
+        lines.append(f"- {c['type']} {c['name']}{' (you)' if c.get('you') else ''}: {c['why']}")
     by_type: dict[str, int] = {}
     for c in counted:
         by_type[c["type"]] = by_type.get(c["type"], 0) + 1
@@ -275,32 +281,40 @@ def prompt_for(facts: dict, sources: frozenset[str], snips: list[dict], visible_
     return "\n".join(lines), [x["id"] for x in snips]
 
 
+def _who(c: dict) -> str:
+    """A connection as a summary names it: you as "you"."""
+    return "you" if c.get("you") else c["name"]
+
+
 def fallback(facts: dict) -> str:
-    """Deterministic plain-language summary from the same facts, used whenever the model can't be."""
+    """Deterministic plain-language summary from the same facts, used whenever the model can't be. Your own node is
+    written to you ("You talk most with...")."""
     node, stats, conns = facts["node"], facts["stats"], facts["connections"]
     name, kind = node["name"], node["type"]
     by = lambda k: [c for c in conns if c["kind"] == k or c["type"] == k.title()]  # noqa: E731
     people, threads = by("person"), by("thread")
     parts: list[str] = []
     if kind == "Person":
+        you = bool(node.get("you"))
+        who, they, their = ("You", "You", "Your") if you else (name, "They", "Their")
         if stats.get("messages"):
-            parts.append(f"{name} appears in {_plural(stats['messages'], 'message')}, "
+            parts.append(f"{who} {'appear' if you else 'appears'} in {_plural(stats['messages'], 'message')}, "
                          f"from {_month(stats.get('first'))} to {_month(stats.get('last'))}.")
         else:
-            parts.append(f"{name} has no messages in the graph yet.")
+            parts.append(f"{who} {'have' if you else 'has'} no messages in the graph yet.")
         if people:
-            top = ", ".join(f"{c['name']} ({c['count']:,})" for c in people[:3])
-            parts.append(f"They talk most with {top}.")
+            top = ", ".join(f"{_who(c)} ({c['count']:,})" for c in people[:3])
+            parts.append(f"{they} talk most with {top}.")
         if threads:
-            parts.append(f"Their busiest group conversation is \"{threads[0]['name']}\".")
+            parts.append(f"{their} busiest group conversation is \"{threads[0]['name']}\".")
         orgs = by("org") or by("organization")
         if orgs:
-            parts.append(f"They are associated with {orgs[0]['name']}.")
+            parts.append(f"{they} are associated with {orgs[0]['name']}.")
     elif kind == "Thread":
         parts.append(f"\"{name}\" is a conversation of {_plural(stats.get('messages', 0), 'message')}"
                      + (f", from {_month(stats.get('first'))} to {_month(stats.get('last'))}." if stats.get("first") else "."))
         if people:
-            parts.append(f"Most active: {', '.join(c['name'] for c in people[:3])}.")
+            parts.append(f"Most active: {', '.join(_who(c) for c in people[:3])}.")
     elif kind == "Project" and node.get("role_of"):
         span = (f"{_month(node['start'])} to {_month(node['end'])}" if node.get("start") and node.get("end")
                 else f"since {_month(node['start'])}" if node.get("start") else "")
@@ -312,7 +326,7 @@ def fallback(facts: dict) -> str:
         n = stats.get("total_people") or len(people)
         parts.append(f"{name} is {label_}" + (f" with {_plural(n, 'person', 'people')} linked to it." if n else "."))
         if people:
-            parts.append(f"The most involved are {', '.join(c['name'] for c in people[:3])}.")
+            parts.append(f"The most involved are {', '.join(_who(c) for c in people[:3])}.")
         if threads:
             parts.append(f"It shows up in conversations such as \"{threads[0]['name']}\".")
     else:
