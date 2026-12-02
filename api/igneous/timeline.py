@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from igneous.graph import identity
 from igneous.graph.visibility import shown
+from igneous.when import answered, date_only_sql
 
 
 def _entity(s: Session, node_id: int) -> dict:
@@ -39,7 +40,7 @@ def _edge_payload(row: Mapping) -> dict:
             "evidence": {
                 "source_item_id": row["source_item_id"],
                 "source": row["source"],
-                "occurred_at": row["occurred_at"],
+                "occurred_at": answered(row["occurred_at"], row["date_only"]),
                 "span": {"start": row["span_start"], "end": row["span_end"]}
                 if row["span_start"] is not None else None,
             },
@@ -64,7 +65,8 @@ def timeline(s: Session, a: int, b: int | None = None, limit: int = 50) -> dict:
               AND (CAST(:b AS bigint[]) IS NULL OR e.src = ANY(:b) OR e.dst = ANY(:b)))
         SELECT e.id, e.type, e.a_is_src, e.valid_from, e.valid_to, e.extractor, e.extractor_version, e.model,
                e.confidence, e.source_item_id, e.span_start, e.span_end, si.source, si.occurred_at,
-               other.id AS other_id, other.type AS other_type, other.name AS other_name
+               {date_only_sql('si')} AS date_only, other.id AS other_id, other.type AS other_type,
+               other.name AS other_name
         FROM ends e
         LEFT JOIN source_items si ON si.id = e.source_item_id
         JOIN nodes other ON other.id = e.other AND {shown('other')}

@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from igneous import source_catalog
 from igneous.config import settings
 from igneous.connectors import ai_chats, apple_notes, imessage, mac_contacts, macos
-from igneous.connectors.base import Connector
+from igneous.connectors.base import Connector, first_day_elsewhere
 from igneous.parsers import MAX_DOCUMENT_BYTES
 
 Progress = Callable[..., None]  # progress(dict, force=False), as jobs.Progress
@@ -137,6 +137,14 @@ def _local(make: Callable[[SyncOptions], Connector]) -> Builder:
     return build
 
 
+def _imessage(s: Session, account: str | None, opts: SyncOptions) -> list[tuple[str, Callable[[], Connector]]]:
+    """Messages on this Mac, under the account "default". Its days stored in another zone than yours are read again
+    into your zone's when that changed (connectors/base.py first_day_elsewhere)."""
+    return [("default", lambda: imessage.MessagesConnector(
+        opts.path or imessage.DEFAULT_DB, since_days=opts.since_days or FIRST_SYNC_DAYS["imessage"],
+        first_day_elsewhere=first_day_elsewhere(s, "imessage")))]
+
+
 def _fs(opts: SyncOptions) -> Connector:
     from igneous.connectors.filesystem import FilesystemConnector
 
@@ -196,13 +204,14 @@ SOURCES: list[dict] = [
      "cli": "igneous connect github && igneous sync github", "build": _github, "options": set()},
     {"id": "chatgpt", "kind": "import", "name": "ChatGPT export", "group": "Exports you upload",
      "reads": "Your ChatGPT conversation history from OpenAI's data export: your messages and ChatGPT's written "
-              "replies (images, code runs and tool output are skipped).",
+              "replies (images, code runs and tool output are skipped), one entry per conversation per day (the day "
+              "in your time zone).",
      "steps": ["Request the export in ChatGPT settings (Data controls, Export data).",
                "Upload the .zip you receive by email in the box below, or give its path."],
      "cli": "igneous import ai-export ~/Downloads/chatgpt-export.zip"},
     {"id": "claude_ai", "kind": "import", "name": "Claude.ai export", "group": "Exports you upload",
      "reads": "Your claude.ai conversation history from Anthropic's data export: your messages and Claude's written "
-              "replies.",
+              "replies, one entry per conversation per day (the day in your time zone).",
      "steps": ["Request the export in claude.ai settings (Privacy, Export data).",
                "Upload the .zip you receive by email in the box below, or give its path."],
      "cli": "igneous import ai-export ~/Downloads/claude-export.zip"},
@@ -221,7 +230,8 @@ SOURCES: list[dict] = [
      "reads": "Your Google My Activity (Search, YouTube, Maps, Gemini and the rest), Chrome history and bookmarks, "
               "Maps places and visits, Google Chat (each space by its name, each direct message by who is in it), "
               "Tasks, Meet call history, Calendar (every event, and each occurrence of a repeating one up to the "
-              "export) and Contacts. Gemini chats are part of My Activity (a Gemini-only export works too). Calendar "
+              "export) and Contacts. Activity, Chrome history, visits and chats are kept one entry per day (the day in "
+              "your time zone). Gemini chats are part of My Activity (a Gemini-only export works too). Calendar "
               "events are stored as Google Calendar's and contacts as a contacts export's cards, so connecting Google "
               "Calendar later doesn't add the events again. Importing a newer export replaces the calendars an older "
               "one stored; a calendar Google Calendar syncs keeps the sync's events.",
@@ -248,15 +258,13 @@ SOURCES: list[dict] = [
                "works too: import it under Google Takeout."],
      "cli": "igneous import vcard ~/Downloads/contacts.vcf"},
     {"id": "imessage", "kind": "local", "name": "Messages", "group": "On this computer",
-     "reads": "iMessage and SMS conversations on this Mac, grouped into one entry per conversation per day. "
-              + MAC_ONLY,
+     "reads": "iMessage and SMS conversations on this Mac, grouped into one entry per conversation per day (the "
+              "day in your time zone). " + MAC_ONLY,
      "steps": ["Messages must be signed in on this Mac so the history is on disk.", *FDA_STEPS,
                f"Press Sync now. The first sync reads the last {FIRST_SYNC_DAYS['imessage']} days; later ones read "
                "what is new, including older messages that arrive late from your other devices."],
      "cli": "igneous sync imessage",
-     "build": _local(lambda o: imessage.MessagesConnector(o.path or imessage.DEFAULT_DB,
-                                                          since_days=o.since_days or FIRST_SYNC_DAYS["imessage"])),
-     "options": {"path", "since_days"}},
+     "build": _imessage, "options": {"path", "since_days"}},
     {"id": "maccontacts", "kind": "local", "name": "Contacts", "group": "On this computer",
      "reads": "Contacts.app cards (where iPhone contacts sync): names, phone numbers, and emails. "
               "Lets Messages show names instead of numbers. " + MAC_ONLY,
@@ -264,8 +272,9 @@ SOURCES: list[dict] = [
      "cli": "igneous sync maccontacts",
      "build": _local(lambda o: mac_contacts.MacContactsConnector()), "options": set()},
     {"id": "ai_chats", "kind": "local", "name": "Claude Code and Codex chats", "group": "On this computer",
-     "reads": "Your prompts and the assistant's written replies from coding sessions on this computer. Tool output "
-              "and file contents are skipped, and secrets are redacted.",
+     "reads": "Your prompts and the assistant's written replies from coding sessions on this computer, one entry "
+              "per session per day (the day in your time zone). Tool output and file contents are skipped, and "
+              "secrets are redacted.",
      "steps": ["Nothing to set up: it reads ~/.claude/projects and ~/.codex/sessions if you use those tools.",
                "Press Sync now."],
      "cli": "igneous sync ai_chats", "build": _local(lambda o: ai_chats.AIChatConnector()), "options": set()},

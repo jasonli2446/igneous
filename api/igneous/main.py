@@ -31,7 +31,7 @@ from igneous.items import router as items_router
 from igneous.llm import LLMDisabled, ProviderError, ProviderUnavailable, model_status
 from igneous.rag import qa
 from igneous.rag.constraints import apply, describe, person_by_address_or_name
-from igneous.rag.search import Filters, experts, hybrid
+from igneous.rag.search import Filters, answered, experts, hybrid
 from igneous.timeline import timeline
 
 
@@ -96,7 +96,7 @@ def search(q: str = Query(..., min_length=1, max_length=500, pattern=r"\S"),
     date (`to` exclusive). The query can narrow further ("from Jeff Skilling", "in my calendar", "in May 2001");
     `filters` says what was applied and which of it came from the query."""
     f = apply(s, q, _request_filters(s, sources, person, since, until))
-    return {"hits": hybrid(s, q, f, k=k, mode=mode), "filters": describe(s, f)}
+    return {"hits": answered(hybrid(s, q, f, k=k, mode=mode)), "filters": describe(s, f)}
 
 
 @app.get("/experts")

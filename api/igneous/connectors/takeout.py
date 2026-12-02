@@ -8,7 +8,9 @@ aggregates are. Pass every zip of an export in one run: a day's items are rebuil
 importing the parts one at a time would overwrite a day with its partial view.
 
 What is read (names are matched case-insensitively and tolerate a missing "Takeout/" prefix):
-  My Activity/<Product>/MyActivity.json   one item per product per day. Gemini Apps entries become ai_chats
+  My Activity/<Product>/MyActivity.json   one item per product per day (every day here is the day in your zone,
+                                          and every time the local time: igneous/when.py). Gemini Apps entries
+                                          become ai_chats
                                           gemini items (the external ids /import/ai-export gives them).
                                           The HTML variant is NOT read; the importer says so.
   Chrome/History.json | BrowserHistory.json   one item per day, repeat visits to a URL collapsed
@@ -31,7 +33,9 @@ What is read (names are matched case-insensitively and tolerate a missing "Takeo
   Contacts/<label>/<label>.vcf                one contact card per contact (a card in several labels is one), the
                                               records a contacts export (vCard) import makes (connectors/vcard.py)
 A newer export of a calendar replaces what an earlier one stored, an older one leaves it as it is, and what a Google
-Calendar sync keeps stays the sync's (TakeoutConnector).
+Calendar sync keeps stays the sync's (TakeoutConnector). Each history kept by day (a product's activity, Chrome's
+history, Maps' visits, a Chat conversation, Gemini's prompts) is read whole, so its days stored in another zone, over
+the span the export holds, are replaced (base.DaysRead).
 Formats are not guaranteed by Google and change without notice, so every field is read defensively and a
 file that fails to parse is reported in `notes` rather than aborting the import.
 
@@ -58,11 +62,11 @@ from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 import ijson
 from sqlalchemy import text
 
-from igneous import source_catalog
+from igneous import source_catalog, when
 from igneous.connectors import ical, vcard
 from igneous.connectors.ai_chats import _ts
-from igneous.connectors.ai_exports import export_items, gemini_conversations
-from igneous.connectors.base import Checkpoint, SourceItem, Tombstone
+from igneous.connectors.ai_exports import days_read, export_items, gemini_conversations
+from igneous.connectors.base import Checkpoint, DaysRead, SourceItem, Tombstone
 from igneous.connectors.redact import redact
 
 TAKEOUT_SOURCES = source_catalog.of_connector("takeout")
@@ -437,6 +441,20 @@ class _Import:
         self.meet: list[dict] = []
         self.notes: list[str] = []
         self.counts: dict[str, int] = defaultdict(int)
+        self.spans: dict[tuple[str, str], list[datetime]] = {}  # (source, scope) -> [first, last] instant read
+
+    def _read_at(self, source: str, scope: str, at: datetime):
+        """One record of a history kept by day was read: the span its scope was read over grows to hold it."""
+        span = self.spans.setdefault((source, scope), [at, at])
+        span[0], span[1] = min(span[0], at), max(span[1], at)
+
+    def days_read(self) -> list[DaysRead]:
+        """Each history kept by day this export holds, read whole over its span (base.DaysRead): its days stored in
+        another zone go. Gemini's prompts are AI chats (ai_exports.days_read)."""
+        zone = when.name()
+        out = [DaysRead(source, scope, first, last, zone)
+               for (source, scope), (first, last) in sorted(self.spans.items())]
+        return out + (days_read("gemini", gemini_conversations(self.gemini)) if self.gemini else [])
 
     def note(self, msg: str):
         if msg not in self.notes:
@@ -464,7 +482,8 @@ class _Import:
                 red = [0]
                 row = activity_line(e, red)
                 if row:
-                    key = (product, row[0].date().isoformat())
+                    key = (product, when.day(row[0]))
+                    self._read_at("takeout_activity", f"activity/{_slug(product)}", row[0])
                     self.activity[key].append(row)
                     self.activity_secrets[key] += red[0]
                     self.counts["activity_entries"] += 1
@@ -490,7 +509,8 @@ class _Import:
                 if not at or not isinstance(text_, str) or not text_.strip() or not who.get("email"):
                     continue
                 g["members"].setdefault(who["email"].lower(), who.get("name") or who["email"])
-                g["days"][at.date().isoformat()].append((at, who["email"].lower(), text_))
+                g["days"][when.day(at)].append((at, who["email"].lower(), text_))
+                self._read_at("takeout_chat", f"chat/{_slug(group or '?')}", at)
                 self.counts["chat_messages"] += 1
         self._safe(m, go)
 
@@ -588,10 +608,12 @@ class _Import:
                 red = [0]
                 clean = clean_url(url)
                 title = _red(_clean_text(e.get("title") or ""), red)
-                rec = self.chrome[at.date().isoformat()].setdefault(clean.split("://", 1)[-1].rstrip("/"), [at, 0, title, clean])
+                day = when.day(at)
+                rec = self.chrome[day].setdefault(clean.split("://", 1)[-1].rstrip("/"), [at, 0, title, clean])
                 rec[0], rec[1] = min(rec[0], at), rec[1] + 1
                 rec[2] = rec[2] or title
-                self.chrome_secrets[at.date().isoformat()] += red[0]
+                self.chrome_secrets[day] += red[0]
+                self._read_at("takeout_chrome", "chrome/history", at)
                 self.counts["chrome_visits"] += 1
         self._safe(m, go)
 
@@ -609,7 +631,8 @@ class _Import:
         red = [0]
         v = _place(key, name, address, lat, lng, place_id, red)
         v.update(start=start.isoformat(), end=end.isoformat() if end else None)
-        day = start.date().isoformat()
+        day = when.day(start)
+        self._read_at("takeout_maps", "maps/visits", start)
         if (key, v["start"]) not in self.visits[day]:
             self.visits[day][(key, v["start"])] = v
             self.visit_secrets[day] += red[0]
@@ -676,14 +699,14 @@ class _Import:
     def items(self) -> Iterator[SourceItem]:
         for (product, day), rows in sorted(self.activity.items()):
             rows.sort(key=lambda r: r[0])
-            lines = list(dict.fromkeys(f"[{dt:%H:%M}] {text}" for dt, text in rows))
+            lines = list(dict.fromkeys(f"[{when.clock(dt)}] {text}" for dt, text in rows))
             yield self._day_item("takeout_activity", f"activity/{_slug(product)}/{day}",
                                  f"{product} activity, {day}", day, lines, rows[0][0],
                                  {"product": product, "entries": len(rows),
                                   "redactions": self.activity_secrets[(product, day)]})
         for day, urls in sorted(self.chrome.items()):
             recs = sorted(urls.values(), key=lambda r: r[0])
-            lines = [f"[{r[0]:%H:%M}] Visited {r[2] or domain(r[3])} ({domain(r[3])})" + (f" x{r[1]}" if r[1] > 1 else "")
+            lines = [f"[{when.clock(r[0])}] Visited {r[2] or domain(r[3])} ({domain(r[3])})" + (f" x{r[1]}" if r[1] > 1 else "")
                      for r in recs]
             yield self._day_item("takeout_chrome", f"chrome/history/{day}", f"Chrome history, {day}", day, lines,
                                  recs[0][0], {"product": "Chrome", "urls": len(recs),
@@ -698,11 +721,12 @@ class _Import:
                 label = v["name"] or "Unnamed place"
                 tail = f", {v['address']}" if v["address"] and v["address"] != v["name"] else ""
                 dur = _duration(st, en)
-                lines.append(f"[{st:%H:%M}] Visited {label}{tail}" + (f" ({dur})" if dur else ""))
+                lines.append(f"[{when.clock(st)}] Visited {label}{tail}" + (f" ({dur})" if dur else ""))
             yield SourceItem(source="takeout_maps", external_id=f"maps/visits/{day}", title=f"Places visited, {day}",
                              body_text="\n".join(lines[:MAX_LINES]), occurred_at=_utc(_ts(vl[0]["start"])),
                              mime="text/plain", raw_meta={"kind": "visits", "product": "Maps", "day": day,
-                                                          "visits": vl, "redactions": self.visit_secrets[day]})
+                                                          "zone": when.name(), "visits": vl,
+                                                          "redactions": self.visit_secrets[day]})
         for (kind, stem), places in sorted(self.lists.items()):
             uniq = list({p["key"]: p for p in places}.values())
             lines = []
@@ -730,7 +754,7 @@ class _Import:
         if len(lines) > MAX_LINES:
             body.append(f"... {len(lines) - MAX_LINES} more")
         return SourceItem(source=source, external_id=external_id, title=title, body_text="\n".join(body),
-                          occurred_at=first, mime="text/plain", raw_meta={"day": day, **meta})
+                          occurred_at=first, mime="text/plain", raw_meta={"day": day, "zone": when.name(), **meta})
 
     def _extra_items(self) -> Iterator[SourceItem]:
         if self.reading:
@@ -760,10 +784,10 @@ class _Import:
             is_call = "call" in c["kind"]
             label = "Direct call" if is_call else f"Meeting {c['code']}".strip()
             who = _red(c["counterparts"].strip("[]"), red)
-            body = f"[{c['start']:%H:%M}] {label}" + (f" with {who}" if who else "")
+            body = f"[{when.clock(c['start'])}] {label}" + (f" with {who}" if who else "")
             body += f" ({c['duration']})" if c["duration"] and c["duration"] != "0:00:00" else ""
             yield SourceItem(source="takeout_meet", external_id=f"meet/{_slug(c['id'])}",
-                             title=f"Google Meet {label.lower()}, {c['start']:%Y-%m-%d}", body_text=body,
+                             title=f"Google Meet {label.lower()}, {when.day(c['start'])}", body_text=body,
                              occurred_at=c["start"], mime="text/plain",
                              raw_meta={"product": "Google Meet", "event_id": c["event_id"] or None,
                                        "code": c["code"], "start": c["start"].isoformat(),
@@ -778,12 +802,13 @@ class _Import:
                 msgs.sort(key=lambda m_: m_[0])
                 red = [0]
                 name = _red(called, red) or "Google Chat"
-                lines = [f"[{at:%H:%M}] {members.get(em, em)}: {_red(_clean_text(text_), red)}"
+                lines = [f"[{when.clock(at)}] {members.get(em, em)}: {_red(_clean_text(text_), red)}"
                          for at, em, text_ in msgs[:MAX_LINES]]
                 yield SourceItem(source="takeout_chat", external_id=f"chat/{_slug(group)}/{day}",
                                  title=f"{name}, {day}", body_text="\n".join(lines), occurred_at=msgs[0][0],
                                  mime="text/plain",
-                                 raw_meta={"product": "Google Chat", "group": group, "day": day, "conversation": name,
+                                 raw_meta={"product": "Google Chat", "group": group, "day": day, "zone": when.name(),
+                                           "conversation": name,
                                            "space": bool(g["name"]), "participants": sorted(members),
                                            "names": {e: n for e, n in sorted(members.items()) if n and n != e},
                                            "senders": sorted({m_[1] for m_ in msgs}), "turns": len(msgs),
@@ -809,14 +834,15 @@ class _Import:
 
 def parse(paths: list[Path], progress: Callable[[dict], None] | None = None) -> tuple[list[SourceItem], dict]:
     """(items, report). report: parts (counts), notes (things the user should know), redactions, places."""
-    items, report, _ = _parse(paths, progress)
+    items, report, _, _ = _parse(paths, progress)
     return items, report
 
 
 def _parse(paths: list[Path], progress: Callable[[dict], None] | None = None,
-           calendar_ids: dict[str, dict[str, str]] | None = None) -> tuple[list[SourceItem], dict, list[ical.Listing]]:
-    """`parse`, and each calendar's listing. `calendar_ids`: account -> calendar name -> its id, as earlier exports
-    named them (ical.listings `known`)."""
+           calendar_ids: dict[str, dict[str, str]] | None = None
+           ) -> tuple[list[SourceItem], dict, list[ical.Listing], list[DaysRead]]:
+    """`parse`, each calendar's listing, and the histories kept by day the export holds whole (`_Import.days_read`).
+    `calendar_ids`: account -> calendar name -> its id, as earlier exports named them (ical.listings `known`)."""
     imp = _Import(progress)
     with Tree(paths) as members:
         todo = [(m, c) for m in members if (c := classify(m.path)) is not None]
@@ -894,7 +920,7 @@ def _parse(paths: list[Path], progress: Callable[[dict], None] | None = None,
         by_source[PART.get(it.source) or it.source.removeprefix("takeout_")] += 1
     report = {"parts": dict(by_source), "counts": dict(imp.counts), "notes": imp.notes, "places": len(places),
               "redactions": sum(i.raw_meta.get("redactions", 0) for i in items)}
-    return items, report, imp.listings
+    return items, report, imp.listings, imp.days_read()
 
 
 @dataclass
@@ -924,10 +950,10 @@ class TakeoutConnector:
                  stored: Callable[[list[str]], dict[str, CalendarState]] | None = None):
         self.paths, self.progress, self.stored, self.report = paths, progress, stored, {}
 
-    def sync(self, cursor: dict) -> Iterator[SourceItem | Checkpoint | Tombstone]:
+    def sync(self, cursor: dict) -> Iterator[SourceItem | Checkpoint | DaysRead | Tombstone]:
         ids = {account: dict(by_name) for account, by_name in (cursor.get("calendar_ids") or {}).items()}
         imported = dict(cursor.get("calendars") or {})  # calendar scope -> when the newest export of it was taken
-        items, self.report, listings = _parse(self.paths, self.progress, ids)
+        items, self.report, listings, read = _parse(self.paths, self.progress, ids)
         left, gone = self._calendars(listings, imported, ids)
         if left:
             items = [i for i in items if not (i.source == "gcal" and i.external_id in left)]
@@ -935,6 +961,7 @@ class TakeoutConnector:
             if self.progress:
                 self.progress({"items": n, "items_total": len(items)})
             yield item
+        yield from read  # after the items: a day stored under this zone's key again is this zone's now
         for external_id in gone:
             yield Tombstone("gcal", external_id)
         yield Checkpoint({**cursor, "items": len(items), "calendars": imported, "calendar_ids": ids})

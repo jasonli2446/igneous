@@ -177,6 +177,8 @@ def month_str(s: str, end: bool = False) -> str | None:
 
 
 def day_dt(s: str) -> datetime | None:
+    """A date the export gives as a date, as UTC midnight of it: an item dated by it is marked `date_only`, so it is
+    that date in every zone (igneous/when.py)."""
     d = parse_date(s)
     if not d:
         return None
@@ -309,7 +311,7 @@ def connection_items(x: Export) -> Iterator[SourceItem]:
             occurred_at=iso,
             raw_meta={"kind": "connection", "name": name, "company": company, "position": position,
                       "connected_on": iso.date().isoformat() if iso else None, "email": email or None,
-                      "url": url or None})
+                      "url": url or None, **({"date_only": True} if iso else {})})
 
 
 def find_items(paths: list[Path]) -> tuple[list[SourceItem], dict]:

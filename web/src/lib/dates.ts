@@ -1,10 +1,17 @@
 // Dates as the app shows them, in the reader's locale and time zone. Each formatter takes the API's ISO strings (or a
-// Date) and returns "" for a missing or unreadable date, so the caller decides what an absent date reads as.
+// Date) and returns "" for a missing or unreadable date, so the caller decides what an absent date reads as. A value
+// with no time ("2001-03-04": an all-day event, the day a LinkedIn connection was made) is that date in every zone:
+// it is read in UTC, where it starts, so a zone west of UTC never shows it as the evening before.
 
 type When = string | Date | null | undefined;
 
 const DAY = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
 const DAY_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Whether the API gave `when` as a date with no time. */
+const dateOnly = (when: When): boolean => typeof when === "string" && DATE_ONLY.test(when);
 
 function parse(when: When): Date | null {
   if (!when) return null;
@@ -15,13 +22,13 @@ function parse(when: When): Date | null {
 /** "Mar 4, 2001" */
 export function formatDay(when: When): string {
   const d = parse(when);
-  return d ? DAY.format(d) : "";
+  return d ? (dateOnly(when) ? DATE : DAY).format(d) : "";
 }
 
-/** "Mar 4, 2001, 3:05 PM" */
+/** "Mar 4, 2001, 3:05 PM", or "Mar 4, 2001" for a date with no time. */
 export function formatDayTime(when: When): string {
   const d = parse(when);
-  return d ? DAY_TIME.format(d) : "";
+  return d ? (dateOnly(when) ? DATE : DAY_TIME).format(d) : "";
 }
 
 // Months of a span the API gives as dates ("2025-01-01" for January 2025): read in UTC, so no time zone moves a
@@ -39,5 +46,6 @@ export function formatMonthRange(from: string | null | undefined, to: string | n
 export function formatDayRange(from: When, to: When): string {
   const a = parse(from), b = parse(to);
   if (!a || !b) return formatDay(from) || formatDay(to);
-  return a <= b ? DAY.formatRange(a, b) : DAY.formatRange(b, a);
+  const fmt = dateOnly(from) && dateOnly(to) ? DATE : DAY;
+  return a <= b ? fmt.formatRange(a, b) : fmt.formatRange(b, a);
 }

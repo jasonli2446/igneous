@@ -19,6 +19,8 @@ from igneous.connectors.base import Checkpoint, CompletedScan, CompletedWindow, 
 
 
 def _when(t: dict) -> datetime | None:
+    """An event's start or end: its instant, or for an all-day event UTC midnight of its date, which the event's
+    `date_only` mark makes that date in every zone (igneous/when.py)."""
     if "dateTime" in t:
         return datetime.fromisoformat(t["dateTime"].replace("Z", "+00:00"))
     if "date" in t:
@@ -124,7 +126,8 @@ class CalendarConnector:
                                   # meeting carries the same iCalUID (recurring instances share the series' UID),
                                   # so two connected accounts invited to it make one node, not two.
                                   "event_key": "gcal:" + (event.get("iCalUID") or _external_id(
-                                      self.account, f"{cid}/" + (event.get("recurringEventId") or event["id"])))})
+                                      self.account, f"{cid}/" + (event.get("recurringEventId") or event["id"]))),
+                                  **({"date_only": True} if "date" in event.get("start", {}) else {})})
                 page = response.get("nextPageToken")
                 if not page:
                     if response.get("nextSyncToken"):

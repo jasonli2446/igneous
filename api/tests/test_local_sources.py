@@ -128,13 +128,13 @@ def test_a_message_that_arrives_late_is_read_whatever_its_date(tmp_path):
     text_message(db, 1, datetime(2025, 6, 2, 12, tzinfo=UTC), "see you Tuesday")
     first = list(MessagesConnector(db).sync({}))
     assert [i.external_id for i in first if isinstance(i, SourceItem)] == ["+15555550100/2025-06-02"]
-    assert first[-1].cursor == {"last_rowid": 1}
+    assert first[-1].cursor == {"last_rowid": 1, "zone": "UTC"}
     # A message from the day before reaches this Mac after that sync (from the phone, or a restored backup).
     text_message(db, 2, datetime(2025, 6, 1, 9, tzinfo=UTC), "booked the table")
     late = list(MessagesConnector(db).sync(first[-1].cursor))
     (item,) = [i for i in late if isinstance(i, SourceItem)]
     assert item.external_id == "+15555550100/2025-06-01" and "booked the table" in item.body_text
-    assert late[-1].cursor == {"last_rowid": 2}
+    assert late[-1].cursor == {"last_rowid": 2, "zone": "UTC"}
     assert not [i for i in MessagesConnector(db).sync(late[-1].cursor) if isinstance(i, SourceItem)]
 
 

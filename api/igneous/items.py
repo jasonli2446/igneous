@@ -16,6 +16,7 @@ from fastapi import Path as PathParam
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from igneous import when
 from igneous.db import get_session
 from igneous.graph import identity
 
@@ -43,7 +44,8 @@ def open_target(source: str, external_id: str, meta: dict | None, occurred_at: d
         url = f"https://mail.google.com/mail/?authuser={_account(meta)}#all/{quote(external_id, safe='')}"
         label = "Open in Gmail"
     elif source == "gcal" and occurred_at:  # htmlLink isn't stored: the day view is the closest stable link
-        url = f"https://calendar.google.com/calendar/r/day/{occurred_at:%Y/%m/%d}?authuser={_account(meta)}"
+        day = when.record_day(occurred_at, date_only(meta)).replace("-", "/")
+        url = f"https://calendar.google.com/calendar/r/day/{day}?authuser={_account(meta)}"
         label = "Open in Calendar"
     elif source == "drive" and meta.get("web_view_link"):
         url, label = meta["web_view_link"], "Open in Drive"
@@ -72,6 +74,11 @@ def resolve_local(path: str | None, roots: list[Path]) -> Path | None:
     return None
 
 
+def date_only(meta: dict | None) -> bool:
+    """Whether a record's date is a date, not an instant (an all-day event; igneous/when.py)."""
+    return bool((meta or {}).get("date_only"))
+
+
 def safe_meta(meta: dict | None) -> dict:
     """The part of a record's metadata a client may see (SAFE_META)."""
     return {k: v for k, v in (meta or {}).items() if k in SAFE_META}
@@ -91,7 +98,8 @@ def item_card(row: dict, named: dict[str, str] | None = None) -> dict:
     `named` (traversal.names), a phone number in the snippet reads as its contact."""
     t = open_target(row["source"], row.get("external_id") or "", row.get("raw_meta"), row.get("occurred_at"))
     text_ = row["snippet"] if row.get("snippet") is not None else snippet(row.get("body_text"))
-    return {"id": row["id"], "source": row["source"], "title": row.get("title"), "date": row.get("occurred_at"),
+    return {"id": row["id"], "source": row["source"], "title": row.get("title"),
+            "date": when.answered(row.get("occurred_at"), date_only(row.get("raw_meta"))),
             "snippet": _names(named, text_), "open_url": t["open_url"], "open_label": t["open_label"],
             "local_file": bool(t["local_path"])}
 
@@ -112,7 +120,8 @@ def item_view(row: dict, named: dict[str, str] | None = None) -> dict:
     t = open_target(row["source"], row["external_id"], row["raw_meta"], row["occurred_at"])
     local = resolve_local(t["local_path"], _roots()) if t["local_path"] else None
     body = row["body_text"] or ""
-    return {"id": row["id"], "source": row["source"], "title": row["title"], "occurred_at": row["occurred_at"],
+    return {"id": row["id"], "source": row["source"], "title": row["title"],
+            "occurred_at": when.answered(row["occurred_at"], date_only(row["raw_meta"])),
             "text": _names(named, body) if row["source"] in CHAT_TEXT else body, "meta": safe_meta(row["raw_meta"]),
             "open_url": t["open_url"], "open_label": t["open_label"] if (t["open_url"] or local) else None,
             "local_path": str(local) if local else None}

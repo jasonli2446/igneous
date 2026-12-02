@@ -39,6 +39,7 @@ import re
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from igneous import when
 from igneous.config import settings
 from igneous.graph import identity
 from igneous.graph.derived import norm
@@ -232,7 +233,7 @@ def run(s: Session, log=print) -> dict:
             continue
         used += 1
         via = "your LinkedIn" if doc.source == "linkedin" else "your resume"
-        at = doc.occurred_at.date().isoformat() if doc.occurred_at else None
+        at = when.day(doc.occurred_at) if doc.occurred_at else None
         found = [(ed.get("school") or "", ed, True) for ed in out.get("education", [])] + \
                 [(e.get("org") or "", e, False) for e in out.get("experience", [])]
         for name, e, school in found:

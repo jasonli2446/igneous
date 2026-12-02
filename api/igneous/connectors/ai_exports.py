@@ -23,8 +23,9 @@ from typing import BinaryIO
 import ijson
 from bs4 import BeautifulSoup
 
-from igneous.connectors.ai_chats import _text_blocks, _ts, day_items
-from igneous.connectors.base import SourceItem
+from igneous import when
+from igneous.connectors.ai_chats import _text_blocks, _ts, day_items, read_whole
+from igneous.connectors.base import DaysRead, SourceItem
 
 PROVIDERS = ("chatgpt", "claude_ai", "gemini")
 
@@ -98,7 +99,7 @@ def gemini_conversations(data: list) -> list[Conversation]:
         prompt = title.removeprefix("Prompted").strip()
         if not prompt:
             continue
-        day = at.date().isoformat()
+        day = when.day(at)
         by_day[day].append({"at": at, "role": "me", "text": prompt})
         reply = "\n".join(_html_text(h["html"]) for h in e.get("safeHtmlItem") or []
                           if isinstance(h, dict) and h.get("html"))
@@ -224,21 +225,36 @@ def export_items(provider: str, convs: list[Conversation]) -> list[SourceItem]:
     return [item for meta, turns in convs for item in day_items(provider, meta["session_id"], meta, turns)]
 
 
+def days_read(provider: str, convs: list[Conversation]) -> list[DaysRead]:
+    """What reading these conversations whole covers (base.DaysRead): each conversation's span, and for Gemini, whose
+    sessions are days (gemini_conversations), the span of all its prompts."""
+    if provider == "gemini":
+        read = read_whole("gemini", [t for _meta, turns in convs for t in turns])
+        return [read] if read else []
+    return [read for meta, turns in convs if (read := read_whole(f"{provider}/{meta['session_id']}", turns))]
+
+
 class ExportConnector:
-    """An export's day-items for run_sync, read as they are stored. No checkpoint and no scan event: an import
-    keeps no cursor and never deletes anything."""
+    """An export's day-items for run_sync, read as they are stored. No checkpoint and no scan event: an import keeps
+    no cursor, and deletes only the days of a conversation it read whole that were keyed in another zone (DaysRead)."""
     name = "ai_chats"
 
     def __init__(self, export: Export, provider: str, progress: Callable[..., None] | None = None):
         self.export, self.provider, self.progress = export, provider, progress
         self.conversations = 0
 
-    def sync(self, cursor: dict) -> Iterator[SourceItem]:
+    def sync(self, cursor: dict) -> Iterator[SourceItem | DaysRead]:
+        gemini: list[Conversation] = []
         for kind, (meta, turns) in conversations(self.export, self.provider):
             self.conversations += 1
             yield from day_items(kind, meta["session_id"], meta, turns)
+            if kind == "gemini":
+                gemini.append((meta, turns))
+            else:
+                yield from days_read(kind, [(meta, turns)])
             if self.progress:
                 self.progress({"conversations": self.conversations})
+        yield from days_read("gemini", gemini)
 
 
 def run_import(s, path: Path, provider: str | None = None, progress: Callable[..., None] | None = None) -> dict:

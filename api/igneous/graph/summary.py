@@ -18,6 +18,7 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from igneous import when
 from igneous.config import settings
 from igneous.graph import identity
 from igneous.graph.organizations import PERSONAL_DOMAINS
@@ -42,11 +43,12 @@ ORG_WHY = {"organizations": "From their email address or contact card", "profile
 
 
 def _month(d: datetime | str | None) -> str:
+    """The month a time falls in, in your zone ("Mar 2001")."""
     if d is None:
         return ""
     if isinstance(d, str):
         d = datetime.fromisoformat(d)
-    return d.strftime("%b %Y")
+    return when.local(d).strftime("%b %Y")
 
 
 def _plural(n: int, one: str, many: str | None = None) -> str:

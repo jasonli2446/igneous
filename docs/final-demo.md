@@ -34,6 +34,7 @@ What is in them, so you know what to click:
    IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_persona
    IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard   # the sources the persona came through
    IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true                 # its documents (resumes, notes) too
+   IGNEOUS_TIMEZONE=America/New_York                        # Mira's days, as make persona keyed them
    ```
 3. **Let the model read it** (needs `AWS_BEARER_TOKEN_BEDROCK` in the API's shell): start the API and press
    **Rebuild** on the Sources page once (or run `cd api && uv run igneous pipeline`). The model names the threads

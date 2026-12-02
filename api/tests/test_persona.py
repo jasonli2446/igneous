@@ -124,7 +124,7 @@ def _texts(root: Path) -> dict[tuple[str, str], str]:
     ex = m["exports"]
     items = [x for x in MaildirConnector(root / ex["maildir"], [ex["mailbox"]]).sync({}) if isinstance(x, SourceItem)]
     items += takeout.parse([root / ex["takeout"]])[0]
-    items += [x for x in ai_exports.ExportConnector(root / ex["chatgpt"], "chatgpt").sync({})]
+    items += [x for x in ai_exports.ExportConnector(root / ex["chatgpt"], "chatgpt").sync({}) if isinstance(x, SourceItem)]
     out = {(x.source, x.external_id): f"{x.title}\n{x.body_text}" for x in items}
     for x in FilesystemConnector(root / ex["documents"]).sync({}):
         if isinstance(x, SourceItem):
