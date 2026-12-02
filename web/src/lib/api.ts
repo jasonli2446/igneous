@@ -410,7 +410,9 @@ export const api = {
   importVcard: (input: ImportInput, onProgress?: (fraction: number) => void) =>
     startImport<VCardJob>("/import/vcard", input, onProgress),
   saveGithubToken: (token: string) => send<{ stored: boolean; account: string }>("POST", "/sources/github/token", { token }),
-  disconnect: (provider: "google" | "github", account: string) =>
+  saveCalendarFeed: (name: string, url: string) =>
+    send<{ stored: boolean; account: string }>("POST", "/sources/calendar_feed/feeds", { name, url }),
+  disconnect: (provider: "google" | "github" | "calendar_feed", account: string) =>
     send<{ removed: string }>("DELETE", `/sources/${provider}/accounts/${encodeURIComponent(account)}`),
   googleConnectUrl: () => new URL("/sources/google/connect", API).toString(),
 

@@ -258,9 +258,13 @@ def import_ai_export(path: Path = typer.Argument(..., exists=True, dir_okay=Fals
 
 
 @app.command()
-def connect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google, github or bedrock"),
+def connect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google, github, calendar-feed or bedrock"),
+            name: str = typer.Argument(None, metavar="NAME", help="calendar-feed: the name to save it under (Canvas)"),
             browser: bool = typer.Option(True, help="google: open the browser; --no-browser just prints the URL")):
     """Connect an account, read-only, or save the model key; everything is stored encrypted.
+
+    calendar-feed NAME: a calendar's feed link (Canvas's Calendar Feed, any iCal or webcal:// link), typed at the
+    hidden prompt or given on stdin, saved under NAME. Saving a link under the same name replaces it.
 
     google: sign in through the browser, once per account (run it again to add another). A Google project in Testing
     mode issues tokens that last 7 days: connect again when a sync says the token expired.
@@ -302,13 +306,28 @@ def connect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google
         with session() as s:
             secrets.save(s, "github", login, token.strip())
         print("connected", login)
+    elif provider == "calendar-feed":
+        from igneous.connectors import calendar_feed, secrets
+        from igneous.persona.load import Refused
+
+        if not name:
+            raise typer.BadParameter("name the feed, such as Canvas", param_hint="NAME")
+        url = typer.prompt("Feed link", hide_input=True) if sys.stdin.isatty() else sys.stdin.read()
+        try:
+            saved = calendar_feed.feed_name(name)
+            with session() as s:
+                secrets.save(s, calendar_feed.PROVIDER, saved, calendar_feed.link(url))
+        except (calendar_feed.FeedError, Refused) as e:
+            raise typer.BadParameter(str(e)) from e
+        print("saved the calendar feed", saved)
     else:
-        raise typer.BadParameter("connect google, github or bedrock")
+        raise typer.BadParameter("connect google, github, calendar-feed or bedrock")
 
 
 @app.command()
-def disconnect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google, github or bedrock"),
-               account: str = typer.Argument(None, help="the account's email (google) or login (github)")):
+def disconnect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google, github, calendar-feed or bedrock"),
+               account: str = typer.Argument(None, help="the account's email (google), login (github) or the feed's "
+                                                        "name (calendar-feed)")):
     """Forget an account's stored token, so nothing syncs it (what it synced stays; connecting it again resumes), or
     the saved model key."""
     from igneous.connectors import secrets
@@ -318,12 +337,13 @@ def disconnect(provider: str = typer.Argument(..., metavar="PROVIDER", help="goo
             raise typer.BadParameter("no Bedrock key is saved")
         print("forgot the Bedrock key")
         return
-    if provider not in ("google", "github"):
-        raise typer.BadParameter("disconnect google, github or bedrock")
+    stored = {"google": "google", "github": "github", "calendar-feed": "calendar_feed"}.get(provider)
+    if stored is None:
+        raise typer.BadParameter("disconnect google, github, calendar-feed or bedrock")
     if not account:
         raise typer.BadParameter(f"which {provider} account?", param_hint="ACCOUNT")
     with session() as s:
-        if not secrets.delete(s, provider, account):
+        if not secrets.delete(s, stored, account):
             raise typer.BadParameter(f"no {provider} account {account} is connected")
     print("disconnected", account)
 
