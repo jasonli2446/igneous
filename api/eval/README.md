@@ -249,6 +249,10 @@ second run:
   her own, stay under nothing, though most of their people write from the school's domain.
 - The leak is a "remember Lisbon?" chat six months after the trip: the folder-named "Lisbon 2025" takes in every
   record that mentions Lisbon.
+- Five people's phone numbers come from her contacts export: Dana's, Owen's and her mother's cards tie each number to
+  an address; Priya's and her brother Nico's hold only a number and a name, which resolution joins to their mail. All
+  five join their person. A number joins one identity of its person (the card's address, or the mail of that name),
+  so the pairs it makes with the others (Dana's number and her LinkedIn profile) count only in the clusters row.
 - The only identity left apart is classmate Alex Chen's LinkedIn profile: two people share the name, so the name
   alone joins neither.
 - Retrieval is the same on every build of the seed, because equal scores go in chunk id order and dense search is
