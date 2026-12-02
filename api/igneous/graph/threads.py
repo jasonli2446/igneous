@@ -637,11 +637,12 @@ def evidence(s: Session, w: Writer, rows: list, held: dict[str, set[int]], items
 
 
 def _named_from(row) -> str:
-    """Where a thread's name came from (llm.nameable reads it): your resume, you, a model reading opted-in records, or
-    a term found in its own records."""
+    """Where a thread's name came from (llm.nameable reads it): your resume, you (a row a gold set pinned: nothing
+    pins one now, but a database may still hold some), a model reading opted-in records, or a term found in its own
+    records."""
     if row.origin == "profile":
         return "profile"
-    if row.origin in ("gold", "user"):
+    if row.origin == "gold":
         return "you"
     return "model" if row.judged else "records"
 
