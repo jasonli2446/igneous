@@ -1,9 +1,9 @@
 """Connector contract and the sync runner that makes every connector resumable and idempotent.
 
 A connector yields SourceItems with Checkpoints between them, and for what was deleted Tombstones, a CompletedWindow
-for a part it listed completely from a date on, or a final CompletedScan. `run_sync` is the storage boundary: it stores each item without NUL characters and with every credential
-in its title, its text and the text in its metadata redacted (`redact.py`), then upserts it, skipping it when its
-content hash is unchanged.
+for a part it listed completely from a date on, or a final CompletedScan. `run_sync` is the storage boundary: it
+stores each item without NUL characters and with every credential in its title, its text and the text in its metadata
+redacted (`redact.py`), then upserts it, skipping it when its content hash is unchanged.
 """
 import hashlib
 import json

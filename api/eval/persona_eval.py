@@ -8,8 +8,7 @@ by stable record keys, and describes the default seed.
 
 Without --qa it makes no model calls. --qa asks every question through Ask, which reads only opted-in sources: opt
 in the persona's (IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard with
-IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true)
-and set AWS_BEARER_TOKEN_BEDROCK.
+IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true) and set AWS_BEARER_TOKEN_BEDROCK.
 """
 import argparse
 import json
