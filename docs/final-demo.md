@@ -164,8 +164,8 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
 6. **Refuses to make things up**:
    > Using igneous: what did Owen Brandt say about the Tokyo office?
 
-   Expect: `find` and `search` come back empty for Tokyo, and it says there's no record of it, with no invented
-   citations.
+   Expect: `find` comes back empty for Tokyo and nothing `search` returns mentions it (semantic search still returns
+   its nearest records), and it says there's no record of it, with no invented citations.
 
 7. **Ask at scale** (the Enron corpus, `igneous-enron`):
    > Using igneous-enron, ask: what is the deadline for Phillip, Tim and Yevgeny to respond with approval on the revised high level design?
