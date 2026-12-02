@@ -351,9 +351,11 @@ def _filters(d: "Disclosure", applied: dict) -> dict:
 def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_node_id: NodeId | None = None,
            include_browsing: bool = False, k: Annotated[int, Field(ge=1, le=20)] = 8) -> dict:
     """Keyword + semantic search over the records the user shares with you (email, texts, calendar, files, GitHub,
-    AI chats): passages best first, each with an item_id to cite. Filters the query states in plain words apply ("from
-    Dana", "in my calendar", "in May 2025"). `person_node_id` keeps records that person sent or received; browsing and
-    search history are left out unless `include_browsing`."""
+    AI chats): passages best first, each with an item_id to cite and `matched`, how it was found: "lexical" when it
+    has the query's words, "dense" when its meaning is near the query's. Semantic search always returns its nearest
+    passages, so one matched only "dense" may not be about the query at all: read its excerpt before you cite it.
+    Filters the query states in plain words apply ("from Dana", "in my calendar", "in May 2025"). `person_node_id`
+    keeps records that person sent or received; browsing and search history are left out unless `include_browsing`."""
     from dataclasses import replace
 
     from igneous.rag.constraints import apply, describe
@@ -375,7 +377,7 @@ def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_no
         hits = d.records(hybrid(s, query, f, k=k))
         return d.report({"results": [{"item_id": h["source_item_id"], "chunk_id": h["chunk_id"], "node_id": h["node_id"],
                                       "source": h["source"], "title": h["title"], "date": _day(h["occurred_at"]),
-                                      "excerpt": h["text"][:600]} for h in hits],
+                                      "matched": h["matched"], "excerpt": h["text"][:600]} for h in hits],
                          "filters": _filters(d, describe(s, f))})
 
 
