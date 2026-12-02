@@ -4,13 +4,18 @@
 The records are the person's conversations with you: messages whose class is conversation (graph/item_class.py) that
 one of their identities (graph/identity.py) and one of yours both sent or received, the newest RECORDS of them (every
 conversation of theirs while no source says who you are). Each record is the mean of its chunks' stored embeddings
-(rag/embed.py: nothing is embedded again) less its source's centre, the mean of SAMPLE of the source's records, which
-takes out what every record of a source shares (an email's "Subject:" line, a chat day's timestamps and speakers).
+(rag/embed.py: nothing is embedded again), as a unit vector, less a centre that takes out what it shares with
+records about anything else. A chat day's centre is the mean of its conversation's days among these records (every day
+of a chat names the same speakers, at the same kind of times) once the conversation has CONVERSATION_DAYS of them.
+Any other record's, and a short conversation's, is its source's: the mean of SAMPLE of the source's records, each a
+unit vector, drawn across the whole source (an email's "Subject:" line, a chat day's timestamps).
 
 Records are clustered by average-linkage agglomeration on cosine similarity, until no two clusters are SIMILAR alike:
 - the life threads (graph/threads.py) say what is one thing: the records in one thread (the message is part of it, or
-  its group chat is) start as one cluster, and records of two different threads never join;
-- two records of one group conversation (a group chat, a thread of three or more people) are GROUP_BOND more alike.
+  its group chat is and the message is from the thread's time, THREAD_MARGIN_DAYS either side) start as one cluster,
+  and records of two different threads never join;
+- two records of one group conversation (a group chat, a thread of three or more people) at most BOND_DAYS apart are
+  GROUP_BOND more alike: a discussion that runs over a few days stays one, and a chat's other subjects stay apart.
 A cluster of MIN_RECORDS or more is a topic. It is linked to its thread when at least THREAD_SHARE of its records are
 the thread's and you haven't rejected the pair (graph/visibility.py).
 
@@ -52,12 +57,16 @@ log = logging.getLogger(__name__)
 RECORDS = 2000          # the newest conversations clustered per person
 SAMPLE = 2000           # records per source that make its centre
 SIMILAR = 0.3           # clusters at least this alike (mean cosine of centred records) merge
-GROUP_BOND = 0.3        # added to the likeness of two records of one group conversation
+GROUP_BOND = 0.15       # added to the likeness of two records of one group conversation BOND_DAYS apart or less
+BOND_DAYS = 3
+CONVERSATION_DAYS = 8   # a chat's days among a person's records that make it its own centre
+THREAD_MARGIN_DAYS = 7  # around a thread's span, a day of a chat about it that is the thread's
 MIN_RECORDS = 2         # records that make a topic
 THREAD_SHARE = 0.5      # of a topic's records in a thread, for the topic to be linked to it
 LATELY_DAYS = HALF_LIFE_DAYS
 LIMIT = 6               # topics per section, by default
-ITEMS = 5               # record cards per topic
+ITEMS = 5               # record cards per topic, and per page of a topic's records (`topic_items`)
+ITEM_IDS = 20           # record ids per topic an MCP answer gives, the newest
 TERMS = 3               # terms in a name made from them
 NAME_BUDGET = 12        # model calls per request
 NAME_WORKERS = 4
@@ -166,21 +175,30 @@ SELECT sh.id, sh.source, sh.occurred_at, sh.title, sh.body,
         LEFT JOIN canonical k ON k.node_id = p.id) AS people,
        (SELECT min(g.id) FROM edges it JOIN nodes g ON g.id = it.dst AND {group_conversation('g')}
         WHERE it.src = sh.node AND it.type = 'IN_THREAD') AS grp,
+       (SELECT min(it.dst) FROM edges it WHERE it.src = sh.node AND it.type = 'IN_THREAD') AS conversation,
        (SELECT array_agg(DISTINCT t.id ORDER BY t.id) FROM (
-            SELECT pe.dst AS id, pe.props FROM edges pe WHERE pe.src = sh.node AND pe.type = 'PART_OF'
+            SELECT pe.dst AS id, pe.props, false AS by_chat FROM edges pe WHERE pe.src = sh.node AND pe.type = 'PART_OF'
             UNION ALL
-            SELECT pe.dst, pe.props FROM edges it JOIN edges pe ON pe.src = it.dst AND pe.type = 'PART_OF'
+            SELECT pe.dst, pe.props, true FROM edges it JOIN edges pe ON pe.src = it.dst AND pe.type = 'PART_OF'
             WHERE it.src = sh.node AND it.type = 'IN_THREAD') part
         JOIN nodes t ON t.id = part.id AND t.type = 'Project' AND t.props->>'derived' = 'threads' AND {visible('t')}
          AND (t.props->>'umbrella') IS DISTINCT FROM 'true'
-        WHERE (part.props->>'verdict') IS DISTINCT FROM 'drop') AS threads
+        WHERE (part.props->>'verdict') IS DISTINCT FROM 'drop'
+          -- A chat about a thread is the thread's only in the thread's time: its other days are about other things.
+          AND (NOT part.by_chat OR NOT (t.props ? 'start' AND t.props ? 'end')
+               OR sh.occurred_at BETWEEN CAST(t.props->>'start' AS timestamptz) - make_interval(days => :margin)
+                                     AND CAST(t.props->>'end' AS timestamptz) + make_interval(days => :margin))
+       ) AS threads
 FROM shared sh
 """
 
+# The sampled records' vectors, each the mean of its chunks'. md5 order draws them across the whole source, every
+# time the same: a chat's day items, keyed chat by chat, would otherwise all come from its first few chats.
 CENTRE_SQL = """
 SELECT CAST(avg(c.embedding) AS real[]) FROM (
-    SELECT id FROM source_items WHERE source = :source ORDER BY external_id LIMIT :n) si
+    SELECT id FROM source_items WHERE source = :source ORDER BY md5(external_id), id LIMIT :n) si
 JOIN chunks c ON c.source_item_id = si.id AND c.embedding_model = :model
+GROUP BY si.id
 """
 
 
@@ -260,11 +278,15 @@ def _phrases(part: str, skip: frozenset[str], found: dict[tuple[str, ...], str |
 
 
 def _centre(s: Session, source: str) -> np.ndarray | None:
-    """The mean embedding of SAMPLE of a source's records (by external id: the same sample every time), kept per
-    graph version."""
+    """A source's centre: the mean of SAMPLE of its records' unit vectors (CENTRE_SQL), kept per graph version."""
     def compute():
-        v = s.execute(text(CENTRE_SQL), {"source": source, "n": SAMPLE, "model": settings.embedding_model}).scalar()
-        return np.asarray(v, dtype=np.float64) if v else None
+        rows = s.execute(text(CENTRE_SQL), {"source": source, "n": SAMPLE,
+                                            "model": settings.embedding_model}).scalars().all()
+        if not rows:
+            return None
+        sample = np.asarray(rows, dtype=np.float64)
+        norms = np.linalg.norm(sample, axis=1, keepdims=True)
+        return np.divide(sample, norms, out=np.zeros_like(sample), where=norms > 0).mean(axis=0)
     return dirty.cached(s, ("person-topics-centre", source, settings.embedding_model), compute)
 
 
@@ -333,23 +355,34 @@ def cluster(s: Session, head: int) -> Clustered:
     ids = identity.members(s, head)
     owner = identity.self_id(s)
     mine = identity.members(s, owner) if owner is not None and owner != head else []
-    rows = s.execute(text(RECORDS_SQL), {"ids": ids, "mine": mine, "cap": RECORDS,
+    rows = s.execute(text(RECORDS_SQL), {"ids": ids, "mine": mine, "cap": RECORDS, "margin": THREAD_MARGIN_DAYS,
                                          "model": settings.embedding_model}).mappings().all()
     rows = sorted((r for r in rows if r["vector"]), key=lambda r: (r["occurred_at"], r["id"]))
     if not rows:
         return Clustered(head, (), ())
     vectors = np.asarray([r["vector"] for r in rows], dtype=np.float64)
     vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
-    for source in sorted({r["source"] for r in rows}):
+    # A chat day less its conversation's mean, once the conversation has enough days; anything else less its source's.
+    days_in = Counter(r["conversation"] for r in rows if _kind(r["source"]) == "chat" and r["conversation"] is not None)
+    own = {c for c, n in days_in.items() if n >= CONVERSATION_DAYS}
+    by_conversation = [i for i, r in enumerate(rows) if _kind(r["source"]) == "chat" and r["conversation"] in own]
+    centres = vectors.copy()
+    for conversation in sorted(own):
+        at = [i for i in by_conversation if rows[i]["conversation"] == conversation]
+        centres[at] = vectors[at].mean(axis=0)
+    rest = sorted(set(range(len(rows))) - set(by_conversation))
+    for source in sorted({rows[i]["source"] for i in rest}):
         centre = _centre(s, source)
-        if centre is not None and np.linalg.norm(centre):
-            at = [i for i, r in enumerate(rows) if r["source"] == source]
-            vectors[at] -= centre / np.linalg.norm(centre)
+        at = [i for i in rest if rows[i]["source"] == source]
+        centres[at] = centre if centre is not None else 0
+    vectors -= centres
     norms = np.linalg.norm(vectors, axis=1, keepdims=True)
     vectors = np.divide(vectors, norms, out=np.zeros_like(vectors), where=norms > 0)
     sim = vectors @ vectors.T
     groups = np.asarray([r["grp"] if r["grp"] is not None else -1 for r in rows])
-    sim += GROUP_BOND * ((groups[:, None] == groups[None, :]) & (groups[:, None] >= 0))
+    days = np.asarray([r["occurred_at"].timestamp() / 86400 for r in rows])
+    sim += GROUP_BOND * ((groups[:, None] == groups[None, :]) & (groups[:, None] >= 0)
+                         & (np.abs(days[:, None] - days[None, :]) <= BOND_DAYS))
     # A record in two threads counts for the one more of this person's records are in.
     count = Counter(t for r in rows for t in r["threads"] or [])
     threads = [min(r["threads"], key=lambda t: (-count[t], t)) if r["threads"] else None for r in rows]
@@ -363,7 +396,7 @@ def cluster(s: Session, head: int) -> Clustered:
                               r["grp"], thread, found, tuple(sorted((g, w) for g, w in forms.items() if w)),
                               excerpt(r["source"], heading, body)))
     clusters = []
-    for members in agglomerate(sim, threads):
+    for members in agglomerate(sim, threads, SIMILAR):
         if len(members) < MIN_RECORDS:
             continue
         centre = vectors[members].mean(axis=0)
@@ -580,7 +613,7 @@ def person_topics(s: Session, node_id: int, limit: int = LIMIT, named: dict[str,
     """What you talk about with a person: {person, since, lately, earlier, more, records}. `lately` and `earlier` hold
     up to `limit` topics each: {key, name, named_by ('model' or 'terms'), terms, records, recent, first, last,
     sources, thread ({id, name}, or None), conversations (the group conversations it happened in), items (the newest
-    ITEMS record cards), item_ids (all its records, newest first)}; `more` counts the topics left out of each, and
+    ITEMS record cards; `topic_items` pages through the rest)}; `more` counts the topics left out of each, and
     `records` the conversations clustered. A phone number reads as its contact (`named`, traversal.names by default).
     `model(system, user) -> str` is injectable for tests. Raises identity.NotFound, and ValueError when the node is
     not a person or is you."""
@@ -621,8 +654,7 @@ def person_topics(s: Session, node_id: int, limit: int = LIMIT, named: dict[str,
                 if thread is not None and frozenset({person["id"], thread}) not in blocked else None,
                 "conversations": [{"id": g, "name": groups[g], "records": n}
                                   for g, n in sorted(held.items(), key=lambda x: (-x[1], x[0]))[:3]],
-                "items": [cards[r.id] for r in recs[:ITEMS] if r.id in cards],
-                "item_ids": [r.id for r in recs]}
+                "items": [cards[r.id] for r in recs[:ITEMS] if r.id in cards]}
 
     views = [view(t, topic) for t, topic in enumerate(shown)]
     n = min(limit, len(found.lately))
@@ -630,3 +662,28 @@ def person_topics(s: Session, node_id: int, limit: int = LIMIT, named: dict[str,
             "since": found.since.isoformat(), "lately": views[:n], "earlier": views[n:],
             "more": {"lately": max(0, len(found.lately) - limit), "earlier": max(0, len(found.earlier) - limit)},
             "records": len(c.records)}
+
+
+class TopicGone(LookupError):
+    """No topic of the person has this key now."""
+
+
+def topic_items(s: Session, node_id: int, key: str, offset: int = 0, limit: int = ITEMS,
+                named: dict[str, str] | None = None) -> dict:
+    """A topic's records as cards, newest first (`person_topics` gives its first ITEMS): {items, more}, `limit` of
+    them from `offset`. Raises identity.NotFound, ValueError when the node is not a person or is you, and TopicGone
+    for a key none of the person's topics has now (the graph changed since)."""
+    from igneous.items import CARD_COLS, item_card
+
+    found = topics(s, node_id)
+    c = found.clustered
+    topic = next((t for t in (*found.lately, *found.earlier) if topic_key(c, t) == key), None)
+    if topic is None:
+        raise TopicGone("That topic isn't there any more: the graph has changed since. Open the person again.")
+    ids = [c.records[i].id for i in topic.newest]
+    page = ids[offset:offset + limit]
+    named = names(s) if named is None else named
+    cards = {r["id"]: item_card(dict(r), named) for r in s.execute(text(
+        f"SELECT {CARD_COLS} FROM source_items si WHERE si.id = ANY(CAST(:ids AS bigint[]))"),
+        {"ids": page}).mappings()} if page else {}
+    return {"items": [cards[i] for i in page if i in cards], "more": offset + limit < len(ids)}
