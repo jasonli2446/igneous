@@ -74,9 +74,11 @@ class ScriptedWriter:
         self.extra = extra or {}
         self.about = about
         self.prompts: list[str] = []
+        self.options: list[dict] = []  # each call's options: max_tokens, effort, timeout, retries
 
-    def __call__(self, system: str, user: str, schema: dict, **_options) -> tuple[dict, dict]:
+    def __call__(self, system: str, user: str, schema: dict, **options) -> tuple[dict, dict]:
         self.prompts.append(system + "\n" + user)
+        self.options.append(options)
         records = shown(user)
         blocks = {r["item_id"]: block for r, block in zip(records, re.split(r"\n\n---\n\n", user.split(
             "Records read:\n\n", 1)[1]), strict=False)}

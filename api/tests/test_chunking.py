@@ -90,6 +90,27 @@ def test_every_kind_of_record_puts_its_title_in_every_chunk():
     assert chunking.chunks_for(item("Hello", [], source="gmail", title="Lunch")) == ["Subject: Lunch\nHello"]
 
 
+def flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_a_chunks_own_text_is_in_its_record():
+    """What a chunk quotes of its record, without the head chunks_for put above it, is in the record's text: how the
+    research agent knows that a search excerpt and the record it read in full say the same."""
+    body, bounds = pages("Budget overview", "Hiring plan", "Risks")
+    event = SimpleNamespace(source="gcal", title="Standup", body_text="Agenda: the demo", occurred_at="2025-03-01",
+                            raw_meta={"attendees": [{"email": "sam@example.test"}]})
+    for record in (item(("word " * 900).strip(), [], source="fs", title="notes.md"), item(body, bounds),
+                   item("Hello there", [], source="gmail", title="Lunch"), event,
+                   item("Groceries\n- eggs\n- milk", [], source="notes", title="Groceries")):
+        for chunk in chunking.chunks_for(record):
+            own = chunking.own_text(chunk, record.title)
+            assert own and flat(own) in flat(record.body_text), (record.source, chunk[:60])
+    bare = SimpleNamespace(**{**vars(event), "body_text": ""})  # an event that is all head quotes nothing
+    assert [chunking.own_text(c, "Standup") for c in chunking.chunks_for(bare)] == [""]
+    assert chunking.own_text("Just text", "Lunch") == "Just text"
+
+
 def test_redaction_moves_a_local_files_page_boundaries(tmp_path):
     """Redaction at storage comes after parsing: every replacement shifts what follows it."""
     from pptx import Presentation

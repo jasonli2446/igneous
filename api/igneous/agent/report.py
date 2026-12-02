@@ -1,15 +1,18 @@
 """The briefing: one schema-constrained model call over the evidence ledger, then every citation checked against it.
 
-The writer sees the question, the records the agent read (as much of each as it saw, under an id like [i123]), the
+The writer sees the question, the records the agent read (as much of each as one read gives the agent, PER_RECORD
+characters, under an id like [i123]), the
 people and things the tools named, and the agent's notes: all of it came through igneous/disclosure.py, so the prompt
 follows the rule every prompt follows. Each statement it writes cites record ids. `check` keeps a citation only when it
 names a record the writer was shown, which is a record the agent read, and drops a statement left with none: every
 citation in a briefing is valid by construction, and nothing in it is uncited.
 """
 from igneous import llm
-from igneous.agent.tools import Ledger, Read
+from igneous.agent.tools import CAPS, Ledger, Read
 
-PER_RECORD = 4000  # characters of one record the writer sees
+PER_RECORD = CAPS["read_item"][1]  # characters of one record the writer sees: what one read gives the agent
+WRITE_TIMEOUT = 90.0  # seconds the briefing call may take, each of its two tries (WRITE_RETRIES)
+WRITE_RETRIES = 1
 SHOWN = 120_000  # characters of records in all; records read after that are left out of the prompt, and uncitable
 
 SYSTEM = """You write a briefing for the person whose records these are, answering what they asked, from the records
@@ -136,7 +139,7 @@ def write(question: str, ledger: Ledger, notes: str = "") -> tuple[dict, dict]:
     if not records:
         return empty(len(ledger.items)), {}
     raw, usage = llm.structured(SYSTEM, prompt(question, records, ledger.nodes, notes), SCHEMA, max_tokens=16000,
-                                effort="medium")
+                                effort="medium", timeout=WRITE_TIMEOUT, retries=WRITE_RETRIES)
     return check(raw, records, ledger.nodes, len(ledger.items)), usage
 
 

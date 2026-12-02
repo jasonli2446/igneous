@@ -29,6 +29,10 @@ class ProviderUnavailable(ProviderError):
     model."""
 
 
+class ProviderTimeout(ProviderUnavailable):
+    """The hosted model didn't answer within the time the call allowed."""
+
+
 class LLMDisabled(ProviderUnavailable):
     """Hosted model calls are turned off (IGNEOUS_LLM_ENABLED=false) or not configured (no Bedrock token)."""
 
@@ -180,7 +184,10 @@ class BedrockProvider:
         return self._instance
 
     def chat(self, messages: list[dict[str, Any]], schema: dict | None = None, *, max_tokens: int = 4000,
-             effort: str = "low", model: str | None = None) -> ChatResult:
+             effort: str = "low", model: str | None = None, timeout: float | None = None,
+             retries: int | None = None) -> ChatResult:
+        """One chat call. `timeout` bounds each attempt in seconds, and `retries` replaces IGNEOUS_HOSTED_RETRIES for
+        this call (a caller with a time budget of its own)."""
         system = "\n\n".join(str(message["content"]) for message in messages if message["role"] == "system")
         conversation = [message for message in messages if message["role"] != "system"]
         if not conversation:
@@ -194,7 +201,9 @@ class BedrockProvider:
             kwargs["output_config"] = output_config
         if system:
             kwargs["system"] = system
-        response = self._send(kwargs)
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        response = self._send(kwargs, retries)
         if response.stop_reason == "refusal":
             raise ProviderError(f"{model_id} declined to answer")
         if response.stop_reason == "max_tokens":
@@ -206,11 +215,12 @@ class BedrockProvider:
                                  "output_tokens": response.usage.output_tokens})
 
     def tool_turn(self, system: str, messages: list[dict[str, Any]], tools: list[dict], *, max_tokens: int = 16000,
-                  effort: str = "medium", model: str | None = None, timeout: float | None = None) -> TurnResult:
+                  effort: str = "medium", model: str | None = None, timeout: float | None = None,
+                  retries: int | None = None) -> TurnResult:
         """One turn of a conversation with `tools`, each made strict, and the choice of whether to call one left to
         the model (tool_choice auto: current models refuse a forced choice). The turn comes back whatever its stop
         reason, a cut-off or a refusal included: what that means for a conversation is the caller's to decide.
-        `timeout` bounds this request in seconds (each of the SDK's attempts)."""
+        `timeout` bounds each attempt in seconds, and `retries` replaces IGNEOUS_HOSTED_RETRIES for this turn."""
         model_id = model or self.model_name
         kwargs: dict[str, Any] = {"model": model_id, "max_tokens": max_tokens, "system": system,
                                   "messages": messages, "tools": [strict(tool) for tool in tools],
@@ -219,17 +229,21 @@ class BedrockProvider:
             kwargs["output_config"] = {"effort": effort}
         if timeout is not None:
             kwargs["timeout"] = timeout
-        response = self._send(kwargs)
+        response = self._send(kwargs, retries)
         return TurnResult([block.to_dict(mode="json") for block in response.content], response.stop_reason,
                           _usage(response.usage))
 
-    def _send(self, kwargs: dict[str, Any]):
-        """messages.create, its failures as the provider's errors."""
+    def _send(self, kwargs: dict[str, Any], retries: int | None = None):
+        """messages.create, its failures as the provider's errors; `retries`, when given, for this call only."""
         model_id = kwargs["model"]
         client = self._client()
+        if retries is not None:
+            client = client.with_options(max_retries=retries)
         try:
             return client.messages.create(**kwargs)
-        except anthropic.APIConnectionError as e:  # timeouts included; the SDK has already retried
+        except anthropic.APITimeoutError as e:  # the SDK has already retried, unless told not to
+            raise ProviderTimeout(f"{model_id} on Bedrock didn't answer in time") from e
+        except anthropic.APIConnectionError as e:  # the SDK has already retried, unless told not to
             raise ProviderUnavailable(f"couldn't reach {model_id} on Bedrock: {e}") from e
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError) as e:
             raise ProviderUnavailable(f"Bedrock refused {model_id} for these credentials ({e.status_code}): "

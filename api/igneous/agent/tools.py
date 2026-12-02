@@ -28,6 +28,7 @@ from functools import lru_cache
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 
 from igneous import mcp_server
+from igneous.rag.chunking import own_text
 
 log = logging.getLogger(__name__)
 
@@ -208,15 +209,19 @@ class Read:
     date: str | None
     texts: list[str] = field(default_factory=list)
 
-    def take(self, text: str | None) -> bool:
-        """Keep `text` unless a passage already holds it (spacing aside: a snippet is the record's opening on one
-        line), in place of the passages it holds; True when it is new."""
-        flat = _flat(text)
-        if not flat or any(flat in _flat(t) for t in self.texts):
-            return False
-        self.texts = [t for t in self.texts if _flat(t) not in flat] + [str(text).strip()]
-        return True
+    def _own(self, text: str | None) -> str:
+        """What a passage says of the record, spacing aside (a snippet is the record's opening on one line): a search
+        excerpt without the head its chunk opens with, unless the head is all there is."""
+        return _flat(own_text(str(text or ""), self.title)) or _flat(text)
 
+    def take(self, text: str | None) -> bool:
+        """Keep `text` unless a passage already says what it says, in place of the passages it says all of; True
+        when it is new."""
+        own, whole = self._own(text), _flat(text)
+        if not own or any(own in _flat(t) for t in self.texts):
+            return False
+        self.texts = [t for t in self.texts if self._own(t) not in whole] + [str(text).strip()]
+        return True
 
 
 @dataclass
