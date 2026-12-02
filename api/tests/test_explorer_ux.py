@@ -63,6 +63,11 @@ def test_your_own_summary_is_written_to_you():
                                      'Sample (12). Your busiest group conversation is "Secret Chat".')
     prompt, _used = summary.prompt_for(you, frozenset({"email"}), [], {1, 2})
     assert prompt.startswith('Item: Ada Example (the person whose graph this is: write to them as "you")')
+    # On someone else's panel, you are "you" too.
+    theirs = facts()
+    theirs["connections"][0] = {**theirs["connections"][0], "you": True}
+    assert "They talk most with you (12)." in summary.fallback(theirs)
+    assert "- Person Bo Sample (you): 12 messages" in summary.prompt_for(theirs, frozenset({"email"}), [], {1, 2})[0]
 
 
 def named(monkeypatch):
