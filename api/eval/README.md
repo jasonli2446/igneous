@@ -219,46 +219,53 @@ IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous
   uv run python eval/persona_eval.py
 ```
 
-On the default seed with the model off (measured 2026-11-23), after `make persona` (one pipeline run) and after a
+On the default seed with the model off (measured 2026-12-02), after `make persona` (one pipeline run) and after a
 second run:
 
 | | One run | Two runs |
 |---|---|---|
 | Gold threads found (and the two roles at Northwind) | 14 of 14 | 14 of 14 |
-| Found twice or more (another Project for the same thing) | 10 | 10 |
-| Records that must not be in their thread, but are | 1 | 1 |
-| Placed right (under its school, job or role, or under nothing) | 9 of 12 | 9 of 12 |
+| Found twice or more (another Project for the same thing) | 4 | 4 |
+| Records that must not be in their thread, but are | 0 | 0 |
+| Placed right (under its school, job or role, or under nothing) | 12 of 12 | 12 of 12 |
 | Who took part: missing or wrongly there | 0 | 0 |
-| Identities: clusters P / R | 1.00 / 0.94 | 1.00 / 0.94 |
-| Identities: pairs ≥ 0.5, P / R | 1.00 / 0.83 | 1.00 / 0.83 |
+| Identities: clusters P / R | 1.00 / 0.96 | 1.00 / 0.96 |
+| Identities: pairs ≥ 0.5, P / R | 1.00 / 0.74 | 1.00 / 0.74 |
 | Ask retrieval, recall@10 over 13 answerable questions: hybrid / dense / lexical | 0.92 / 0.92 / 0.85 | the same |
 
-- Most duplicates are a Project the entities stage named from a folder ("Lisbon 2025", "CS 341 Operating Systems",
-  "tidepool") beside the thread the threads stage found for the same thing; CS 481 is also split in two threads
-  ("Harborline", "Demo Day").
+The second run changes nothing: the same nodes, links and identities, compared by their keys. A second build from
+scratch gives the same graph too.
+
+- The four found twice:
+  - Lisbon and Heron: the threads stage finds the trip's group chat ("Lisbon spring break · Jan-Sep 2025") and the
+    field trials' calendar series ("Heron field trials · May-Jul 2025") as threads of their own, beside the threads
+    it finds from the bursts of activity about the same things ("Lisbon · Jan-Mar 2025", "Heron · May-Jul 2025").
+  - CS 481: the capstone team's group chat ("Harborline capstone") is a Project of the entities stage beside the
+    class's thread, which holds the chat, the design review and the demo day.
+  - Northwind Robotics: the hiring ("Northwind · Dec-Jan 2025": the interviews and the offer) is a thread under the
+    company's own, and the gold has no thread for it.
+- Every gold thread holds all of its gold records, and none holds a record that must stay out: the "remember
+  Lisbon?" chat six months after the trip isn't in the trip.
 - Each organization is one node from the first run on: the company Mira's LinkedIn and her connections name
-  (`org:lakeshore-university`), which holds the email domain its people write from (`lakeshore.example.edu`), with
-  her LinkedIn link and the one her mail shows. A second run changes no organization node, link or placement.
+  (`org:lakeshore-university`), which holds the email domain its people write from (`lakeshore.example.edu`).
 - Northwind Robotics shows once, with a thread for each role on Mira's LinkedIn: Software Engineering Intern
   (Jan 2025 - May 2026) and Software Engineer (since Jul 2026). The Heron field trials (June 2025) sit under the
   internship; the hiring, before either role, under the company.
-- Each placement is by what the thread is, with the model off too: the classes, and the CS 481 capstone threads
-  most of whose records name CS 481, go under Lakeshore University by its email domain; the hiring thread, named
-  "Northwind", under Northwind Robotics by its; the Heron field trials, which Mira's LinkedIn description of the
-  internship names, under that role. The Lisbon and Iceland trips and Tidepool, a side project her LinkedIn lists as
-  her own, stay under nothing, though most of their people write from the school's domain.
-- The leak is a "remember Lisbon?" chat six months after the trip: the folder-named "Lisbon 2025" takes in every
-  record that mentions Lisbon.
+- Each placement is by what the thread is, with the model off too: the classes go under Lakeshore University, by its
+  email domain or as classes she took while she was there; the hiring thread, named "Northwind", under Northwind
+  Robotics by its domain; the Heron field trials, which Mira's LinkedIn description of the internship names, under
+  that role. The Lisbon and Iceland trips and Tidepool, a side project her LinkedIn lists as her own, stay under
+  nothing, though most of their people write from the school's domain.
 - Five people's phone numbers come from her contacts export: Dana's, Owen's and her mother's cards tie each number to
-  an address; Priya's and her brother Nico's hold only a number and a name, which resolution joins to their mail. All
-  five join their person. A number joins one identity of its person (the card's address, or the mail of that name),
-  so the pairs it makes with the others (Dana's number and her LinkedIn profile) count only in the clusters row.
+  an address; Priya's and Mira's brother Nico's hold only a number and a name, which resolution joins to their mail.
+  All five join their person. A number joins one identity of its person (the card's address, or the mail of that
+  name), so the pairs it makes with the others (Dana's number and her LinkedIn profile) count only in the clusters
+  row.
 - The only identity left apart is classmate Alex Chen's LinkedIn profile: two people share the name, so the name
   alone joins neither.
 - Retrieval is the same on every build of the seed, because equal scores go in chunk id order and dense search is
-  exact ("Dense retrieval is exact" above). Two builds from scratch, searched with the code at `847eb15`, gave the
-  same recall@10 and the same result lists for every gold question. That includes both legs' 50-passage pools and
-  Ask's evidence, with the cross-encoder on and off.
+  exact ("Dense retrieval is exact" above): two builds from scratch give the same recall@10 and the same ten results,
+  record for record, for every gold question in every mode.
 - With the model off, threads keep their fallback names ("Lisbon · Jan-Mar 2025", kind "thread"). `--qa` needs the
   model.
 
