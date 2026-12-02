@@ -9,6 +9,10 @@ changing it (`web/.env.example`).
 npm install && npm run dev    # http://localhost:3000, with the API running (see the root README)
 ```
 
+The scripts run Next.js with `NEXT_TELEMETRY_DISABLED=1`, as the web image does: otherwise Next.js sends anonymous
+usage data to Vercel. Run `next` through them (`npm run dev`, `npm run build`, `npm start`), or set the variable
+yourself.
+
 This is Next.js 16 with React 19 and Tailwind CSS 4. Its APIs differ from older versions: the guides in
 `node_modules/next/dist/docs/` describe this version; read the relevant one before changing Next-specific code.
 
