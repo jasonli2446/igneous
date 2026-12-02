@@ -194,6 +194,33 @@ def test_every_read_route_answers_heads_only_and_never_hidden_nodes_or_services(
                 assert len(listed) == len(set(listed)), (path, params, "someone twice")
 
 
+def test_topics_answer_heads_only_and_never_hidden_nodes_or_services(db, world, client):
+    """Once the records have vectors to cluster, what you talk about with Sam, Ana and Bo names only heads (a topic's
+    thread, its group chats), never a hidden node or a service, and pages through its records the same way."""
+    from igneous.config import settings
+
+    w = world
+    for chunk, said in db.execute(text("SELECT id, text FROM chunks")).all():
+        vector = [0.0] * 384
+        vector[100], vector[{"Lunch": 1, "Crew": 2, "Acme": 3, "Re:": 3}.get(said.split()[0], 4 + chunk % 50)] = 0.6, 0.8
+        db.execute(text("UPDATE chunks SET embedding = CAST(:v AS vector), embedding_model = :m WHERE id = :i"),
+                   {"v": str(vector), "m": settings.embedding_model, "i": chunk})
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    found = 0
+    for person in (w.sam2, w.ana, w.bo):
+        body = client.get(f"/graph/node/{person}/topics").json()
+        topics = body["lately"] + body["earlier"]
+        found += len(topics)
+        ids = set(node_ids(body))
+        for topic in topics:
+            page = client.get(f"/graph/node/{person}/topics/{topic['key']}/items", params={"limit": 50})
+            assert page.status_code == 200 and len(page.json()["items"]) == topic["records"], page.text
+            ids |= set(node_ids(page.json()))
+        assert not w.aliases & ids, (person, "another address of a person, not the person")
+        assert not (w.hidden - {person}) & ids, (person, "hidden or service")
+    assert found >= 2  # Sam and the crew's days are topics to check, not an empty answer
+
+
 def test_a_person_is_opened_and_shown_as_their_identity_head(world, client):
     w = world
     assert client.get(f"/graph/node/{w.sam2}").json()["id"] == w.sam

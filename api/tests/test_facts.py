@@ -202,7 +202,9 @@ def test_check_lists_the_write_tools_and_calls_none(mixed):
     calls = mcp_client.check(target=mcp_server.server, query="Atlas")
     writers = {c.tool: c for c in calls if c.tool in WRITES}
     assert set(writers) == WRITES and all(c.ok is None and "not called" in c.note for c in writers.values())
-    assert all(c.ok for c in calls if c.tool not in WRITES | {"ask"}) and facts_recorded() == []
+    # Nothing failed and nothing was written. (Whether every reader is called is test_mcp_policy.py's to check: here
+    # nobody corresponds with you, so `topics` has no one to ask about.)
+    assert not [c for c in calls if c.ok is False] and facts_recorded() == []
 
 
 def test_install_registers_writes_when_asked(tmp_path, monkeypatch):

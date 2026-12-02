@@ -3,7 +3,7 @@
     uv run igneous mcp           # what a client starts; `igneous mcp install` registers it with Claude Code
 
 The tools call the readers the explorer and the HTTP API call (graph/traversal.py, graph/find.py, graph/summary.py,
-items.py, timeline.py, graph/history.py, rag/), each through a read-only database session. What a tool returns reaches
+graph/person_topics.py, items.py, timeline.py, graph/history.py, rag/), each through a read-only database session. What a tool returns reaches
 the model its client runs, an outbound path for the user's records like a hosted model's prompt (CO-1), so every answer
 goes through igneous/disclosure.py: text only from the sources opted in to hosted models (IGNEOUS_LLM_SOURCES), names
 only of the people and things those records name, and counts of the rest (`withheld`). With nothing opted in, the
@@ -362,10 +362,11 @@ def correspondents(person_node_id: NodeId, limit: Annotated[int, Field(ge=1, le=
 
 @server.tool()
 def topics(person_node_id: NodeId, limit: Annotated[int, Field(ge=1, le=20)] = 6) -> dict:
-    """What the user talks about with a person, recent first: the topics of their conversations (every address of
-    the person), `lately` (talked about in the last 90 days) and `earlier`, ranked by recency-weighted volume as
-    closeness is. Each has how many records and when, the group chats it happened in, the life thread it belongs to,
-    and item_ids for `read_item`: the newest 20 of its records shared with you (`records` counts them all). A topic is named by the name the model gave it from records shared with you, else
+    """What the user talks about with a person, recent first: the topics of their newest 2,000 conversations (every
+    address of the person), `lately` (talked about in the last 90 days) and `earlier` (last talked about before that),
+    ranked by recency-weighted volume as closeness is. Each has how many records and when, the group chats it happened
+    in, the life thread it belongs to, and item_ids for `read_item`: the newest 20 of its records shared with you
+    (`records` counts them all). A topic is named by the name the model gave it from records shared with you, else
     by its distinctive words. Never calls a model."""
     from igneous.graph import person_topics as pt
     from igneous.graph.traversal import rejected

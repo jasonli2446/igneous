@@ -1,7 +1,7 @@
-// The explorer walkthrough: drives the Graph page in Chromium the way a person would (search, expand, collapse,
-// Back, a correction and its undo, the Reader, another tab and back, finding you by name, twenty changes of centre) and
-// checks what the page shows after each step. It fails on any console error or warning, a WebGL context warning among
-// them.
+// The explorer walkthrough: drives the Graph page in Chromium the way a person would (search, what you talk about with
+// someone, expand, collapse, Back, a correction and its undo, the Reader, another tab and back, finding you by name,
+// twenty changes of centre) and checks what the page shows after each step. It fails on any console error or warning,
+// a WebGL context warning among them.
 //
 // Needs the API and the web app running against the Enron demo database (make demo). Usage, from web/:
 //   npm run walkthrough                              # the app at http://localhost:3000
@@ -118,6 +118,22 @@ async function walk(browser) {
   await panel.getByRole("button", { name: "Hide their connections" }).waitFor({ timeout: TIMEOUT });
   const first = await shown();
   pass(`${first.count} on the graph, /?seed=${seed}`);
+
+  step = `what you talk about with ${FIRST}`;
+  // Topics, lately and earlier, once their records are clustered; or the note that says why there are none yet.
+  const topics = panel.getByRole("region", { name: /: what you talk about$/ });
+  const none = panel.getByText(/^(Nothing you talk about with them|No conversations with them)/);
+  const found = await until("topics or the note", async () => (await topics.count()) || ((await none.count()) && -1));
+  if (found > 0) {
+    const topic = topics.first().getByRole("button", { expanded: false }).first();
+    const about = (await topic.innerText()).split("\n")[0];
+    await topic.click();
+    const records = topics.first().locator("li").first().locator("ul li");
+    await records.first().waitFor({ timeout: TIMEOUT });
+    pass(`${found} ${found === 1 ? "section" : "sections"}; "${about}" opens to ${await records.count()} records`);
+  } else {
+    pass("no topic yet, and the panel says why");
+  }
 
   step = "collapse";
   await panel.getByRole("button", { name: "Hide their connections" }).click();
