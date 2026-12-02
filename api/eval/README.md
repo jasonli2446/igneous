@@ -163,9 +163,10 @@ uv run python eval/er_labels.py review          # independent second pass (resum
 
 `score` judges the resolver's real decisions, matching each labeled pair by its two keys: the **deployed clusters**,
 the identities the graph shows as one person after the resolve stage, and the **pairwise decision** at a threshold
-(the scores of `resolve.candidates()`, after its precision rules). Measured 2026-11-23 on the baseline built with
-`EXTRACT=0`, resolved by the resolver at commit `08806ad`. 7 of the 235 AI-reviewed pairs name a `name:` identity
-that only model extraction creates; "present" leaves them out, "every labeled" counts them as not merged:
+(the scores of `resolve.candidates()`, after its precision rules). Measured 2026-12-02 on the six mailboxes synced
+into a new database (so their X-To, X-cc and X-bcc names are kept) and built with the spine, self and resolve stages.
+7 of the 235 AI-reviewed pairs name a `name:` identity that only model extraction creates; "present" leaves them out,
+"every labeled" counts them as not merged:
 
 | Decision | Labels | Pairs | Precision | Recall | F1 |
 |---|---|---|---|---|---|
@@ -182,7 +183,7 @@ local part. An exact full name alone never merges two addresses, because in pers
 here that leaves three true pairs apart (Katherine Brown, Ed Robinson and Adam Bayer, each at Enron and at another
 domain, with no correspondent in common). A phone or a name extracted from text still joins on its exact name when no
 other bearer has it, and automated senders are never candidates (two companies' customer_service@ mailboxes). The
-threshold is 0.5 because raising it buys little precision for much recall. On that build the resolver scores 956 links;
+threshold is 0.5 because raising it buys little precision for much recall. On that build the resolver scores 959 links;
 Larry Taylor stays separate from Liz Taylor, and Kenneth Lay is one node (12 email identities).
 
 ## Life threads and projects

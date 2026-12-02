@@ -100,8 +100,8 @@ CREATION_PROPS = {"Person": ("self",), "Organization": ("kind",)}
 RANK_CARD = 6      # your contact card's name for the identifier
 RANK_LINKEDIN = 5  # a LinkedIn connection's name
 RANK_STATED = 4    # what a record calls itself (the message or file it is) or states (a Drive folder's own name)
-RANK_HEADER = 3    # a display name mail headers give an address ("Jordan Lee"), in Enron's X-headers too
-RANK_NAMED = 2     # any other name: a subject, a handle, an event title, an address's local part
+RANK_HEADER = 3    # a display name mail headers give an address ("Jordan Lee", "Clifts"), in Enron's X-headers too
+RANK_NAMED = 2     # any other name: a subject, a handle, an event title, what an address's local part spells
 RANK_FALLBACK = 1  # a placeholder until a record names it: "(no subject)", "Me", "Drive folder"
 NAMED_BY = {RANK_CARD: "contacts", RANK_LINKEDIN: "linkedin"}
 
@@ -424,7 +424,8 @@ header AS (
     SELECT DISTINCT ON (node_id) node_id, name, rank
     FROM (SELECT node_id, name, rank, count(*) AS records FROM s WHERE rank = {RANK_HEADER} AND name IS NOT NULL
           GROUP BY node_id, name, rank) h
-    ORDER BY node_id, records DESC, length(name) DESC, name COLLATE "C"),
+    ORDER BY node_id, name ~ '[^[:space:][:punct:][:digit:]] [^[:space:][:punct:][:digit:]]' DESC, records DESC,
+             length(name) DESC, name COLLATE "C"),
 other AS (
     SELECT DISTINCT ON (node_id) node_id, name, rank FROM s WHERE rank < {RANK_HEADER} AND name IS NOT NULL
     ORDER BY node_id, rank DESC, length(name) DESC, name COLLATE "C"),
@@ -501,18 +502,31 @@ def _name_from(addr: dict) -> str:
 
 
 TWO_WORDS = re.compile(r"[^\W\d_] [^\W\d_]")  # a letter, a space, a letter: "Jordan Lee", not "jlee" or "J."
+INITIAL = re.compile(r"[^\W\d_]\.?")  # "J" or "J."
+
+
+def _abbreviates(shown: str, spelled: str) -> bool:
+    """`shown` is `spelled` with its first name cut to an initial: "J. White" for "Jennifer White"."""
+    a, b = shown.lower().split(), spelled.lower().split()
+    return len(a) >= 2 and len(b) >= 2 and a[-1] == b[-1] and bool(INITIAL.fullmatch(a[0])) and a[0][0] == b[0][0]
 
 
 def _header_name(addr: dict, x_name: str | None = None) -> tuple[str, int]:
     """The name a mail header gives an address and its rank. Its display name, or else the one Enron's X-headers give
-    it (`x_name`, from `x_names`), is a header name when it reads as a person's (two words, no address; "Rangel, Ina"
-    as "Ina Rangel"); any other name is a weaker one (`_name_from`: a one-word name, the address's local part)."""
+    it (`x_name`, from `x_names`), is a header name ("Rangel, Ina" as "Ina Rangel"); one that reads as a person's
+    (two words) is the strongest kind (REFRESH_NODES). The name the address's local part spells ranks below any:
+    "Clifts" over coachcfb@'s "Coachcfb", "J. Wise" over ban_bury@'s "Ban Bury", "AnchorDesk" over anchordesk_daily@'s
+    "Anchordesk Daily". Unless the header only shortens the full name the address spells: "J. White" is
+    jennifer.white@'s "Jennifer White"."""
     if x_name and not (addr.get("name") and "@" not in addr["name"]):
         addr = {**addr, "name": x_name}
     shown = natural_name((addr.get("name") or "").strip(' "'))
     if shown and "@" not in shown and TWO_WORDS.search(shown):
         return shown, RANK_HEADER
-    return _name_from(addr), RANK_NAMED
+    spelled = _name_from({"email": addr["email"]})
+    if shown and "@" not in shown and not _abbreviates(shown, spelled):
+        return shown, RANK_HEADER
+    return spelled, RANK_NAMED
 
 
 # Enron's mail keeps the display names of its From, To, Cc and Bcc in X-From, X-To, X-cc and X-bcc, each entry as the
