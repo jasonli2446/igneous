@@ -9,7 +9,8 @@ once. So a thread is found, not configured:
      standup named after your employer is one mention, not a hundred that make the name background), and a chat day
      counts what was said, not its conversation's name.
   2. Burst: a term in 6+ records from 3+ kinds of source within BURST_DAYS, denser there than its own background
-     and in at most MAX_DF of all records, is a candidate; its densest window is its span. Name seeds add
+     and not background itself (in at most MAX_DF of all records, or fewer than BACKGROUND_FLOOR), is a candidate;
+     its densest window is its span. Name seeds add
      long-running things named outright (a repository, a course code in the titles of your mail or calendar, a
      calendar series, a named group chat); a seed's window follows its anchor, and a course's anchor is its term.
   3. Members: records that name one of its defining terms (inside its span, give or take a month, unless it is
@@ -71,7 +72,9 @@ VERSION = "1"
 BURST_DAYS = 60          # a thread's mentions cluster inside this many days
 MIN_SOURCES = 3          # ...across at least this many kinds of source (mail, chat, calendar, files, ...)
 MIN_ITEMS = 6
-MAX_DF = 0.02            # a term in more than 2% of all items is background (a hometown, a school), not a thread
+MAX_DF = 0.02            # a term in more than 2% of all items is background (a hometown, a school), not a thread...
+BACKGROUND_FLOOR = 50    # ...unless it is in fewer records than this: in a year of records, a job, a trip or a semester's
+                         # class is named in 20 to 30, more than 2% of them, and is no background
 JUDGE_BUDGET = 80        # model judgments per run (new candidates and unjudged threads); the rest wait for the next
 UMBRELLA_MONTHS = 6      # an umbrella (org, program, lab) is present across at least this many months...
 UMBRELLA_SHARE = 0.2     # ...and makes up at least this share of the items of...
@@ -231,7 +234,7 @@ def burst_candidates(items: list, excluded: set[str]) -> list[dict]:
     out = []
     for term in sorted(by_term):
         its = list(by_term[term].values())
-        if len(its) < MIN_ITEMS or len(its) > MAX_DF * units or term.lower() in excluded:
+        if len(its) < MIN_ITEMS or len(its) > max(MAX_DF * units, BACKGROUND_FLOOR) or term.lower() in excluded:
             continue
         its = _by_time(its)
         for lo, hi in _bursts(its):
