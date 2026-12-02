@@ -170,21 +170,27 @@ into a new database (so their X-To, X-cc and X-bcc names are kept) and built wit
 
 | Decision | Labels | Pairs | Precision | Recall | F1 |
 |---|---|---|---|---|---|
-| **Deployed clusters** | AI-reviewed, present | 228 | 0.955 | 0.943 | **0.949** |
-| Deployed clusters | AI-reviewed, every labeled | 235 | 0.955 | 0.925 | 0.940 |
-| Pairwise, threshold 0.5 | AI-reviewed, present | 228 | 0.949 | 0.943 | 0.946 |
-| Pairwise, threshold 0.5 | AI-reviewed, every labeled | 235 | 0.949 | 0.925 | 0.937 |
-| Pairwise, threshold 0.6 | AI-reviewed, present | 228 | 0.983 | 0.728 | 0.836 |
-| Deployed clusters | AI-reviewed, reviewer confident, present | 186 | 0.985 | 0.957 | 0.971 |
+| **Deployed clusters** | AI-reviewed, present | 228 | 0.955 | 0.949 | **0.952** |
+| Deployed clusters | AI-reviewed, every labeled | 235 | 0.955 | 0.932 | 0.943 |
+| Pairwise, threshold 0.5 | AI-reviewed, present | 228 | 0.949 | 0.949 | 0.949 |
+| Pairwise, threshold 0.5 | AI-reviewed, every labeled | 235 | 0.949 | 0.932 | 0.940 |
+| Pairwise, threshold 0.6 | AI-reviewed, present | 228 | 0.983 | 0.734 | 0.841 |
+| Deployed clusters | AI-reviewed, reviewer confident, present | 186 | 0.985 | 0.964 | 0.975 |
 
 Two addresses merge only on corroboration: correspondents they share (counted on merged identities, each weighted by
 how few people it corresponds with, never you or an automated sender), the same organizational domain, or the same
-local part. An exact full name alone never merges two addresses, because in personal mail every namesake shares you:
-here that leaves three true pairs apart (Katherine Brown, Ed Robinson and Adam Bayer, each at Enron and at another
-domain, with no correspondent in common). A phone or a name extracted from text still joins on its exact name when no
-other bearer has it, and automated senders are never candidates (two companies' customer_service@ mailboxes). The
-threshold is 0.5 because raising it buys little precision for much recall. On that build the resolver scores 959 links;
-Larry Taylor stays separate from Liz Taylor, and Kenneth Lay is one node (12 email identities).
+local part (for a first name that is only an initial, with other evidence too: j.smith@ and jsmith@ elsewhere are any
+two J. Smiths). An exact full name alone never merges two addresses, because in personal mail every namesake shares
+you: here that leaves three true pairs apart (Katherine Brown, Ed Robinson and Adam Bayer, each at Enron and at
+another domain, with no correspondent in common). Names are read as people write them: different generational
+suffixes are different people (Leo Linbeck Jr. and Leo Linbeck III), a name an address spells is compared either way
+round but only as one name (Enron's last.first addresses, cullum.david@ as David Cullum, join their owners;
+mark.andrew@ never meets andrews.mark@), an address that spells another person's name while writing as someone
+(eva_quearry@ as "Leo Linbeck", an assistant for her principal) merges with no one by name, and a role mailbox
+(postmaster@) is no person. A phone or a name extracted from text still joins on its exact name when no other bearer
+has it, and automated senders are never candidates (two companies' customer_service@ mailboxes). The threshold is 0.5
+because raising it buys little precision for much recall. On that build the resolver scores 1,153 links; Larry Taylor
+stays separate from Liz Taylor, and Kenneth Lay is one node (13 email identities).
 
 ## Life threads and projects
 

@@ -291,3 +291,40 @@ def test_a_bulk_sender_is_one_whatever_an_earlier_scoring_merged(db):
     build(db)
     assert (outcome(db), services(db)) == stepwise
     assert "alice@b.test" in services(db) and cluster(db, "alice@a.test") == {"alice@a.test"}
+
+
+def test_real_names_keep_father_and_son_initials_assistants_and_role_mailboxes_apart(db):
+    """With names as people write them (#232): Leo Linbeck Jr. and Leo Linbeck III at one firm are two people; "J
+    Smith" at j.smith@ is no Jim Smith elsewhere on their local part alone; the assistant who writes as Leo Linbeck from
+    eva_quearry@ joins neither Leo; two companies' postmasters are no one; "Kathy Jewett for Tom Perkins" is Kathy
+    Jewett. Each pair but the Smiths shares a correspondent, so only the name rules keep them apart; the Smiths share
+    their local part, which for an initial needs more."""
+    pairs = {"leo_jr@linbeck.test": "Leo Linbeck Jr.", "leo3@linbeck.test": "Leo Linbeck III",
+             "eva_quearry@linbeck.test": "Leo Linbeck", "j.smith@enron.test": "J Smith", "jsmith@rzcd.test": "Jim Smith",
+             "postmaster@pepsi.test": "System Administrator", "postmaster@ocean.test": "System Administrator",
+             "kjewett@kpcb.test": "Kathy Jewett for Tom Perkins", "kathy.perkins@enron.test": "Kathy Perkins"}
+    mail(db, "mine", ME, ["someone@else.test"], "Hello", day(-1), sent=True)  # tells the self stage ME is you
+    for i, (address, name) in enumerate(pairs.items()):
+        shared = [] if "smith" in address else ["pat@shared.test"]
+        mail(db, f"in{i}", address, [ME, *shared], f"Note {i}", day(i), names={address: name})
+    build(db)
+    for address in pairs:
+        assert cluster(db, address) == {address}, address
+
+
+def test_a_name_an_address_spells_is_compared_either_way_round_and_only_as_one_name(db):
+    """cullum.david@ is named by its address alone ("Cullum David"); X-To names cullum_david@ "David Cullum": read the
+    other way round they are one name, and they are one person. Reading a name the other way never makes two first
+    names one: Thu Nguyen may be Thuy's or Thuha's (one a prefix of the other), never both, as Thuy and Thuha aren't
+    one first name read either way. And two names merely alike never meet (andrews.mark@, mark.andrew@)."""
+    mail(db, "mine", ME, ["someone@else.test"], "Hello", day(-1), sent=True)  # tells the self stage ME is you
+    mail(db, "c1", "cullum.david@enron.test", [ME, "pat@shared.test"], "Hello", day(0))
+    mail(db, "c2", "cullum_david@msn.test", [ME, "pat@shared.test"], "Hi", day(1), names={"cullum_david@msn.test": "David Cullum"})
+    for i, address in enumerate(["thu.nguyen@enron.test", "thuy.nguyen@enron.test", "thuha.nguyen@enron.test",
+                                 "andrews.mark@enron.test", "mark.andrew@enron.test"]):
+        mail(db, f"n{i}", address, [ME, "pat@shared.test"], f"Note {i}", day(2 + i))
+    build(db)
+    assert cluster(db, "cullum.david@enron.test") == {"cullum.david@enron.test", "cullum_david@msn.test"}
+    assert cluster(db, "thu.nguyen@enron.test") == {"thu.nguyen@enron.test", "thuy.nguyen@enron.test"}
+    for address in ("thuha.nguyen@enron.test", "andrews.mark@enron.test", "mark.andrew@enron.test"):
+        assert cluster(db, address) == {address}, address

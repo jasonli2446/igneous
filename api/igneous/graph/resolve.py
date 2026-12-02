@@ -5,11 +5,19 @@ SAME_AS edge with extractor 'er' (non-destructive); `igneous resolve --undo` del
 
 Two addresses merge on name evidence plus corroboration: correspondents they share, counted on merged identities and
 weighted by how rare each one is (never you, your own addresses or a service: everyone in your mail shares you), the
-same organizational mail domain, or the same local part. A phone handle or a name extracted from text has no mail of
-its own: it joins on its exact full name, and only when no other bearer of that name could be the one it means.
-Nothing merges on a name alone otherwise (there are seven different "David"s in the corpus), nothing joins your own
-cluster (that is the self stage's, from identity signals), and no pair said not to be one person merges, directly or
-through others.
+same organizational mail domain, or the same local part (for a first name that is only an initial, "J Smith" at
+j.smith@, only with other evidence too: jsmith@ elsewhere is any J. Smith). A phone handle or a name extracted from
+text has no mail of its own: it joins on its exact full name, and only when no other bearer of that name could be the
+one it means. Nothing merges on a name alone otherwise (there are seven different "David"s in the corpus), nothing
+joins your own cluster (that is the self stage's, from identity signals), and no pair said not to be one person
+merges, directly or through others.
+
+Names are read as people write them. Two names that end in different generational suffixes are two people (Leo
+Linbeck Jr. and Leo Linbeck III). A name the address itself spells (no header gave one) may be either way round
+(cullum.david@ is David Cullum's as much as Cullum David's), so it is compared in both orders. An address that spells
+one person's name while it sends under another's (eva_quearry@ as "Leo Linbeck": an assistant writing for her
+principal) speaks for someone else and merges with no one by name. A role mailbox (postmaster@, "System
+Administrator") is no person.
 
 Identity clusters (`canonical`) are rebuilt from every SAME_AS link on every run; pairs are scored again only when
 source records changed since the last scoring or the scoring itself changed (VERSION).
@@ -30,7 +38,7 @@ from igneous.graph.organizations import PERSONAL_DOMAINS
 from igneous.graph.self_identity import NAME_PARTICLES
 
 EXTRACTOR = "er"
-VERSION = "3"      # links in place from another version are scored again
+VERSION = "4"      # links in place from another version are scored again
 THRESHOLD = 0.5    # chosen on AI-reviewed labels (eval/README.md)
 NAME_SIM = 0.8     # how alike two full names must read before anything else about a pair counts
 SHARED_FULL = 3.0  # rarity-weighted shared correspondents that count as full corroboration
@@ -39,7 +47,8 @@ DROP_CONFIDENCE = 0.8  # a verifier 'drop' on a SAME_AS link this sure keeps the
 
 # Display names and local parts that are mailbox roles, not people.
 ROLE_WORDS = {"info", "news", "newsletter", "editor", "admin", "support", "help", "sales", "webmaster", "mail",
-              "e-mail", "email", "noreply", "no-reply", "service", "team", "office", "contact", "list", "hr"}
+              "e-mail", "email", "noreply", "no-reply", "service", "team", "office", "contact", "list", "hr",
+              "postmaster", "mailer-daemon", "hostmaster", "abuse", "system administrator"}
 ROLE_PATTERN = re.compile(r"^dl-|administration|announce|enron\.?(mail|messaging)|mailbox|distribution|"
                           r"updates?@|contacts?@|survey|alert|digest|bulletin|subscri", re.I)
 
@@ -111,6 +120,8 @@ class P:
     known: int = 0     # its cluster of trusted links (TRUSTED): identities known to be one person, whatever scoring says
     owner: bool = False    # one of your own identities
     service: bool = False  # an automated sender (props.kind = 'service')
+    generation: str = ""   # the generational suffix its name ends in: "jr", "iii"
+    either_order: bool = False  # its name is what its address spells, so first and last may be either way round
 
     def __post_init__(self):
         self.head = self.head or self.id
@@ -135,9 +146,10 @@ class P:
 
 def split_name(name: str, key: str) -> tuple[str, str]:
     """Best-effort (first, last), lowercase. Handles 'Last, First', 'First M Last' (the surname keeps its particles,
-    'Eric Le Dain' -> ledain, and is never a generational suffix, 'Errol McLaughlin Jr.' -> mclaughlin), and
-    first.last@ keys."""
+    'Eric Le Dain' -> ledain, and is never a generational suffix, 'Errol McLaughlin Jr.' -> mclaughlin), first.last@
+    keys, and someone writing for another ("Kathy Jewett for Tom Perkins" is Kathy Jewett)."""
     n = re.sub(r"\(.*?\)|\".*?\"|<.*?>", "", name).strip().lower()
+    n = re.sub(r"\s+(?:for|on behalf of)\s+.*$", "", n)
     if "," in n:
         last, first = (x.strip() for x in n.split(",", 1))
     else:
@@ -154,6 +166,48 @@ def split_name(name: str, key: str) -> tuple[str, str]:
             first, last = bits[0], bits[-1]
     clean = lambda s: re.sub(r"[^a-z]", "", s)  # noqa: E731
     return clean(first.split()[0] if first else ""), clean(last)
+
+
+def generation(name: str) -> str:
+    """The generational suffix a name ends in ("jr" for "Leo Linbeck Jr.", "iii"), or ""."""
+    words = re.sub(r"[^a-z\s]", " ", (name or "").lower()).split()
+    return words[-1] if len(words) > 2 and words[-1] in GENERATIONAL else ""
+
+
+def _spelled(local: str) -> list[str]:
+    """The words an address's local part spells: "cullum.david" -> ["cullum", "david"]."""
+    return [w for w in re.split(r"[._]", local) if w]
+
+
+def either_order(name: str, key: str) -> bool:
+    """The name is just the two words its address spells (no header gave one), so which is the first name isn't known:
+    "Cullum David" for cullum.david@ is David Cullum's as much as Cullum David's."""
+    words = _spelled(key.split("@")[0]) if "@" in key else []
+    return len(words) == 2 and (name or "").lower() == " ".join(words)
+
+
+def _related(word: str, part: str) -> bool:
+    """A word an address spells is a form of a name's part: the same, one inside the other (klay, lay), or the same
+    first four letters, after an initial too (jskilli, skilling)."""
+    if not word or not part:
+        return False
+    if word == part or (min(len(word), len(part)) >= 3 and (word in part or part in word)):
+        return True
+    return len(part) >= 4 and any(len(w) >= 4 and w[:4] == part[:4] for w in (word, word[1:]))
+
+
+def speaks_for_another(p: P) -> bool:
+    """The address spells another person's full name (first.last, in either order, neither word the domain's name)
+    and sends under this one: an assistant's address writing as her principal ("Leo Linbeck" at eva_quearry@).
+    Never an address whose words are forms of its own name (klay.enron@ for Kenneth Lay, la.rose@ for Simone La
+    Rose)."""
+    words = _spelled(p.local)
+    if len(words) < 2 or not (p.first and p.last):
+        return False
+    ends = (words[0], words[-1])
+    if not all(w.isalpha() and len(w) >= 3 for w in ends) or any(w in p.domain.split(".") for w in ends):
+        return False
+    return not any(_related(w, part) for w in ends for part in (p.first, p.last))
 
 
 def unresolvable(p: P) -> bool:
@@ -223,7 +277,8 @@ def load(s: Session) -> list[P]:
     for r in rows:
         first, last = split_name(r.name, r.key)
         out.append(P(r.id, r.key, r.name, first, last, peers.get(r.id, set()), weight, head.get(r.id, r.id),
-                     known.get(r.id, r.id), r.id in mine, bool(r.service)))
+                     known.get(r.id, r.id), r.id in mine, bool(r.service), generation(r.name),
+                     either_order(r.name, r.key)))
     return out
 
 
@@ -232,8 +287,10 @@ def blocks(people: list[P]) -> dict[str, list[P]]:
     are the self stage's (from identity signals) and never a candidate."""
     b: dict[str, list[P]] = defaultdict(list)
     for p in people:
-        if not p.owner and not unresolvable(p) and p.first:
+        if not p.owner and not unresolvable(p) and p.first and not speaks_for_another(p):
             b[block(p.first, p.last)].append(p)
+            if p.either_order:  # cullum.david@'s "Cullum David" is compared as David Cullum too
+                b[block(p.last, p.first)].append(p)
     return {k: v for k, v in b.items() if 1 < len(v) <= 50}
 
 
@@ -246,7 +303,19 @@ def score(a: P, b: P) -> tuple[float, dict]:
     """Returns (score in [0,1], features), the same for (a, b) and (b, a). Name evidence is required; it can't merge
     a pair on its own."""
     a, b = sorted((a, b), key=lambda p: p.key)  # one order per pair: the comparisons below are read in it
-    first_compatible, name_sim = name_evidence((a.first, a.last), (b.first, b.last))
+    if a.generation and b.generation and a.generation != b.generation:
+        return 0.0, {"generations": [a.generation, b.generation]}  # Jr. and III: father and son
+    # A name an address spells may be either way round. Read the other way, it must be the other's name word for word
+    # (a nickname of one first name aside: johnson.bobby@ is Bob Johnson's), never merely alike: mark.andrew@ isn't
+    # Mark Andrews.
+    readings = [((a.first, a.last), (b.first, b.last))] if block(a.first, a.last) == block(b.first, b.last) else []
+    swapped = [((a.last, a.first), (b.first, b.last))] if a.either_order else []
+    swapped += [((a.first, a.last), (b.last, b.first))] if b.either_order else []
+    readings += [(x, y) for x, y in swapped if _one_name(x, y)]
+    if not readings:  # met only in a block the other reading of a name put them in, as another name
+        return 0.0, {"no_reading": True}
+    (na, nb) = max(readings, key=lambda o: name_evidence(*o))
+    first_compatible, name_sim = name_evidence(na, nb)
     shared = shared_weight(a, b)
     union = math.fsum(a.weight.get(c, 1.0) for c in a.peers | b.peers)
     jaccard = shared / union if union else 0.0
@@ -254,7 +323,7 @@ def score(a: P, b: P) -> tuple[float, dict]:
     # Mentions (name:...) and phone handles have no mail correspondents; they lean on exact full-name agreement
     # instead, and candidates() allows that only when the name is unambiguous.
     mention_pair = not a.is_email or not b.is_email
-    exact_name = (a.first, a.last) == (b.first, b.last)
+    exact_name = na == nb
 
     f = {"name_sim": round(name_sim, 3), "first_compatible": first_compatible, "shared_peers": len(a.peers & b.peers),
          "shared_weight": round(shared, 3), "jaccard": round(jaccard, 3), "same_domain": same_domain,
@@ -265,7 +334,10 @@ def score(a: P, b: P) -> tuple[float, dict]:
         return (0.8 if exact_name else 0.0), f
     # Same local part on different domains (ken.lay@enron.com ~ ken_lay@enron.net) is strong on its own.
     norm_local = lambda p: re.sub(r"[._'-]", "", p.local)  # noqa: E731
-    same_local = norm_local(a) == norm_local(b) and len(norm_local(a)) >= 6
+    # jsmith@ is any J. Smith: for a first name that is only an initial, the local part needs other evidence too.
+    initial = len(na[0]) == 1 or len(nb[0]) == 1
+    same_local = (norm_local(a) == norm_local(b) and len(norm_local(a)) >= 6
+                  and (not initial or shared > 0 or same_domain))
     corroboration = (min(1.0, shared / SHARED_FULL) * 0.6 + (0.25 if same_domain else 0.0) + min(0.15, jaccard)
                      + (0.6 if same_local else 0.0))
     f["same_local"] = same_local
@@ -326,10 +398,13 @@ def candidates(s: Session) -> list[tuple[P, P, float, dict]]:
     people = load(s)
     holders = bearers(people)
     never = rejected(s)
-    out = []
+    out, seen = [], set()
     for group in blocks(people).values():
         for i, a in enumerate(group):
             for b in group[i + 1:]:
+                if frozenset((a.id, b.id)) in seen:
+                    continue  # a pair in two blocks (a name its address spells, read both ways) is scored once
+                seen.add(frozenset((a.id, b.id)))
                 if frozenset((a.id, b.id)) in never:
                     out.append((a, b, 0.0, {"rejected": True}))
                     continue
@@ -392,6 +467,17 @@ def own_name(name: str, props: dict | None) -> str:
     return name
 
 
+def _one_name(a: tuple[str, str], b: tuple[str, str]) -> bool:
+    """Two (first, last) names are one name: the same surname, and the same first name or nicknames of one."""
+    return a[1] == b[1] and (a[0] == b[0] or b[0] in NICKNAMES.get(a[0], ()))
+
+
+def _agree(x: frozenset, y: frozenset) -> bool:
+    """Two names' readings (first, last, swapped) can be one person's: their first names can, and a name read the
+    other way round ("Cullum David" as David Cullum) counts only when that makes it the other's name (`_one_name`)."""
+    return any(_one_name((fx, lx), (fy, ly)) if sx or sy else same_first(fx, fy) for fx, lx, sx in x for fy, ly, sy in y)
+
+
 def refresh_canonical(s: Session) -> int:
     """Rebuild identity clusters (`canonical`: every member of a 2+ cluster -> its head) from every Person SAME_AS
     link, and return how many there are.
@@ -421,13 +507,18 @@ def refresh_canonical(s: Session) -> int:
 
     parent: dict[int, int] = {}
     members: dict[int, set[int]] = {}
-    firsts: dict[int, set[str]] = {}  # per cluster root: the distinct full first names it contains
+    # Per cluster root: its members' names with a full first name, each as the readings it may have: (first, last,
+    # swapped). A name its address spells may be either way round ("Cullum David" may be David Cullum's).
+    firsts: dict[int, set[frozenset[tuple[str, str, bool]]]] = {}
 
     def find(x: int) -> int:
         if x not in parent:
             parent[x], members[x] = x, {x}
-            first = "" if x == me or x not in own else split_name(own[x], "")[0]  # "Me" is not a first name
-            firsts[x] = {first} if len(first) > 1 else set()
+            first, last = ("", "") if x == me or x not in own else split_name(own[x], "")  # "Me" is not a first name
+            readings = {(first, last, False)}
+            if x in meta and either_order(own[x], meta[x].key):
+                readings.add((last, first, True))
+            firsts[x] = {frozenset(readings)} if len(first) > 1 else set()
         while parent[x] != x:
             parent[x] = parent[parent[x]]
             x = parent[x]
@@ -440,7 +531,7 @@ def refresh_canonical(s: Session) -> int:
         ra, rb = find(a), find(b)
         if ra == rb or any(yours[x] & members[rb] for x in members[ra] if x in yours):
             continue
-        if ex not in TRUSTED and (any(not same_first(x, y) for x in firsts[ra] for y in firsts[rb])
+        if ex not in TRUSTED and (any(not _agree(x, y) for x in firsts[ra] for y in firsts[rb])
                                   or me in members[ra] or me in members[rb]
                                   or any(forbid[x] & members[rb] for x in members[ra] if x in forbid)):
             continue
