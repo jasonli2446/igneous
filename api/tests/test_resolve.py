@@ -312,6 +312,21 @@ def test_real_names_keep_father_and_son_initials_assistants_and_role_mailboxes_a
         assert cluster(db, address) == {address}, address
 
 
+def test_a_name_whose_two_halves_are_one_word_is_never_linked_to_itself(db):
+    """xi.xi@'s "Xi Xi" reads the same either way round: its two blocks are one, which holds it once, so no SAME_AS
+    joins it to itself (check-graph found six at Enron scale). Two addresses of one Xi Xi still meet."""
+    from igneous.graph.invariants import check_graph
+
+    mail(db, "mine", ME, ["someone@else.test"], "Hello", day(-1), sent=True)
+    for i, address in enumerate(["xi.xi@enron.test", "xi_xi@enron.net", "bob.bob@enron.test"]):
+        mail(db, f"x{i}", address, [ME, "pat@shared.test"], f"Note {i}", day(i))
+    build(db)
+    assert db.execute(text("SELECT count(*) FROM edges WHERE type = 'SAME_AS' AND src = dst")).scalar() == 0
+    assert cluster(db, "xi.xi@enron.test") == {"xi.xi@enron.test", "xi_xi@enron.net"}
+    assert cluster(db, "bob.bob@enron.test") == {"bob.bob@enron.test"}
+    assert not [v for v in check_graph(db) if v.code in ("same_as_malformed", "canonical_split")]
+
+
 def test_a_name_an_address_spells_is_compared_either_way_round_and_only_as_one_name(db):
     """cullum.david@ is named by its address alone ("Cullum David"); X-To names cullum_david@ "David Cullum": read the
     other way round they are one name, and they are one person. Reading a name the other way never makes two first

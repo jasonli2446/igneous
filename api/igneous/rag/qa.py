@@ -85,14 +85,18 @@ def expand(s: Session, hits: list[dict], per_hit: int = EXPAND_PER_HIT, f: Filte
             FROM hit JOIN edges t ON t.src = hit.node AND t.type = 'IN_THREAD'
             JOIN edges sib ON sib.dst = t.dst AND sib.type = 'IN_THREAD' AND sib.src <> hit.node),
         pair_sib AS (
+            -- Mail between the hit's sender and one of its recipients, either way, within 14 days of it: each message
+            -- one of the two sent, kept when the other received it (looked up by the message: a busy person
+            -- received thousands).
             SELECT hit.node AS via, hit.at, other.dst AS msg, 1 AS pri
             FROM hit
             JOIN edges snd ON snd.dst = hit.node AND snd.type = 'SENT'
-            JOIN edges rcv ON rcv.src = hit.node AND rcv.type = 'RECEIVED'
+            JOIN edges rcv ON rcv.src = hit.node AND rcv.type = 'RECEIVED' AND rcv.dst <> snd.src
             JOIN edges other ON other.src IN (snd.src, rcv.dst) AND other.type = 'SENT' AND other.dst <> hit.node
-            JOIN edges otherrcv ON otherrcv.src = other.dst AND otherrcv.type = 'RECEIVED'
-                 AND otherrcv.dst IN (snd.src, rcv.dst) AND otherrcv.dst <> other.src
-            WHERE abs(extract(epoch FROM other.valid_from - snd.valid_from)) < 14 * 86400
+                 AND other.valid_from > snd.valid_from - interval '14 days'
+                 AND other.valid_from < snd.valid_from + interval '14 days'
+            WHERE EXISTS (SELECT 1 FROM edges otherrcv WHERE otherrcv.src = other.dst AND otherrcv.type = 'RECEIVED'
+                          AND otherrcv.dst = CASE WHEN other.src = snd.src THEN rcv.dst ELSE snd.src END)
               AND (SELECT count(*) FROM edges r WHERE r.src = hit.node AND r.type = 'RECEIVED') <= :max_recipients)
         SELECT c.id, c.text, c.node_id, si.id AS source_item_id, si.source, si.external_id, si.title,
                si.occurred_at, {when.date_only_sql('si')} AS date_only, n.via, n.pri,

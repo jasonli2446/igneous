@@ -1,0 +1,110 @@
+{
+  "date": "2026-12-02",
+  "database": "igneous_scale",
+  "corpus": {
+    "source_items": {
+      "email": 120139
+    },
+    "nodes": {
+      "Message": 51211,
+      "Thread": 43126,
+      "Person": 30521
+    },
+    "edges": 480551,
+    "chunks": 81285,
+    "embedded": 81285,
+    "database_mb": 2234,
+    "largest_tables_mb": {
+      "source_items": 804,
+      "chunks": 463,
+      "spine_node_support": 404,
+      "spine_edge_support": 252,
+      "nodes": 162,
+      "edges": 117,
+      "spine_gc_edges": 13,
+      "spine_gc_nodes": 4
+    }
+  },
+  "latency": {
+    "/search hybrid": {
+      "n": 82,
+      "p50_s": 0.461,
+      "p95_s": 0.85,
+      "max_s": 0.921
+    },
+    "/search lexical": {
+      "n": 82,
+      "p50_s": 0.28,
+      "p95_s": 0.646,
+      "max_s": 0.73
+    },
+    "/search dense": {
+      "n": 82,
+      "p50_s": 0.16,
+      "p95_s": 0.204,
+      "max_s": 0.236
+    },
+    "/graph/find": {
+      "n": 10,
+      "p50_s": 0.098,
+      "p95_s": 1.325,
+      "max_s": 1.325
+    },
+    "/graph/view": {
+      "n": 10,
+      "p50_s": 0.955,
+      "p95_s": 1.297,
+      "max_s": 1.297
+    },
+    "/graph/expand": {
+      "n": 9,
+      "p50_s": 0.781,
+      "p95_s": 0.989,
+      "max_s": 0.989
+    },
+    "/graph/explain": {
+      "n": 9,
+      "p50_s": 0.099,
+      "p95_s": 0.512,
+      "max_s": 0.512
+    },
+    "/graph/node/{id}": {
+      "n": 15,
+      "p50_s": 0.006,
+      "p95_s": 0.008,
+      "max_s": 0.008
+    },
+    "/graph/node/{id}/sources": {
+      "n": 15,
+      "p50_s": 0.071,
+      "p95_s": 0.128,
+      "max_s": 0.166
+    },
+    "/timeline (one node)": {
+      "n": 15,
+      "p50_s": 0.032,
+      "p95_s": 0.042,
+      "max_s": 0.047
+    },
+    "/timeline (a pair)": {
+      "n": 9,
+      "p50_s": 0.01,
+      "p95_s": 0.011,
+      "max_s": 0.011
+    }
+  },
+  "machine": {
+    "cpus": 4,
+    "load_before": [
+      3.12,
+      4.24,
+      5.05
+    ],
+    "load_after": [
+      3.31,
+      4.0,
+      4.88
+    ]
+  },
+  "commit": "7414979c9d98d5feeecfb94dd1c7ea276d9fa6c0"
+}

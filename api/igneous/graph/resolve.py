@@ -38,7 +38,7 @@ from igneous.graph.organizations import PERSONAL_DOMAINS
 from igneous.graph.self_identity import NAME_PARTICLES
 
 EXTRACTOR = "er"
-VERSION = "4"      # links in place from another version are scored again
+VERSION = "5"      # links in place from another version are scored again
 THRESHOLD = 0.5    # chosen on AI-reviewed labels (eval/README.md)
 NAME_SIM = 0.8     # how alike two full names must read before anything else about a pair counts
 SHARED_FULL = 3.0  # rarity-weighted shared correspondents that count as full corroboration
@@ -288,9 +288,10 @@ def blocks(people: list[P]) -> dict[str, list[P]]:
     b: dict[str, list[P]] = defaultdict(list)
     for p in people:
         if not p.owner and not unresolvable(p) and p.first and not speaks_for_another(p):
-            b[block(p.first, p.last)].append(p)
-            if p.either_order:  # cullum.david@'s "Cullum David" is compared as David Cullum too
-                b[block(p.last, p.first)].append(p)
+            # cullum.david@'s "Cullum David" is compared as David Cullum too; "Xi Xi" read either way is one block,
+            # which holds them once.
+            for key in dict.fromkeys([block(p.first, p.last), *([block(p.last, p.first)] if p.either_order else [])]):
+                b[key].append(p)
     return {k: v for k, v in b.items() if 1 < len(v) <= 50}
 
 
