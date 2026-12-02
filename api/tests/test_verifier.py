@@ -183,9 +183,7 @@ def test_a_class_is_judged_against_its_school_with_its_own_records(db, monkeypat
 
 @pytest.mark.usefixtures("trips")
 def test_a_group_chat_about_a_thread_is_judged_as_one_with_its_own_records(db, monkeypatch):
-    from igneous.graph import threads
 
-    monkeypatch.setattr(threads, "MAX_DF", 0.05)  # three more records name Portland in this small world
     for d in range(3):
         life_threads._chat_day(db, "chat-plan", "Portland planning", ["+15550000001", "+15550000002"], at(50 + d),
                                f"Portland: who books the car? ({d})")
