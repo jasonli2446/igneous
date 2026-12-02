@@ -25,8 +25,8 @@ Threads are found from bursts of different words, so one real project can surfac
      become its facets in the registry, so later runs build their records into it without judging the pair again. A
      class's project or demo day folded into it is its part (merged_by 'part'), not the class: a name you gave it
      doesn't name the class (graph/derived.py `merges`). A 'part_of' pair writes PART_OF child -> container
-     (extractor 'hierarchy'), a 'related' one RELATED_TO with the reason; the verifier checks both like any other
-     derived edge.
+     (extractor 'hierarchy'), a 'related' one RELATED_TO with the reason, each citing the newest records of both
+     threads (kind 'pair'); the verifier checks both like any other derived edge.
 """
 import hashlib
 import json
@@ -216,6 +216,13 @@ def _card(s: Session, t: dict, can_see: tuple[set[int], dict[int, str]]) -> str:
             f"   people: {', '.join(people) or 'none recorded'}\n   records: " + " | ".join(titles))
 
 
+def _newest(s: Session, t: dict, limit: int = 3) -> list[int]:
+    """A thread's newest titled records: what a link between it and another thread cites."""
+    return s.execute(text("""
+        SELECT id FROM source_items WHERE id = ANY(:i) AND coalesce(title, '') <> ''
+        ORDER BY occurred_at DESC NULLS LAST, id DESC LIMIT :n"""), {"i": sorted(t["items"]), "n": limit}).scalars().all()
+
+
 def judge(s: Session, a: dict, b: dict, can_see: tuple[set[int], dict[int, str]] | None = None) -> dict:
     """same | part_of | related | distinct, with the relation in words. Cached by the two threads' identities;
     without the model, or when either thread has no record (or no name) a prompt may show, threads with the same name
@@ -371,11 +378,13 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
             s.execute(text("""UPDATE thread_registry SET status = 'merged', merged_into = :keep, merged_by = :by,
                               updated_at = now() WHERE key = :gone AND status = 'active'"""),
                       {"keep": keep["key"], "gone": t["key"], "by": PART if part else None})
-    # Link related threads (after merging, so links land on survivors).
+    # Link related threads (after merging, so links land on survivors), each link citing both threads' records.
+    by_id = {t["id"]: t for t in ts}
     for x, y, v in related:
         ia, ib = folded_into.get(x, x), folded_into.get(y, y)
         if ia == ib:
             continue  # they ended up merged after all
+        cites = [(sid, "pair", {}) for t in (by_id[x], by_id[y]) for sid in _newest(s, t)]
         if v.get("relation") == "part_of":
             # The judge names the container (not an A/B label, which models flip): match it to one of the two.
             box = norm(v.get("container") or "")
@@ -388,11 +397,11 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
             if child == container:
                 continue  # one was merged into the other earlier in this run
             if w.edge(child, container, "PART_OF", {"why": v.get("label") or "part of it", "reason": v.get("reason")},
-                      confidence=v.get("confidence"), extractor="hierarchy"):
+                      confidence=v.get("confidence"), extractor="hierarchy", evidence=cites):
                 stats["part_of"] = stats.get("part_of", 0) + 1
             continue
         w.edge(min(ia, ib), max(ia, ib), "RELATED_TO", {"why": v.get("label") or "related", "reason": v.get("reason")},
-               confidence=v.get("confidence"), extractor=EXTRACTOR)
+               confidence=v.get("confidence"), extractor=EXTRACTOR, evidence=cites)
     stats["merged_away"] = len(folded_into)
     stats["survivors"] = sorted(survivors)  # the threads that gained facets
     if log:
