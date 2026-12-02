@@ -50,12 +50,16 @@ def _job(kind: str, source: str, runner, account: str | None = None):
     scheduled sync or another command. Exits (code 1) while one runs. Returns what the runner returns and raises
     what it raises."""
     from igneous import jobs
+    from igneous.persona.load import Refused
 
     _require_schema()
     try:
         return jobs.call(kind, source, runner, account)
     except jobs.JobBusy as e:
         typer.echo(f"igneous: {BUSY[kind].format(source=source)}; run this again once it finishes", err=True)
+        raise typer.Exit(code=1) from e
+    except Refused as e:
+        typer.echo(f"igneous: {e}", err=True)
         raise typer.Exit(code=1) from e
 
 
@@ -224,8 +228,7 @@ def import_vcard(paths: list[Path] = typer.Argument(..., help="a contacts export
     except vcard.VCardError as e:
         raise typer.BadParameter(str(e)) from e
     t = time.time()
-    with session() as s:
-        result = vcard.run_import(s, resolved)
+    result = _job("import", "vcard", lambda s, progress: vcard.run_import(s, resolved, progress))
     skipped, same = result["without_phone_or_email"], result["same_as_another"]
     print(f"contact cards: {result['cards']}, phone numbers: {result['phones']}, email addresses: {result['emails']}"
           + (f", cards without either (skipped): {skipped}" if skipped else "")
@@ -276,13 +279,20 @@ def connect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google
             raise typer.BadParameter("no key given")
         secrets.save_local("bedrock", key)
         print("saved the Bedrock key")
-    elif provider == "google":
-        from igneous.connectors import google_auth
+    elif provider in ("google", "github"):
+        from igneous.connectors import secrets
+        from igneous.persona import load as persona
 
-        with session() as s:
-            print("connected", google_auth.connect(s, open_browser=browser), flush=True)
-    elif provider == "github":
-        from igneous.connectors import github, secrets
+        with session() as s:  # a database that stores no account (the persona's) says so before you sign in
+            if why := persona.refusal(s, provider):
+                typer.echo(f"igneous: {why}", err=True)
+                raise typer.Exit(code=1)
+            if provider == "google":
+                from igneous.connectors import google_auth
+
+                print("connected", google_auth.connect(s, open_browser=browser), flush=True)
+                return
+        from igneous.connectors import github
 
         token = typer.prompt("GitHub token", hide_input=True) if sys.stdin.isatty() else sys.stdin.read()
         try:
