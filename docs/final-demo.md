@@ -164,8 +164,8 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
 6. **Refuses to make things up**:
    > Using igneous: what did Owen Brandt say about the Tokyo office?
 
-   Expect: `find` and `search` come back empty for Tokyo, and it says there's no record of it, with no invented
-   citations.
+   Expect: `find` comes back empty for Tokyo and nothing `search` returns mentions it (semantic search still returns
+   its nearest records), and it says there's no record of it, with no invented citations.
 
 7. **Ask at scale** (the Enron corpus, `igneous-enron`):
    > Using igneous-enron, ask: what is the deadline for Phillip, Tim and Yevgeny to respond with approval on the revised high level design?
@@ -203,7 +203,6 @@ in a fresh session before recording: times depend on the model and on the warm c
 | `make persona` says the database exists | Use it as it is, or rebuild from scratch: `make persona CLEAN=1`. |
 | The Synthetic persona entry says it never goes beside other records | The API points at another database. Set `IGNEOUS_DATABASE_URL` to `igneous_persona` and restart the API. |
 | Threads are named like "Lisbon · Jan-Mar 2025" | The model hasn't read the persona: set `AWS_BEARER_TOKEN_BEDROCK` and the opt-ins (step 2), then Rebuild once. Without it the classes, the job and its roles are still placed, but no thread has a name of its own and nothing checks the links. |
-| Search shows two Lisbons or two Herons, or Harborline beside CS 481 | The trip's group chat ("Lisbon spring break"), the field trials' calendar series ("Heron field trials") and the capstone team's chat ("Harborline capstone") are each a project of their own beside the thread for the same thing. Open the thread with the dates ("Lisbon · Jan-Mar 2025", "Heron · May-Jul 2025", "CS 481 · Jan-May 2026" without the model): it holds all of its records. |
 | First tool call says "waiting for MCP servers" | Another configured server is slow; igneous still connects. Remove the slow one before recording. |
 | A trip or org opens with almost nothing | Its records arrived after the last build. Press Rebuild (or run `igneous pipeline`); the graph switches over when it publishes. |
 | `ask` returns "ask is unavailable" | The server found no model key: run `cd api && uv run igneous connect bedrock` and start a new session. |
