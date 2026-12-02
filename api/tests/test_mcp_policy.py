@@ -12,6 +12,7 @@ import sys
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 from mixed_sources import PRIVATE, T0, _edge, _item, _named, _node, build, chat_only_name, wipe
+from pipeline_data import local_models  # noqa: F401
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
@@ -296,3 +297,18 @@ def test_the_server_command_starts_and_lists_its_tools(test_db):
         server.wait(timeout=30)
         server.stdout.close()
         server.stderr.close()
+
+
+@pytest.mark.usefixtures("local_models")
+def test_search_says_how_each_passage_was_found(graph):
+    """A passage with the query's words is matched "lexical"; semantic search returns its nearest passages whatever the
+    query and says so ("dense" alone), so a client can tell a passage about the query from one merely near it."""
+    from igneous import pipeline
+
+    with SessionLocal() as s:
+        pipeline.run(s, ["embed"])
+    hits = call("search", query="Atlas plans")["results"]
+    assert hits and all(h["matched"] and set(h["matched"]) <= {"lexical", "dense"} for h in hits)
+    assert any("lexical" in h["matched"] for h in hits)
+    near = call("search", query="Zanzibar")["results"]
+    assert near and all(h["matched"] == ["dense"] for h in near)
