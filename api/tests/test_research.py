@@ -427,6 +427,26 @@ def test_post_research_runs_in_the_background_with_a_live_trace_cached_by_graph_
     assert newer["id"] != run["id"] and wait(newer["id"])["status"] == "succeeded"
 
 
+def test_brief_me_on_a_node_asks_by_its_name_and_gives_cards(project, model):
+    """POST /research with a node_id asks about that person, project or organization by name and node_id; GET gives
+    the cited records as cards to View and Open; another node, no node, or a question and a node are refused."""
+    g = project
+    client = TestClient(app)
+    for node, name in ((g["project"], "Harbor Survey"), (g["dana"], "Dana Kimura")):
+        model(project_plan, ScriptedWriter(about="Harbor Survey"))
+        started = client.post("/research", json={"node_id": node})
+        assert started.status_code == 200 and started.json()["question"] == f"Brief me on {name} (node_id {node})"
+        wait(started.json()["id"])
+        got = client.get(f"/research/{started.json()['id']}").json()
+        cited = [x["item_id"] for x in got["report"]["sources"]]
+        assert got["status"] == "succeeded" and cited and [c["id"] for c in got["cards"]] == cited
+        assert all(c["snippet"] and c["title"] and "open_url" in c for c in got["cards"])
+    assert client.post("/research", json={"node_id": g["messages"]["m1"]}).status_code == 422
+    assert client.post("/research", json={"node_id": 999_999}).status_code == 404
+    assert client.post("/research", json={}).status_code == 422
+    assert client.post("/research", json={"question": QUESTION, "node_id": g["dana"]}).status_code == 422
+
+
 def test_another_opt_in_is_another_briefing(project, model, monkeypatch):
     model(project_plan)
     first = research.run(QUESTION)

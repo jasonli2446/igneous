@@ -1,6 +1,6 @@
 // The explorer walkthrough: drives the Graph page in Chromium the way a person would (search, what you talk about with
-// someone, expand, collapse, Back, a correction and its undo, the Reader, another tab and back, finding you by name,
-// twenty changes of centre) and checks what the page shows after each step. It fails on any console error or warning,
+// someone, Brief me, expand, collapse, Back, a correction and its undo, the Reader, another tab and back, finding you by
+// name, twenty changes of centre) and checks what the page shows after each step. It fails on any console error or warning,
 // a WebGL context warning among them.
 //
 // Needs the API and the web app running against the Enron demo database (make demo). Usage, from web/:
@@ -134,6 +134,14 @@ async function walk(browser) {
   } else {
     pass("no topic yet, and the panel says why");
   }
+
+  step = `Brief me on ${FIRST}`;
+  // Offered when the hosted model is set up and a source is shared with it; otherwise the panel says which is missing.
+  // The walkthrough never starts it: research calls the paid model.
+  const briefMe = panel.getByRole("button", { name: "Brief me" });
+  const needs = panel.getByText(/^Brief me (calls the hosted model, which isn't set up|reads only what you share)/);
+  pass(await until("Brief me, or what it needs", async () =>
+    (await briefMe.count()) ? "offered" : (await needs.count()) && (await needs.first().innerText())));
 
   step = "collapse";
   await panel.getByRole("button", { name: "Hide their connections" }).click();
