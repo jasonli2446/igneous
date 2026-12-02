@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import life_threads
 import pytest
+from conftest import API
 from fastapi.testclient import TestClient
 from life_threads import at, trips  # noqa: F401
 from pipeline_data import local_models  # noqa: F401
@@ -257,14 +258,49 @@ def test_a_split_you_made_teaches_the_identity_judge(db, monkeypatch):
         ("sam@a.test", "Sam Lee"), ("sam@b.test", "Sam Lee"), ("pat@a.test", "Pat Doe"), ("pat@b.test", "Pat Doe")))
     for i, person in enumerate((sam_a, sam_b, pat_a, pat_b)):
         mail(db, f"hello-{i}", person, [me], "Hello", "Good to hear from you.", T0 + timedelta(days=i))
+    kim_a, kim_b = (node(db, "Person", key, "Kim Ro") for key in ("kim@a.test", "kim@b.test"))
+    for i, person in enumerate((kim_a, kim_b)):
+        mail(db, f"kim-{i}", person, [me], "Hi", "Hi again.", T0 + timedelta(days=10 + i))
     edge(db, sam_a, sam_b, "SAME_AS", "er")
     corrections.split(db, pat_a, pat_b)
+    corrections.link(db, "Person:kim@a.test", "Person:kim@b.test", "SAME_AS",
+                     {"why": "you said they are the same person"})  # "Same person as", as the inspector records it
     judge = Judge()
     monkeypatch.setattr(llm, "structured", judge)
     verify.run(db, log=None)
     [prompt] = [user for system, user, _model in judge.calls if "the same human" in system]
     assert "- Pat Doe -> Pat Doe: drop (you said they are not the same person)" in prompt
+    assert "- Kim Ro -> Kim Ro: keep (you said they are the same person)" in prompt
     assert "A: " in prompt and "sam@a.test" in prompt  # the pair being judged
+
+
+def test_a_correction_keeps_the_verdict_it_replaced_and_the_labels_score_each_stage(db, intros, monkeypatch):
+    """"This is wrong" on one introduction the verifier kept and "This is right" on the other: each keeps the
+    verifier's verdict as its prior, a second correction doesn't replace it, and the labels report the stage's precision
+    and the verifier's (eval/labels_eval.py)."""
+    from igneous.graph import corrections
+
+    monkeypatch.syspath_prepend(str(API / "eval"))
+    import labels_eval
+
+    monkeypatch.setattr(llm, "structured", Judge())
+    verify.run(db, log=None)
+    verify.apply_verdicts(db)
+    links = dict(db.execute(text("""SELECT b.key, e.id FROM edges e JOIN nodes b ON b.id = e.dst
+                                    WHERE e.type = 'INTRODUCED' ORDER BY b.key""")).all())
+    corrections.reject(db, links["cy@x.test"])
+    corrections.confirm(db, links["di@x.test"])
+    priors = {b: (v, pv, ps) for b, v, pv, ps in db.execute(text("""
+        SELECT dst_key, verdict, prior_verdict, prior_source FROM edge_verdicts WHERE type = 'INTRODUCED'"""))}
+    assert priors == {"Person:cy@x.test": ("drop", "keep", "model"), "Person:di@x.test": ("keep", "keep", "model")}
+    verify.record_correction(db, "Person:bo@x.test", "Person:di@x.test", "INTRODUCED", "relationship-history", "keep")
+    assert db.execute(text("""SELECT prior_source FROM edge_verdicts WHERE dst_key = 'Person:di@x.test'""")).scalar() \
+        == "model"  # still the verifier's, not your earlier word
+    out = labels_eval.score(db)
+    assert out["claims"] == {"INTRODUCED/relationship-history": {
+        "labels": 2, "right": 1, "wrong": 1, "precision": 0.5, "prior": {"keep": {"right": 1, "wrong": 1}}}}
+    assert out["summary"] == {"labels": 2, "right": 1, "wrong": 1, "precision": 0.5,
+                              "verifier": {"kept": 2, "kept_right": 1, "precision": 0.5}}
 
 
 def test_an_unsure_verdict_under_an_organizations_earlier_key_is_suggested(db, monkeypatch):
