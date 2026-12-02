@@ -25,7 +25,7 @@ from igneous.graph.entity_api import router as entity_router
 from igneous.graph.find import TYPES as FIND_TYPES
 from igneous.graph.find import find
 from igneous.graph.history import commitments
-from igneous.graph.person_topics import person_topics
+from igneous.graph.person_topics import TopicGone, person_topics, topic_items
 from igneous.graph.summary import summarize
 from igneous.graph.traversal import expand, explain, view
 from igneous.items import router as items_router
@@ -485,11 +485,27 @@ def graph_node_summary(node_id: int = PathParam(ge=1), s: Session = Depends(get_
 def graph_node_topics(node_id: int = PathParam(ge=1), limit: int = Query(6, ge=1, le=20),
                       s: Session = Depends(get_session)):
     """What you talk about with a person: topics clustered from your conversations with them (all of their
-    identities), 'lately' (a record in the last 90 days) and 'earlier', recency-weighted as closeness is, `limit` of
-    each. Each topic has a name (a cheap model's, from opted-in records only, cached; else its distinctive terms),
-    its records (cards of the newest, every id), dates, the group conversations it happened in and the life thread it
-    belongs to (graph/person_topics.py). 404 for an unknown node, 422 for anything but a person other than you."""
+    identities), 'lately' (a record in the last 90 days) and 'earlier' (only before), recency-weighted as closeness
+    is, `limit` of each. Each topic has a name (a cheap model's, from opted-in records only, cached; else its
+    distinctive terms), how many records and cards of the newest (the next route pages through the rest), dates, the
+    group conversations it happened in and the life thread it belongs to (graph/person_topics.py). 404 for an unknown
+    node, 422 for anything but a person other than you."""
     try:
         return person_topics(s, node_id, limit)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+
+
+@app.get("/graph/node/{node_id}/topics/{key}/items")
+def graph_node_topic_items(node_id: int = PathParam(ge=1), key: str = PathParam(pattern=r"^[0-9a-f]{12}$"),
+                           offset: int = Query(0, ge=0, le=10_000), limit: int = Query(5, ge=1, le=50),
+                           s: Session = Depends(get_session)):
+    """One topic's records as cards, newest first, `limit` from `offset` (`key` as GET /graph/node/{id}/topics gave
+    it): {items, more}. 404 for an unknown node or a topic the person no longer has (the graph changed), 422 for
+    anything but a person other than you."""
+    try:
+        return topic_items(s, node_id, key, offset, limit)
+    except TopicGone as e:
+        raise HTTPException(404, str(e)) from e
     except ValueError as e:
         raise HTTPException(422, str(e)) from e

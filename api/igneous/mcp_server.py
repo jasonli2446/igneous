@@ -365,7 +365,7 @@ def topics(person_node_id: NodeId, limit: Annotated[int, Field(ge=1, le=20)] = 6
     """What the user talks about with a person, recent first: the topics of their conversations (every address of
     the person), `lately` (talked about in the last 90 days) and `earlier`, ranked by recency-weighted volume as
     closeness is. Each has how many records and when, the group chats it happened in, the life thread it belongs to,
-    and item_ids for `read_item`. A topic is named by the name the model gave it from records shared with you, else
+    and item_ids for `read_item`: the newest 20 of its records shared with you (`records` counts them all). A topic is named by the name the model gave it from records shared with you, else
     by its distinctive words. Never calls a model."""
     from igneous.graph import person_topics as pt
     from igneous.graph.traversal import rejected
@@ -413,7 +413,7 @@ def topics(person_node_id: NodeId, limit: Annotated[int, Field(ge=1, le=20)] = 6
                     "thread": {"node_id": thread["node_id"], "name": thread["name"]} if thread else None,
                     "group_chats": [{"node_id": g["node_id"], "name": g["name"], "records": g["records"]}
                                     for g in groups],
-                    "item_ids": [c.records[i].id for i in mine]}
+                    "item_ids": [c.records[i].id for i in mine[:pt.ITEM_IDS]]}
 
         views = [view(t, topic) for t, topic in enumerate(shown)]
         n = len(sections["lately"])

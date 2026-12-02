@@ -41,8 +41,9 @@ class Talk:
                        {"a": a, "b": b, "t": type_, "x": extractor, "p": json.dumps(props)})
 
     def say(self, ref, sender, to, days_ago, axis, body, title=None, source="imessage", group=None, thread=None,
-            item_class="conversation", embedded=True) -> int:
-        """A record `sender` sent to `to`, `days_ago` before NOW, whose vector points along `axis`."""
+            item_class="conversation", embedded=True, chat_axis=None) -> int:
+        """A record `sender` sent to `to`, `days_ago` before NOW, whose vector points along `axis` (and along
+        `chat_axis`, what every day of its chat shares, more than along its topic)."""
         when = NOW - timedelta(days=days_ago)
         title = title or f"Chat with Dana Kim — {when:%Y-%m-%d}"
         item = self.s.execute(text("""
@@ -60,6 +61,8 @@ class Talk:
             self.edge(m, thread, "PART_OF", "threads")
         vector = np.zeros(DIM)
         vector[SOURCE_AXIS[source]], vector[axis] = 0.6, 0.8
+        if chat_axis is not None:
+            vector[chat_axis], vector[axis] = 0.9, 0.4
         vector += self.rng.normal(0, 0.01, DIM)
         self.s.execute(text("""INSERT INTO chunks (source_item_id, node_id, ord, text, embedding, embedding_model)
                                VALUES (:i, :n, 0, :t, CAST(:v AS vector), :m)"""),
@@ -131,6 +134,11 @@ def ids(t, *refs) -> list[int]:
     return [t.items[r] for r in refs]
 
 
+def shown(topic: dict) -> list[int]:
+    """The records a topic shows, newest first (every one of a topic of ITEMS or fewer)."""
+    return [x["id"] for x in topic["items"]]
+
+
 def test_conversations_cluster_into_topics_split_lately_and_earlier(talk, model_off):
     t = talk
     out = topics(t)
@@ -138,12 +146,11 @@ def test_conversations_cluster_into_topics_split_lately_and_earlier(talk, model_
     assert out["since"] == (NOW - timedelta(days=90)).isoformat()
     assert out["records"] == 12  # 4 garden, 4 Lisbon, 3 rent, the stray: nothing else is a conversation with you
     (garden,) = out["lately"]
-    assert garden["item_ids"] == ids(t, "garden0", "garden1", "garden2", "garden3")  # newest first
+    assert shown(garden) == ids(t, "garden0", "garden1", "garden2", "garden3")  # newest first
     assert (garden["records"], garden["recent"]) == (4, 4)
-    assert [x["id"] for x in garden["items"]] == garden["item_ids"]
     lisbon, rent = out["earlier"]  # the trip is more recent than the rent: it weighs more
-    assert lisbon["item_ids"] == ids(t, "lisbon0", "lisbon1", "lisbon2", "lisbon3")
-    assert rent["item_ids"] == ids(t, "rent0", "rent1", "rent2")
+    assert shown(lisbon) == ids(t, "lisbon0", "lisbon1", "lisbon2", "lisbon3")
+    assert shown(rent) == ids(t, "rent0", "rent1", "rent2")
     assert rent["first"] == (NOW - timedelta(days=300)).isoformat() and rent["recent"] == 0
     assert out["more"] == {"lately": 0, "earlier": 0}
 
@@ -168,7 +175,7 @@ def test_a_thread_you_rejected_for_them_is_not_linked(talk, model_off):
                                 'drop', 'not her trip', 'user')"""))
     t.s.execute(text("UPDATE graph_version SET version = version + 1"))
     (lisbon, _rent) = topics(t)["earlier"]
-    assert lisbon["item_ids"] == ids(t, "lisbon0", "lisbon1", "lisbon2", "lisbon3") and lisbon["thread"] is None
+    assert shown(lisbon) == ids(t, "lisbon0", "lisbon1", "lisbon2", "lisbon3") and lisbon["thread"] is None
 
 
 def test_names_are_the_distinctive_terms_with_the_model_off(talk, model_off):
@@ -206,7 +213,7 @@ def test_without_an_owner_their_conversations_are_theirs(talk, model_off):
     t.s.execute(text("UPDATE nodes SET key = 'not-me' WHERE id = :i"), {"i": t.me})
     t.s.execute(text("UPDATE graph_version SET version = version + 1"))
     garden = topics(t)["lately"][0]
-    assert t.items["to-bo"] in garden["item_ids"]  # nobody is "you": what she wrote Bo counts too
+    assert t.items["to-bo"] in shown(garden)  # nobody is "you": what she wrote Bo counts too
 
 
 def test_the_model_names_each_topic_once_within_its_budget(talk, monkeypatch):
@@ -313,3 +320,51 @@ def test_clusters_are_kept_per_graph_version(talk, model_off, monkeypatch):
     t.s.execute(text("UPDATE graph_version SET version = version + 1"))
     topics(t)
     assert calls == [t.dana, t.dana]
+
+
+PLANTS, BILLS, CRAG, GYM, CHAT = 4, 5, 6, 7, 150  # topics no other record has, and what one chat's days share
+
+
+def test_a_group_chat_about_two_things_is_two_topics(talk, model_off):
+    """Every day of a chat names the same speakers and looks alike, more than its subject does. Less its own centre,
+    a household chat's days about plants and its days about bills are two topics, not one chat-long topic."""
+    t = talk
+    chat = t.node("Thread", "imessage:household", "Household", conversational=True)
+    for i in range(8):
+        sender, to = (t.dana, [t.me, t.bo]) if i % 2 else (t.me, [t.dana, t.bo])
+        t.say(f"household{i}", sender, to, 400 + 3 * i, PLANTS if i < 4 else BILLS, f"household day {i}",
+              title="Household — chat", group=chat, chat_axis=CHAT)
+    t.s.execute(text("UPDATE graph_version SET version = version + 1"))
+    found = {tuple(sorted(shown(x))) for x in topics(t)["earlier"]}
+    assert tuple(sorted(ids(t, *(f"household{i}" for i in range(4))))) in found
+    assert tuple(sorted(ids(t, *(f"household{i}" for i in range(4, 8))))) in found
+
+
+def test_a_chat_about_a_thread_is_the_threads_only_in_the_threads_time(talk, model_off):
+    """A climbing chat is filed under the Red River trip, which lasted ten days: its days then are the trip's topic,
+    and its days at the gym a year before are a topic of their own, not the trip's."""
+    t = talk
+    chat = t.node("Thread", "imessage:climbing", "Climbing", conversational=True)
+    trip = t.node("Project", "thread:redriver", "Red River · Oct 2025", derived="threads", kind="trip",
+                  start=(NOW - timedelta(days=240)).isoformat(), end=(NOW - timedelta(days=230)).isoformat())
+    t.edge(chat, trip, "PART_OF", "threads")
+    for ref, days, axis in (("crag0", 238, CRAG), ("crag1", 233, CRAG), ("gym0", 600, GYM), ("gym1", 610, GYM)):
+        t.say(ref, t.dana, [t.me, t.bo], days, axis, f"{ref} day", title="Climbing — chat", group=chat)
+    t.s.execute(text("UPDATE graph_version SET version = version + 1"))
+    by_records = {tuple(sorted(shown(x))): x for x in topics(t)["earlier"]}
+    assert by_records[tuple(sorted(ids(t, "crag0", "crag1")))]["thread"] == {"id": trip, "name": "Red River · Oct 2025"}
+    assert by_records[tuple(sorted(ids(t, "gym0", "gym1")))]["thread"] is None
+
+
+def test_a_topics_records_page_through_the_route(talk, model_off):
+    t = talk
+    client = TestClient(app)
+    body = client.get(f"/graph/node/{t.dana}/topics").json()
+    lisbon = next(x for x in body["lately"] + body["earlier"] if t.items["lisbon0"] in shown(x))
+    route = f"/graph/node/{t.dana2}/topics/{lisbon['key']}/items"  # any of Dana's addresses
+    first, rest = client.get(route, params={"limit": 3}).json(), client.get(route, params={"offset": 3}).json()
+    assert [x["id"] for x in first["items"] + rest["items"]] == shown(lisbon) and first["more"] and not rest["more"]
+    assert client.get(f"/graph/node/{t.dana}/topics/{'0' * 12}/items").status_code == 404  # the graph changed since
+    assert client.get(f"/graph/node/99999999/topics/{lisbon['key']}/items").status_code == 404
+    assert client.get(f"/graph/node/{t.me}/topics/{lisbon['key']}/items").status_code == 422
+    assert client.get(f"/graph/node/{t.dana}/topics/not-a-key/items").status_code == 422
