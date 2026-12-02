@@ -667,9 +667,9 @@ def _write_thread(w: Writer, row, members: list, facet_of: dict[int, str], alias
             w.edge(it.node_id, tid, "PART_OF", why, confidence=0.6, source_item_id=it.id,
                    evidence=[(it.id, why["why"], why)])
     # Who took part comes from the strongest evidence: the thread's own group chat (the chat that most of its
-    # conversation happened in) and the attendees of its events. The record itself lists them, so the verifier
-    # settles those links without a model (props.direct). Someone who only talked about it with you ("how was the
-    # summer trip?") is related to it, not part of it.
+    # conversation happened in), the attendees of its events and the people on its shared files. The record itself
+    # lists them, so the verifier settles those links without a model (props.direct). Someone who only talked about it
+    # with you ("how was the summer trip?") is related to it, not part of it.
     item_ids = sorted(r.id for r in members)
     participants = _participants(s, item_ids)
     # No group chat or events to say who took part (a trip planned over email and one-on-one texts): then the
@@ -694,10 +694,16 @@ def _write_thread(w: Writer, row, members: list, facet_of: dict[int, str], alias
     return tid
 
 
+# Why someone on a thread's shared files took part, by their strongest role on any of them (connectors/drive.py).
+ON_FILES = {"owner": "owns its shared files", "writer": "edits its shared files", "modified": "edits its shared files",
+            "shared": "shared its files with you", "commenter": "comments on its shared files"}
+
+
 def _participants(s: Session, item_ids: list[int]) -> dict[int, str]:
     """{person: why} for the people who took part: members of the thread's main group chat (the group
-    conversation with the most of the thread's days, if it holds a real share of them), and attendees of the
-    thread's events. Canonical identities; you and services excluded."""
+    conversation with the most of the thread's days, if it holds a real share of them), attendees of the thread's
+    events, and the people who own, edit, comment on or shared its Drive files (someone who may only read one isn't).
+    Canonical identities; you and services excluded."""
     chat = s.execute(text("""
         SELECT it.dst, count(*) AS days FROM nodes m JOIN edges it ON it.src = m.id AND it.type = 'IN_THREAD'
         JOIN nodes c ON c.id = it.dst AND COALESCE((c.props->>'group')::bool, false)
@@ -719,6 +725,19 @@ def _participants(s: Session, item_ids: list[int]) -> dict[int, str]:
           AND NOT COALESCE((pn.props->>'self')::bool, false) AND COALESCE(pn.props->>'kind', '') <> 'service'
     """), {"ids": item_ids}).scalars():
         out.setdefault(p, "attended its events")
+    roles, best = list(ON_FILES), {}
+    for p, role in s.execute(text("""
+        SELECT DISTINCT COALESCE(c.canonical_id, pn.id), f->>'role' FROM source_items si
+        CROSS JOIN LATERAL jsonb_array_elements(COALESCE(si.raw_meta->'people', '[]'::jsonb)) f
+        JOIN nodes pn ON pn.type = 'Person' AND pn.key = f->>'email'
+        LEFT JOIN canonical c ON c.node_id = pn.id JOIN nodes h ON h.id = COALESCE(c.canonical_id, pn.id)
+        WHERE si.id = ANY(:ids) AND si.source = 'drive' AND f->>'role' = ANY(:roles)
+          AND NOT COALESCE((h.props->>'self')::bool, false) AND COALESCE(h.props->>'kind', '') <> 'service'
+    """), {"ids": item_ids, "roles": roles}).all():
+        if p not in best or roles.index(role) < roles.index(best[p]):
+            best[p] = role
+    for p, role in best.items():
+        out.setdefault(p, ON_FILES[role])
     return out
 
 

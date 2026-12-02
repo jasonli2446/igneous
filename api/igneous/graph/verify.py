@@ -16,9 +16,9 @@ transaction of its own, so a rebuild that fails later loses its graph write but 
 verdicts the model returned are stored; an edge it left out is asked again next run. An 'unsure' from the cheap model
 is asked once more of the strong model, once per evidence change.
 
-Some links need no model: a person in a thread's own group chat, or at its events, took part in it (the record
-lists them), so those links (props.direct) get a settled 'keep' (source 'evidence') whether or not a model may read
-anything. The user's corrections are verdicts too (source 'user'; graph/corrections.py): never judged again, and the
+Some links need no model: a person in a thread's own group chat, at its events, or working on its shared files took
+part in it (the record lists them), so those links (props.direct) get a settled 'keep' (source 'evidence') whether or
+not a model may read anything. The user's corrections are verdicts too (source 'user'; graph/corrections.py): never judged again, and the
 model sees the user's most similar past corrections of the same claim as examples, so a kind of mistake corrected once
 is judged differently afterwards. Like a rejection (graph/derived.py), a link you confirmed holds for the Project its
 end was folded into since (a folder's Project that joined the thread it is about, a merge).
@@ -380,7 +380,8 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
         f"SELECT src_key, dst_key, type, extractor, evidence, source, verdict FROM {verdicts} v"), keyed)}
     confirmed = {(y["a"], y["b"], y["t"], y["x"]) for y in _confirmed_folded(s)}
     edges = _edges(s)
-    # 1. Direct evidence: the record itself lists them (a thread's group chat members, its events' attendees).
+    # 1. Direct evidence: the record itself lists them (a thread's group chat members, its events' attendees, the
+    #    people on its shared files).
     settled, forget, rest = [], [], []
     for edge in edges:
         prior = known.get(_key(edge))
