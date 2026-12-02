@@ -1,8 +1,10 @@
 """Putting the persona in a database: its own database, and its exports read by the connectors the Sources page and
 the CLI use for each format (the "persona" entry in sources.SOURCES builds them; `igneous sync persona` runs them).
 
-The persona never shares a database with other records: `create_database` makes only databases named igneous_persona
-(or igneous_persona_<something>), and the persona's sync refuses any other database that already holds records.
+The persona never shares a database with other records, in either direction (`refusal`): `create_database` makes only
+databases named igneous_persona (or igneous_persona_<something>), the persona's sync refuses any other database that
+already holds records, and a persona database takes nothing but the persona: no other source's sync or import
+(jobs.py starts none) and no account's credentials (connectors/secrets.py stores none).
 """
 import json
 from collections.abc import Callable
@@ -22,6 +24,10 @@ ACCOUNTS = (("email", "mail"), ("fs", "documents"), ("takeout", "takeout"), ("li
 
 class DatabaseExists(RuntimeError):
     pass
+
+
+class Refused(RuntimeError):
+    """This database takes nothing from that source; the message says why and what to do instead."""
 
 
 def root() -> Path:
@@ -67,25 +73,41 @@ def database_name(s: Session) -> str:
     return s.get_bind().engine.url.database or ""
 
 
-def mixing(s: Session) -> str | None:
-    """Why the persona can't go into this session's database, or None: it goes into a persona database, or into one
-    that holds no records yet."""
-    name = database_name(s)
-    if name.startswith(DATABASE):
-        return None
-    held = s.execute(text("SELECT count(*) FROM source_items")).scalar()
-    if not held:
-        return None
-    return (f"The persona goes into a database of its own, never beside other records: {name} already holds "
-            f"{held:,}. Run make persona, which creates {DATABASE}, and point IGNEOUS_DATABASE_URL at it.")
-
-
 def present(s: Session) -> bool:
     """Whether this database holds the persona (its mailbox, which no other archive has)."""
     from igneous.persona import formats
 
     return bool(s.execute(text("SELECT EXISTS (SELECT 1 FROM source_items WHERE source = 'email' "
                                "AND external_id LIKE :p)"), {"p": f"{formats.MAILBOX}/%"}).scalar())
+
+
+def is_persona_database(s: Session) -> bool:
+    """Whether this session's database is the persona's: named igneous_persona..., or holding the persona."""
+    return database_name(s).startswith(DATABASE) or present(s)
+
+
+def mixing(s: Session) -> str | None:
+    """Why the persona can't go into this session's database, or None: it goes into a persona database, or into one
+    that holds no records yet."""
+    if is_persona_database(s):
+        return None
+    held = s.execute(text("SELECT count(*) FROM source_items")).scalar()
+    if not held:
+        return None
+    return (f"The persona goes into a database of its own, never beside other records: {database_name(s)} already "
+            f"holds {held:,}. Run make persona, which creates {DATABASE}, and point IGNEOUS_DATABASE_URL at it.")
+
+
+def refusal(s: Session, source: str, persona_database: bool | None = None) -> str | None:
+    """Why this session's database takes nothing from `source`, or None: the persona goes only into a database of its
+    own (`mixing`), and a persona database takes no other source's records or credentials (the same reason for
+    every source). `persona_database`: is_persona_database(s), when the caller knows it already."""
+    if source == "persona":
+        return mixing(s)
+    if persona_database if persona_database is not None else is_persona_database(s):
+        return (f"This is the synthetic persona's database ({database_name(s)}), which takes nothing but the "
+                "persona. To add your own sources, point IGNEOUS_DATABASE_URL at your own database.")
+    return None
 
 
 def create_database(clean: bool = False) -> str:

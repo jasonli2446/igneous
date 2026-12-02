@@ -89,7 +89,7 @@ What is in them, so you know what to click:
 
 | Do | Say |
 |---|---|
-| Open **Sources** | Setup lives in the UI: each source says what it reads and how to connect it. The persona's records came through Google Takeout, LinkedIn, ChatGPT, the contacts export and Local files, each with its count, and through a mailbox; the Demo group's Synthetic persona entry counts all of them and says how they were made. Rebuild runs the whole pipeline. |
+| Open **Sources** | Setup lives in the UI: each source says what it reads and how to connect it. The persona's records came through Google Takeout, LinkedIn, ChatGPT, the contacts export and Local files, each ready with its count, and through a mailbox; the Demo group's Synthetic persona entry counts all of them and says how they were made. This database takes nothing else, as the note at the top says, so no personal source can end up in the demo. Rebuild runs the whole pipeline. |
 | Open **Graph** | It opens on Mira. The first ring is only what matters most: her school and workplace, her sustained projects and trips, and her closest people. Closeness is recency-weighted, so it reflects her life now. One-off emails, newsletters and bots are never nodes. |
 | Click **Lakeshore University** | It opens to her classes: CS 341 through the CS 481 capstone. Nobody configured this; it comes from her resume and LinkedIn plus which threads involve the school's people and dates. The trips with her classmates and Tidepool aren't under it: a trip or a side project isn't the school's, whoever is in it. |
 | Click **Northwind Robotics** | The job, once, with both of her roles from LinkedIn: Software Engineering Intern (January 2025 to May 2026), where the Heron field trials sit, and Software Engineer (since July 2026). How she was hired sits under the company itself. Open Heron for the colleagues she wrote and chatted with. |
@@ -201,7 +201,7 @@ in a fresh session before recording: times depend on the model and on the warm c
 | Symptom | Fix |
 |---|---|
 | `make persona` says the database exists | Use it as it is, or rebuild from scratch: `make persona CLEAN=1`. |
-| Sync now on the persona says it never mixes with other records | The API points at another database. Set `IGNEOUS_DATABASE_URL` to `igneous_persona` and restart the API. |
+| The Synthetic persona entry says it never goes beside other records | The API points at another database. Set `IGNEOUS_DATABASE_URL` to `igneous_persona` and restart the API. |
 | Threads are named like "Lisbon · Jan-Mar 2025" | The model hasn't read the persona: set `AWS_BEARER_TOKEN_BEDROCK` and the opt-ins (step 2), then Rebuild once. Without it the classes, the job and its roles are still placed, but no thread has a name of its own and nothing checks the links. |
 | First tool call says "waiting for MCP servers" | Another configured server is slow; igneous still connects. Remove the slow one before recording. |
 | A trip or org opens with almost nothing | Its records arrived after the last build. Press Rebuild (or run `igneous pipeline`); the graph switches over when it publishes. |

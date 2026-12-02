@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from igneous import jobs, pipeline, sources
 from igneous.config import API_DIR
 from igneous.db import SessionLocal
+from igneous.persona.load import Refused
 
 LABEL = "com.igneous.sync"
 INTERVAL = 30 * 60
@@ -111,6 +112,9 @@ def run(s: Session) -> dict[str, dict]:
             job = jobs.run("sync", sid, lambda session, progress, sid=sid: sources.sync(sid, session, progress=progress))
         except jobs.JobBusy:
             result[sid] = {"skipped": "already syncing"}
+            continue
+        except Refused as e:  # the database became the persona's after the page was read
+            result[sid] = {"skipped": str(e)}
             continue
         result[sid] = _outcome(job)
         stats = job["result"] or {}

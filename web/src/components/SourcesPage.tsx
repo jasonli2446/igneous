@@ -99,15 +99,18 @@ function Disconnect({ provider, account, onDone }: { provider: "google" | "githu
   );
 }
 
-function SourceCard({ source, busy, onSync, onRefresh }: {
+function SourceCard({ source, busy, onSync, onRefresh, noticed = false }: {
   source: SourceInfo; busy: boolean; onSync: (id: string) => void; onRefresh: () => void;
+  /** Its message is the page's notice, shown once above the sources. */
+  noticed?: boolean;
 }) {
   const st = STATUS[source.status];
   const setUp = source.status === "ready" || source.status === "syncing" || (source.status === "needs_attention" && source.items > 0);
   const [open, setOpen] = useState(false);
   // Google's steps are the same for all four services: show them once, on the first card.
   const sharedGoogle = source.kind === "google" && source.id !== "gmail";
-  const showSteps = (!setUp || open) && !sharedGoogle;
+  // A source this database takes nothing from (the persona's) has nothing to set up here: its steps stay folded.
+  const showSteps = ((!setUp && !source.refused) || open) && !sharedGoogle;
   const job = source.job;
   const running = job?.status === "running";
   const sofar = job && job.kind !== "pipeline" ? job.progress.items ?? 0 : 0;
@@ -117,7 +120,9 @@ function SourceCard({ source, busy, onSync, onRefresh }: {
   const [newToken, setNewToken] = useState(false);
 
   let action: React.ReactNode = null;
-  if (isGithub && source.accounts.length === 0) {
+  if (source.refused) {
+    // Nothing to connect, sync or import here; the message says why.
+  } else if (isGithub && source.accounts.length === 0) {
     action = <GithubToken onSaved={onRefresh} />;
   } else if (needsGoogle) {
     // Without the OAuth client file Google can't be asked; the message says how to add it.
@@ -182,9 +187,9 @@ function SourceCard({ source, busy, onSync, onRefresh }: {
         </div>
       )}
 
-      {sharedGoogle && needsGoogle && <p className="mt-3 text-sm text-soft">Uses the Google account you connect under Gmail.</p>}
+      {sharedGoogle && needsGoogle && !source.refused && <p className="mt-3 text-sm text-soft">Uses the Google account you connect under Gmail.</p>}
 
-      {source.message && source.status !== "syncing" && !(sharedGoogle && needsGoogle) && (
+      {source.message && !noticed && source.status !== "syncing" && !(sharedGoogle && needsGoogle && !source.refused) && (
         <p role={source.status === "needs_attention" ? "alert" : undefined}
           className={`mt-3 text-sm leading-6 ${source.status === "needs_attention" ? "text-danger" : "text-soft"}`}>
           {source.message}
@@ -210,7 +215,7 @@ function SourceCard({ source, busy, onSync, onRefresh }: {
         </ul>
       )}
 
-      {setUp && !sharedGoogle && (
+      {(setUp || source.refused) && !sharedGoogle && (
         <button type="button" onClick={() => setOpen(!open)} aria-expanded={open}
           className="mt-3 text-xs text-muted underline underline-offset-4 hover:text-ink">
           {open ? "Hide setup steps" : "Show setup steps"}
@@ -223,7 +228,7 @@ function SourceCard({ source, busy, onSync, onRefresh }: {
         </div>
       )}
 
-      {source.kind === "import" && (
+      {source.kind === "import" && !source.refused && (
         <div className="mt-4"><ImportForm sourceId={source.id} onDone={onRefresh} /></div>
       )}
     </li>
@@ -369,6 +374,9 @@ export default function SourcesPage() {
   }
 
   const groups = page ? [...new Set(page.sources.map((s) => s.group))] : [];
+  // Why this database takes nothing from several sources at once (it is the persona's): said once, above them all.
+  const refusals = page ? page.sources.filter((s) => s.refused && s.message).map((s) => s.message) : [];
+  const notice = refusals.find((m, i) => refusals.indexOf(m) !== i) ?? null;
   // Every source counts, exports included: one imported export is enough to build a graph from.
   const total = page?.sources.reduce((n, s) => n + s.items, 0) ?? 0;
   const dismiss = () => router.replace("/settings", { scroll: false });
@@ -401,12 +409,15 @@ export default function SourcesPage() {
         </div>
       ) : (
         <>
+          {notice && (
+            <p role="status" className="mt-6 rounded-md border border-line bg-panel px-4 py-3 text-sm leading-6 text-soft">{notice}</p>
+          )}
           {groups.map((g, i) => (
             <section key={g} className="mt-6" aria-labelledby={`${groupsId}-${i}`}>
               <h2 id={`${groupsId}-${i}`} className="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-muted">{g}</h2>
               <ul className="rounded-md border border-line bg-panel">
                 {page.sources.filter((s) => s.group === g).map((s) => (
-                  <SourceCard key={s.id} source={s} busy={starting}
+                  <SourceCard key={s.id} source={s} busy={starting} noticed={s.refused && s.message === notice}
                     onSync={(id) => void start(() => api.syncSource(id))} onRefresh={reload} />
                 ))}
               </ul>

@@ -173,14 +173,15 @@ make persona CLEAN=1  # the same, replacing an igneous_persona that exists
 ```
 
 Each export goes through its own source on the Sources page (the "Synthetic persona" entry in the Demo group says
-how), never with raw inserts, and the persona's sync refuses any database other than `igneous_persona` that already
-holds records, so it never mixes with Enron or your own data. The build places the classes under Lakeshore
-University and the job's threads under Northwind Robotics, the Heron field trials under the internship, and leaves
-the trips with classmates and her side project on their own. Without a model, threads are named by their
-term and month ("Lisbon · Jan-Mar 2025"); with `AWS_BEARER_TOKEN_BEDROCK` set and its sources opted in
-(`IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard`, `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`), a Rebuild
-also names them and checks where each was placed. Its gold set (threads, the identities that are one person, Ask
-questions) makes it an eval too: `api/eval/README.md`. `docs/final-demo.md` runs on it.
+how), never with raw inserts. The persona and other records never share a database: the persona's sync refuses any
+database other than `igneous_persona` that already holds records, and a persona database takes no other source's sync
+or import and stores no account, from the page, a command or the scheduled sync. The build places the classes under
+Lakeshore University and the job's threads under Northwind Robotics, the Heron field trials under the internship, and
+leaves the trips with classmates and her side project on their own. Without a model, threads are named by their term
+and month ("Lisbon · Jan-Mar 2025"); with `AWS_BEARER_TOKEN_BEDROCK` set and its sources opted in
+(`IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard`, `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`), a
+Rebuild also names them and checks where each was placed. Its gold set (threads, the identities that are one person,
+Ask questions) makes it an eval too: `api/eval/README.md`. `docs/final-demo.md` runs on it.
 
 Your own data goes in a separate database. Create it, migrate it, and point the API and CLI at it:
 
