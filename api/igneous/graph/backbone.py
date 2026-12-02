@@ -113,7 +113,7 @@ def _course_shares(s: Session) -> dict[int, tuple[float, str]]:
     title or its own words (`_own_words`), with the department written in capitals ("CS 481", never "has 300")."""
     from collections import Counter, defaultdict
 
-    from igneous.graph.threads import COURSE_CODE, COURSE_SQL, MONTHS
+    from igneous.graph.threads import COURSE_CODE, COURSE_TITLE_SQL, NOT_DEPARTMENTS
 
     named: dict[int, Counter] = defaultdict(Counter)
     for thread, _record, title, body in s.execute(text("""
@@ -121,9 +121,10 @@ def _course_shares(s: Session) -> dict[int, tuple[float, str]]:
         FROM edges pe JOIN nodes n ON n.id = pe.src JOIN source_items si ON si.id = n.source_item_id
         WHERE pe.type = 'PART_OF' AND pe.extractor = 'threads'
           AND coalesce(si.title, '') || ' ' || coalesce(si.body_text, '') ~ :c
-    """), {"c": COURSE_SQL}):
+    """), {"c": COURSE_TITLE_SQL}):
         said = f"{title}\n{_own_words(body)[:4000]}"
-        named[thread].update({f"{d} {n}" for d, n in COURSE_CODE.findall(said) if d.isupper() and d.lower() not in MONTHS})
+        named[thread].update({f"{d} {n}" for d, n in COURSE_CODE.findall(said)
+                              if d.isupper() and d.lower() not in NOT_DEPARTMENTS})
     totals = dict(s.execute(text("""SELECT pe.dst, count(DISTINCT n.source_item_id) FROM edges pe
                                     JOIN nodes n ON n.id = pe.src WHERE pe.type = 'PART_OF' AND pe.extractor = 'threads'
                                       AND pe.dst = ANY(:t) GROUP BY pe.dst"""), {"t": sorted(named)}).all())
