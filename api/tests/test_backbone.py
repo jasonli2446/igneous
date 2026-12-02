@@ -152,6 +152,79 @@ def test_one_organization_spelled_two_ways_keeps_every_role_and_one_degree_spell
         "org:northwind-robotics": "Northwind", "org:state-university": "State University"}
 
 
+def test_a_newer_resume_wins_on_dates_and_an_older_one_adds_what_it_left_out(db):
+    """Two versions of your resume: the newer one says when your job started and that it ended, and leaves out a
+    summer job the older one lists. The job reads as the newer version says; the summer job stays, from the older."""
+    me_id = me(db)
+    resume(db, datetime(2024, 1, 15, tzinfo=UTC), experience=[
+        {"org": "Acme", "title": "Software Developer", "start": "2023-06", "end": "", "domain_hint": "acme.test"},
+        {"org": "Lakeside Camp", "title": "Counselor", "start": "2021-06", "end": "2021-08"}])
+    resume(db, datetime(2025, 3, 1, tzinfo=UTC), experience=[
+        {"org": "Acme", "title": "Software Developer", "start": "2023-07", "end": "2025-02", "domain_hint": "acme.test"}])
+    db.commit()
+    profile.run(db, log=None)
+    assert roles_at(db, me_id) == {
+        "org:acme": [("Software Developer", "2023-07-01", "2025-02-01", "your resume")],
+        "org:lakeside-camp": [("Counselor", "2021-06-01", "2021-08-01", "your resume")]}
+    newer, older = (r[0] for r in rows(db, "SELECT id FROM source_items WHERE source = 'fs' ORDER BY occurred_at DESC"))
+    cited = dict(rows(db, """SELECT o.key, e.props->'roles'->0->>'source_item_id' FROM edges e JOIN nodes o ON o.id = e.dst
+                             WHERE e.type = 'WORKED_AT' AND e.extractor = 'profile'"""))
+    assert cited == {"org:acme": str(newer), "org:lakeside-camp": str(older)}
+
+
+def test_a_resume_is_found_by_its_headings_whatever_its_file_is_called(db):
+    """A resume saved as "Mo Self.pdf" is laid out like one (Experience and Education headings, each on its own line)
+    and is read; a letter that only mentions experience and education in passing isn't a candidate."""
+    me_id = me(db)
+    when = datetime(2025, 5, 1, tzinfo=UTC)
+    body = ("Mo Self\nmo@self.test\n\nExperience\nSoftware Developer, Acme, 2023 - present\n\nEducation\n"
+            "B.S. Computer Science, State University\n" + "Built telemetry tools. " * 40)
+    put(db, "fs", "docs/mo.pdf", "Mo Self.pdf", {"path": "docs/mo.pdf"}, when, body)
+    put(db, "fs", "docs/letter.pdf", "Letter to Ana.pdf", {"path": "docs/letter.pdf"}, when,
+        "Dear Ana,\nYour experience and education make you a great fit. " * 20)
+    llm.cache_store(profile.cache_key(body), {
+        "is_about_owner": True, "person_name": "Mo Self", "projects": [], "education": [],
+        "experience": [{"org": "Acme", "title": "Software Developer", "start": "2023-01", "end": "", "domain_hint": "",
+                        "parent": "", "project": ""}]})
+    db.commit()
+    assert [d.title for d in profile.documents(db)] == ["Mo Self.pdf"]
+    profile.run(db, log=None)
+    assert roles_at(db, me_id) == {"org:acme": [("Software Developer", "2023-01-01", None, "your resume")]}
+
+
+def test_your_profile_lists_each_role_where_it_comes_from_your_projects_and_what_it_is_read_from(db):
+    """GET /graph/you, for your own panel: each role newest first under its organization, with its dates, where it
+    comes from and the record that lists it, the role's own thread where the org has several roles; the projects your
+    resume names; and the records it is read from. 404 while no source says who you are."""
+    client = TestClient(app)
+    assert client.get("/graph/you").status_code == 404
+    me(db)
+    linkedin(db, positions=[("Northwind Robotics", "Software Engineer", "2025-01", "", "Telemetry for the boats.")])
+    resume(db, datetime(2024, 9, 1, tzinfo=UTC),
+           experience=[{"org": "Northwind Robotics", "title": "Software Engineering Intern", "start": "2024-06",
+                        "end": "2024-08"}],
+           projects=[{"name": "Tidepool", "org": "Northwind Robotics"}])
+    db.commit()
+    profile.run(db, log=None)
+    (key,) = rows(db, "SELECT key FROM thread_registry WHERE origin = 'profile'")[0]
+    db.execute(text("""INSERT INTO nodes (type, key, name, props) VALUES ('Project', :k, 'Tidepool',
+                       '{"derived": "threads", "kind": "project", "start": "2024-07-01T12:00:00+00:00"}')"""),
+               {"k": key})  # the thread the threads stage builds from the pinned row, once records name it
+    backbone.run(db, log=None)
+    got = client.get("/graph/you").json()
+    resume_id, linkedin_id = (rows(db, f"SELECT id FROM source_items WHERE source = '{x}'")[0][0] for x in ("fs", "linkedin"))
+    org = rows(db, "SELECT id FROM nodes WHERE type = 'Organization'")[0][0]
+    threads = dict(rows(db, "SELECT props->>'title', id FROM nodes WHERE type = 'Project' AND props->>'kind' = 'role'"))
+    assert [(h["org"], h["title"], h["start"], h["end"], h["via"], h["source"], h["thread"], h["description"])
+            for h in got["history"]] == [
+        ({"id": org, "name": "Northwind Robotics"}, "Software Engineer", "2025-01-01", None, "your LinkedIn",
+         linkedin_id, threads["Software Engineer"], "Telemetry for the boats."),
+        ({"id": org, "name": "Northwind Robotics"}, "Software Engineering Intern", "2024-06-01", "2024-08-01",
+         "your resume", resume_id, threads["Software Engineering Intern"], None)]
+    assert [p["name"] for p in got["projects"]] == ["Tidepool"]
+    assert {d["id"] for d in got["documents"]} == {resume_id, linkedin_id}
+
+
 def test_your_name_for_a_role_stays_when_its_organization_takes_its_peoples_name(db):
     """Your resume lists two roles at ACME, at acme.test: org:acme, a thread per role, and you rename the internship's.
     Then Ana's card says acme.test is Acme Robotics: the organization is org:acme-robotics, and so are its roles'
