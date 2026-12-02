@@ -73,7 +73,8 @@ How to work:
 - `find` turns a name into node_ids; `open_node` shows what a node is made of and what it is part of; `why_connected`
   says how two things are linked, with the records behind the link; `sources` lists a node's records, newest first;
   `read_item` reads one; `search` finds passages by what they say; `commitments` lists promises found in a node's
-  records; `timeline` gives dated activity; `correspondents` ranks someone's relationships; `me` says who the user is.
+  records; `timeline` gives dated activity; `correspondents` ranks someone's relationships; `topics` says what the
+  user talks about with a person, lately and earlier; `me` says who the user is.
 - The briefing can cite only records you have seen text of: a search excerpt, a snippet among a node's records or in a
   link's evidence, a promise, a record you read. Read the records behind each point you will make, and the most
   important ones in full.

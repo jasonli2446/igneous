@@ -1,17 +1,17 @@
-"""Research runs: each briefing the research agent wrote (#92), with the trace of how it got there.
+"""Research runs: each briefing the research agent wrote, with the trace of how it got there.
 
 A run's trace grows step by step while it runs, so a client polling it sees the research live, and a reload or a
 restart still shows what happened. A finished briefing answers the same question again while the graph stays at the
 version it read (`version`) and the same sources, model and agent would write it (`key`); one run at a time is under
 way for each.
 
-Revision ID: 0015
-Revises: 0014
+Revision ID: 0021
+Revises: 0020
 """
 from alembic import op
 
-revision = "0015"
-down_revision = "0014"
+revision = "0021"
+down_revision = "0020"
 
 
 def upgrade():
