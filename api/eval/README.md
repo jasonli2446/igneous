@@ -207,6 +207,23 @@ The tests score a synthetic life the same way: `tests/life_threads.py` writes a 
 gold threads (`GOLD`, in that format), and `tests/test_life_threads.py` requires every one found once, under its
 parent.
 
+## The verifier against your corrections
+
+Every link you call right or wrong in the explorer ("This is right", "This is wrong", Right or Wrong on a suggestion,
+taking something out of a project, "Not the same person") is a label, and the verdict it replaced stays with it
+(`edge_verdicts.prior_verdict`). `labels_eval.py` reports, per claim (a link's kind and the stage that made it), how
+many you checked and how many were right, and how the verifier had judged them: the links it kept that you called
+wrong, the ones it doubted or dropped that you called right, and its precision on the ones it kept. It runs on your
+own database, prints counts only, and makes no model calls:
+
+```bash
+IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_personal \
+  uv run python eval/labels_eval.py
+```
+
+The links you check are the ones you came across, so these are precisions on that sample, not on every link a stage
+made. `tests/test_verifier.py` scores two corrections of the verifier's introductions this way.
+
 ## The synthetic persona
 
 `make persona` builds `igneous_persona` from a fictional student's generated exports (`api/igneous/persona`). Its gold
