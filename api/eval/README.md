@@ -242,9 +242,11 @@ second run:
 - Northwind Robotics shows once, with a thread for each role on Mira's LinkedIn: Software Engineering Intern
   (Jan 2025 - May 2026) and Software Engineer (since Jul 2026). The Heron field trials (June 2025) sit under the
   internship; the hiring, before either role, under the company.
-- The placements are by email domain: the classes, the Heron field trials and the hiring thread go under the right
-  organization, and the Lisbon and Iceland trips and Tidepool under Lakeshore University too, since most of their
-  people write from the school's domain.
+- Each placement is by what the thread is, with the model off too: the classes, and the CS 481 capstone threads
+  most of whose records name CS 481, go under Lakeshore University by its email domain; the hiring thread, named
+  "Northwind", under Northwind Robotics by its; the Heron field trials, which Mira's LinkedIn description of the
+  internship names, under that role. The Lisbon and Iceland trips and Tidepool, a side project her LinkedIn lists as
+  her own, stay under nothing, though most of their people write from the school's domain.
 - The leak is a "remember Lisbon?" chat six months after the trip: the folder-named "Lisbon 2025" takes in every
   record that mentions Lisbon.
 - The only identity left apart is classmate Alex Chen's LinkedIn profile: two people share the name, so the name
