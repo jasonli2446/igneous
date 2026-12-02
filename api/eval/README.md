@@ -294,36 +294,60 @@ explorer route once per input taken from the database (the ten people with the m
 the five largest conversations) and `/search` in each mode over the gold questions; `run_eval.py --no-qa` measures
 recall and Ask's evidence at that size.
 
-Measured 2026-11-23 on a 4-CPU, 16 GB virtual machine shared with other jobs the whole time, the build niced below
-them. The load average (4 means every core busy) is beside each time; at these loads an idle machine is several times
-faster.
+Measured on a 4-CPU, 16 GB virtual machine shared with other jobs the whole time, the build niced below them: sync,
+spine and chunk on 2026-11-23; embedding, a pipeline killed and resumed, and the latencies with every vector in place
+on 2026-12-02. The load average (4 means every core busy) is beside each time; at loads like these an idle machine is
+several times faster.
 
 | Step | Result | Time | Load |
 |---|---|---|---|
 | sync | 120,139 new, 344 credentials redacted | 13.4 min (CPU 8.4 min, 109 MB) | 8.9 (4.9 to 16) |
 | spine | 51,211 messages, 43,126 threads, 30,521 people; 371,559 RECEIVED edges | 20.7 min | 24 (20 to 30) |
 | chunk | 81,285 chunks | 2.6 min | 17 |
-| embed | not finished: 1,795 of 81,285 in 18 min, about 1.7 chunks/s | (hours) | 25 (20 to 31) |
-| derived stages, all | self 5.6 s, resolve 8.6 s (1,593 links, 1,001 clusters), thread flags 25 s, introductions 33 s, threads 103 s (none found: mail is one kind of source), the rest under 1 s | 3.0 min (912 MB) | 18 |
+| embed | 81,285 chunks: 10,084 in 26 min (6.5 chunks/s), then the other 69,406 in 2.0 h (9.6 chunks/s) | about 2.5 h | 4.7 to 5.6 |
+| derived stages, all | self 0.8 s, resolve 3.4 s (2,126 links, 1,245 clusters), thread flags 3 to 46 s, introductions 11 s (186), threads 63 s (none found: mail is one kind of source), the rest under 1 s | 1.4 to 2.1 min | 3.3 to 5 |
 
-The database held 1.5 GB before embedding (source items 661 MB, chunks 228 MB, spine support 351 MB, nodes 162 MB,
-edges 115 MB). Ten people's mailboxes have no owner, so the stages that start from you (organizations, profile,
-backbone) have nothing to do here; a single person's archive of this size would exercise them.
+The database holds 2.2 GB with every vector (source items 804 MB, chunks and their vectors 463 MB, spine support
+656 MB, nodes 162 MB, edges 117 MB). Ten people's mailboxes have no owner, so the stages that start from you
+(organizations, profile, backbone) have nothing to do here; a single person's archive of this size would exercise them.
 
-API latencies with the derived graph built and no vectors yet (dense search had nothing to compare), at a load of 20 to
-24, p50 / p95: `/search` hybrid 1.0 / 2.9 s and lexical 1.1 / 2.7 s; `/graph/find` 0.36 / 0.77 s; `/graph/view` 2.9 /
-6.1 s and `/graph/expand` 2.6 / 4.6 s (most of it the centre's relationships, in proportion to their mail);
-`/graph/node/{id}/sources` 0.21 / 2.1 s; `/timeline` 0.12 / 0.19 s for one node and 0.01 / 0.03 s for a pair;
-`/graph/node/{id}` 0.01 / 0.02 s. `/graph/explain` was 0.6 s at p50 but 28 s for the one pair with no message in common
-(the path search, below).
+API latencies with every vector in place, at a load of about 3.3, p50 / p95: `/search` hybrid 0.46 / 0.85 s, lexical
+0.28 / 0.65 s and dense 0.16 / 0.20 s; `/graph/find` 0.10 / 1.3 s; `/graph/view` 0.96 / 1.3 s and `/graph/expand` 0.78
+/ 0.99 s (most of it the centre's relationships, in proportion to their mail); `/graph/explain` 0.10 / 0.51 s;
+`/graph/node/{id}/sources` 0.07 / 0.13 s; `/timeline` 0.03 / 0.04 s for one node and 0.01 / 0.01 s for a pair;
+`/graph/node/{id}` 0.006 / 0.008 s.
 
-**Resume after kill, the sync:** a sync of the ten mailboxes into an empty database, killed (SIGKILL) at 60,000 stored
-items, kept exactly those (the last checkpoint); the next run stored 60,139 new, 0 updated, 0 unchanged, leaving
-120,139 items with no duplicate id and the same ids and content hashes as the uninterrupted build. Killing the pipeline
-mid-embed and mid-derived-stage at this size is still to do; `embed.run` resuming after a stop mid-window is covered by
-`tests/test_chunking.py`.
+Retrieval at this size (`run_eval.py --no-qa`, the 70 answerable gold questions, no model calls;
+`results/2026-12-02-scale.json`): recall@10 is 0.743 hybrid, 0.814 dense and 0.243 lexical, and 0.60 hybrid and 0.75
+dense on the 20 multi-hop questions. Against the six-mailbox build above (0.814, 0.800, 0.414), dense holds while
+lexical falls by 40%: twice the mail holds twice the messages that share a question's words, and its misses pull the
+hybrid fusion down. Ask's evidence recall (a gold email among the passages Ask would show the model):
 
-What the scale test changed:
+| Ask's evidence, 120k emails | evidence recall | p50 / p95 |
+|---|---|---|
+| hybrid + graph + cross-encoder, pool 16 (default) | **0.843** | 2.15 s / 4.65 s |
+| hybrid + graph, no cross-encoder | 0.771 | 1.76 s / 4.12 s |
+| dense only, no graph (the baseline) | 0.771 | 0.15 s / 0.17 s |
+
+At this size the cross-encoder is what keeps Ask's evidence ahead of plain dense retrieval: five more of the 70
+questions (0.886 on the six-mailbox build). The times are at a load of 1.5 to 2.
+
+**Resume after kill.** Each was killed with SIGKILL, as a crash would stop it, and the same command run again:
+
+- **The sync**, into an empty database, at 60,000 stored items: those were kept (the last checkpoint). The next run
+  stored 60,139 new, 0 updated, 0 unchanged, leaving 120,139 items with no duplicate id and the same ids and content
+  hashes as the uninterrupted build.
+- **The pipeline mid-embed**, once 10,000 more chunks were embedded: the next run embedded from the 11,879 already
+  stored, and the killed job shows as failed ("Interrupted").
+- **The pipeline mid-derived-stage**, inside the threads stage: the derived stages publish in one transaction, so none
+  of their work was left half-written. The next run redid them in 86 s and finished.
+- **The resumed build is the uninterrupted one.** Every derived stage run again from the same records gave the same
+  nodes per type, edges per type and stage, identity clusters and chunks.
+
+`igneous check-graph` on the resumed build found the last bug below. With it fixed, a name whose two halves are one
+word gets no link to itself.
+
+What the scale test found:
 
 - **Embedding pads less and holds less.** The model pads every text in a batch to the batch's longest. On 16,395 Enron
   chunks (224 tokens on average, 4.8% at the 512-token limit), batches of 128 in stored order ran 2.24 times the real
@@ -335,6 +359,16 @@ What the scale test changed:
   of up to three hops that avoids hubs. It counted every reached node's links once per edge that reached it, reading
   all of a busy person's links each time: 29 s for the second hop from a person with a thousand messages. It now
   checks each node once and stops counting at the hub limit: 0.6 s, the same edges at every hop (`graph/traversal.py`).
+- **Ask's graph expansion looks the other party up by message.** A hit's correspondent neighbours are the mail its
+  sender and each recipient sent each other within 14 days. The query matched each message one of them sent against
+  every message the other received, thousands for a busy person: up to 4.7 s a question at this size, 10 s at Ask's
+  p95. It now looks the other party up on the message itself (the edges' unique index), 0.02 to 0.11 s for the same
+  passages; `tests/test_qa.py` keeps who counts (`rag/qa.py`).
+- **A name whose two halves are one word is compared once.** Identity resolution reads a name its address spells
+  either way round ("Cullum David" is also David Cullum), and put each reading in its block. "Xi Xi" read either way
+  is one block, which held it twice, so it was scored against itself: six identities (two of Xi Xi's, and Bob Bob,
+  Thomas Thomas, Fang Fang and Locklear Locklear) had a SAME_AS link to themselves. A block holds each person once
+  (`graph/resolve.py`), and `tests/test_resolve.py` keeps it so.
 
 ## LightRAG on Igneous's graph (criterion 5)
 
