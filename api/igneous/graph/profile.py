@@ -3,9 +3,10 @@
 Messages are scattered evidence; a resume says outright where you worked, what you built and when, in the names
 you use. So the biggest parts of your life come from there first, and everything else attaches to them:
 
-  1. Self-describing documents: files in Drive, local folders or Notes titled like a resume, CV or LinkedIn export
-     (400-30,000 characters), newest first. Every version is read once (cached by content), and counts only when it
-     names you.
+  1. Self-describing documents: files in Drive, local folders or Notes (400-30,000 characters) titled like a resume,
+     CV or LinkedIn export, or laid out like one whatever their name: an Experience heading and an Education heading,
+     each on a line of its own. Newest first. Every version is read once (cached by content), and counts only when it
+     is about you and names you.
   2. One structured extraction per version: experience {org, title, start, end}, education {school, degree,
      start, end}, projects {name, description}. Each fact keeps the document it came from.
   3. Experience and education -> you WORKED_AT an Organization named as you name it ("BigCo", "Startup Studio",
@@ -35,6 +36,7 @@ resumes leave out, an end included.
 import hashlib
 import json
 import re
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -76,21 +78,90 @@ SCHEMA = {
 }
 
 
+# A resume's section headings, each a line of its own (newline-sensitive: ^ and $ match at each line).
+EXPERIENCE_HEADING = (r"(?n)^[ \t]*(((work|professional|relevant)[ \t]+)?experience|employment([ \t]+history)?)"
+                      r"[ \t]*:?[ \t]*$")
+EDUCATION_HEADING = r"(?n)^[ \t]*education[ \t]*:?[ \t]*$"
+
+
 def documents(s: Session) -> list:
-    """Candidate self-describing documents: resume/CV-titled files, newest first, then the LinkedIn profile
-    (`given`: its structure, already extracted; `positions`: its positions as the export lists them, each with the
-    description you wrote for it)."""
+    """Candidate self-describing documents, newest first: files titled like a resume or CV, or laid out like one (an
+    Experience and an Education heading), then the LinkedIn profile (`given`: its structure, already extracted;
+    `positions`: its positions as the export lists them, each with the description you wrote for it)."""
     return s.execute(text(r"""
         SELECT id, source, title, occurred_at, body_text, NULL::jsonb AS given, NULL::jsonb AS positions
         FROM source_items
         WHERE source IN ('fs', 'drive', 'notes') AND coalesce(body_text, '') <> ''
-          AND (title ~* '(resume|résumé|\mcv\M|curriculum vitae|linkedin)')
+          AND (title ~* '(resume|résumé|\mcv\M|curriculum vitae|linkedin)'
+               OR (body_text ~* :experience AND body_text ~* :education))
           AND length(body_text) BETWEEN 400 AND 30000
         UNION ALL
         SELECT id, source, title, occurred_at, body_text, raw_meta->'profile', raw_meta->'positions' FROM source_items
         WHERE source = 'linkedin' AND external_id = 'profile' AND raw_meta ? 'profile'
         ORDER BY occurred_at DESC NULLS LAST, id DESC
-    """)).all()
+    """), {"experience": EXPERIENCE_HEADING, "education": EDUCATION_HEADING}).all()
+
+
+def _on(value) -> str | None:
+    """A role's date as 'YYYY-MM-DD': a document's date as it is, the day a link you stated starts or ends."""
+    if value is None:
+        return None
+    return when.day(value) if isinstance(value, datetime) else str(value)[:10]
+
+
+def history(s: Session, me: int) -> list[dict]:
+    """Where you worked and studied, newest first: each role your resume or LinkedIn lists (one organization's link
+    holds them all, props.roles: `run`) with its own dates, and each link you stated yourself. Each is {org, title,
+    start, end, school, via ('your resume', 'your LinkedIn' or 'you'), description, source_item_id (the record that
+    lists it), stated (you said it)}."""
+    out = []
+    for r in s.execute(text("""
+            SELECT e.dst AS org, e.extractor, e.props, e.valid_from, e.valid_to, e.source_item_id FROM edges e
+            WHERE e.src = :me AND e.type = 'WORKED_AT' AND e.extractor IN ('profile', 'user')
+              AND COALESCE(e.props->>'verdict', '') <> 'drop'
+            ORDER BY e.id"""), {"me": me}).mappings():
+        props, stated = r["props"] or {}, r["extractor"] == "user"
+        roles = props.get("roles") or [{"title": props.get("title"), "start": r["valid_from"], "end": r["valid_to"],
+                                        "school": props.get("school"), "source_item_id": r["source_item_id"]}]
+        out += [{"org": r["org"], "title": role.get("title"), "start": _on(role.get("start")),
+                 "end": _on(role.get("end")), "school": bool(role.get("school")),
+                 "via": "you" if stated else role.get("via") or "your resume", "description": role.get("description"),
+                 "source_item_id": role.get("source_item_id"), "stated": stated} for role in roles]
+    return sorted(out, key=lambda h: h["start"] or "", reverse=True)
+
+
+def you(s: Session) -> dict | None:
+    """Your profile as your own panel in the explorer shows it, or None with no owner: where you worked and studied
+    (`history`, each role with its organization's name and the role's own thread when the backbone keeps one), the
+    projects your resume or LinkedIn names, and the records it is read from (cards, newest first)."""
+    from igneous.graph.visibility import visible
+    from igneous.items import cards
+
+    me = identity.self_id(s)
+    if me is None:
+        return None
+    held = history(s, me)
+    orgs = dict(s.execute(text("SELECT id, name FROM nodes WHERE id = ANY(:i)"),
+                          {"i": sorted({h["org"] for h in held})}).all())
+    threads = {(int(r.role_of), r.title, (r.start or "")[:10]): r.id for r in s.execute(text(f"""
+        SELECT n.id, n.props->>'role_of' AS role_of, n.props->>'title' AS title, n.props->>'start' AS start
+        FROM nodes n WHERE n.type = 'Project' AND n.props->>'kind' = 'role' AND {visible('n')}"""))}
+    projects = [dict(r) for r in s.execute(text(f"""
+        SELECT n.id, n.name, n.props->>'start' AS start, n.props->>'end' AS end FROM nodes n
+        WHERE n.type = 'Project' AND n.key LIKE 'profile:%' AND {visible('n')}
+        ORDER BY n.props->>'start' DESC NULLS LAST, n.name""")).mappings()]
+    read = {h["source_item_id"] for h in held if h["source_item_id"]} | set(s.execute(text("""
+        SELECT (p->>'source_item_id')::bigint FROM nodes n, jsonb_array_elements(n.props->'resume_projects') p
+        WHERE n.type = 'Organization' AND p ? 'source_item_id'""")).scalars())
+    found = cards(s, read)
+    newest = s.execute(text("""SELECT id FROM source_items WHERE id = ANY(:i)
+                               ORDER BY occurred_at DESC NULLS LAST, id DESC"""), {"i": sorted(read)}).scalars()
+    return {"history": [{"org": {"id": h["org"], "name": orgs.get(h["org"])}, "title": h["title"], "start": h["start"],
+                         "end": h["end"], "school": h["school"], "via": h["via"], "description": h["description"],
+                         "source": h["source_item_id"],
+                         "thread": threads.get((h["org"], h["title"], h["start"] or ""))} for h in held],
+            "projects": projects,
+            "documents": [found[i] for i in newest if i in found]}
 
 
 def _described(doc, entry: dict) -> str:

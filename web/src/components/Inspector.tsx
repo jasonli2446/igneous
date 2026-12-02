@@ -6,6 +6,7 @@ import EntityInspector from "@/components/EntityInspector";
 import NodeSummary from "@/components/NodeSummary";
 import PersonTopics from "@/components/PersonTopics";
 import ResearchPanel from "@/components/ResearchPanel";
+import YourProfile from "@/components/YourProfile";
 import Sources, { participants } from "@/components/SourceList";
 import { InlineError, Section, Skeleton } from "@/components/ui";
 import { api, type Identity, type LinkAdded, type Thing } from "@/lib/api";
@@ -87,6 +88,8 @@ export default function Inspector({ id, revision, onExpandAction, onCloseAction,
       </header>
 
       <NodeSummary id={node.id} revision={revision} onSelectAction={onSelectAction} onWhyAction={onWhyAction} />
+
+      {node.type === "Person" && node.key === "me" && <YourProfile revision={revision} onSelectAction={onSelectAction} />}
 
       {node.type === "Person" && node.key !== "me" && (
         <PersonTopics id={node.id} revision={revision} onSelectAction={onSelectAction} />

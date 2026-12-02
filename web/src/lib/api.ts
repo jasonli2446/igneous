@@ -39,6 +39,15 @@ export type PersonTopics = {
   person: { id: number; name: string }; since: string; lately: Topic[]; earlier: Topic[];
   more: { lately: number; earlier: number }; records: number;
 };
+/** Your profile (GET /graph/you): each role you held, newest first (`via`: your resume, your LinkedIn, or you;
+ *  `source`: the record that lists it; `thread`: the role's own thread, when the backbone keeps one), the projects your
+ *  resume or LinkedIn names, and the records it is read from. */
+export type YourProfile = {
+  history: { org: { id: number; name: string | null }; title: string | null; start: string | null; end: string | null;
+    school: boolean; via: string; description: string | null; source: number | null; thread: number | null }[];
+  projects: { id: number; name: string; start: string | null; end: string | null }[];
+  documents: SourceCard[];
+};
 export type NodeSummary = {
   summary: string;
   highlights: { id: number; name: string; type: string; category: string | null; why: string }[];
@@ -444,6 +453,7 @@ export const api = {
   node: (id: number, signal?: AbortSignal) => get<NodeDetail>(`/graph/node/${id}`, {}, signal),
   nodeSummary: (id: number, signal?: AbortSignal) => get<NodeSummary>(`/graph/node/${id}/summary`, {}, signal),
   /** What you talk about with a person (anyone but you). */
+  you: (signal?: AbortSignal) => get<YourProfile>("/graph/you", {}, signal),
   nodeTopics: (id: number, signal?: AbortSignal) => get<PersonTopics>(`/graph/node/${id}/topics`, {}, signal),
   /** A topic's records, newest first, `limit` from `offset`. */
   topicItems: (id: number, key: string, offset: number, limit = 5, signal?: AbortSignal) =>
