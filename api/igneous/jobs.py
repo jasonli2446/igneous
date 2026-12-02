@@ -1,14 +1,15 @@
 """Jobs: syncs, imports and pipeline runs, started from the Sources page, the command line or the scheduled sync.
 
 State lives in the `jobs` table, so a page reload or an API restart still shows what happened, and a partial unique
-index allows one running job per source, whoever started it. Each job records its owner, the host and process running
-it: a job left running by a process that died is marked failed (`fail_interrupted`: before any job starts, when the
-API or the scheduled sync starts, and when the Sources page reads the jobs), while one another live process runs is
-left alone, and a job stopped where it runs (Ctrl-C on a command) is marked failed as it stops. `start` runs a job in
-a daemon thread and returns it as it started, running, whatever the thread has done since; `run` runs it in the caller
-and returns it finished; `call` runs it in the caller as if the caller ran the runner itself, returning what it
-returns and raising what it raises, for a command that reports the outcome itself. Each has its own Session; progress
-is written at most once a second.
+index allows one running job per source, whoever started it. Each job records its owner, the host and process
+running it: a job left running by a process that died is marked failed (`fail_interrupted`: before any job starts,
+when the API or the scheduled sync starts, and when the Sources page reads the jobs), while one another live process
+runs is left alone, and a job stopped where it runs (Ctrl-C on a command) is marked failed as it stops. No sync or
+import starts for a source this database takes nothing from (`sources.refused`: the persona never shares a database
+with other records), whoever starts it. `start` runs a job in a daemon thread and returns it as it started, running,
+whatever the thread has done since; `run` runs it in the caller and returns it finished; `call` runs it in the
+caller as if the caller ran the runner itself, returning what it returns and raising what it raises, for a command
+that reports the outcome itself. Each has its own Session; progress is written at most once a second.
 """
 import json
 import os
@@ -99,11 +100,17 @@ def latest_by_source(s: Session) -> dict[str, dict]:
 
 def _create(kind: str, source: str, account: str | None, session_factory) -> dict:
     """The job's row as inserted, running and owned by this process (JobBusy if a live process runs a job for
-    `source`; one whose process died is failed first, and holds its source no longer)."""
+    `source`; one whose process died is failed first, and holds its source no longer). A sync or an import of a source
+    this database takes nothing from raises persona.load.Refused, and no row is made."""
+    from igneous.persona.load import Refused
+    from igneous.sources import refused
+
     job_id = uuid.uuid4().hex[:12]
     _MINE.add(job_id)  # before the row exists, so no other thread takes it for a dead process's job
     try:
         with session_factory() as s:
+            if kind in ("sync", "import") and (why := refused(s, source)):
+                raise Refused(why)
             fail_interrupted(s)
             row = s.execute(text("""INSERT INTO jobs (id, kind, source, account, owner_host, owner_pid)
                                     VALUES (:i, :k, :s, :a, :h, :p) RETURNING *"""),
