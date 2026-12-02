@@ -180,7 +180,8 @@ in a fresh session before recording: times depend on the model and on the warm c
   cards fold into one person; the resume and LinkedIn are the backbone.
 - **Structure found, not configured:** trips, classes, jobs and projects from activity bursts, course codes, repos and
   recurring events; a persistent registry keeps them stable across rebuilds; classes and projects sit under the
-  school or employer they belong to; course codes are whole identifiers (CS 341 is not ENVS 341).
+  school or employer they belong to; course codes are whole identifiers (CS 341 is not ENVS 341), and a class is one
+  thread with its project and its demo day as its parts (CS 481 holds Harborline).
 - **People done right:** who took part comes from group chats and attendance; people judged relative to a thread's
   core (a passing mention next to people who talk about it constantly is dropped); automated senders and bots are
   never people.
