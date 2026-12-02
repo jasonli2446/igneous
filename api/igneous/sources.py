@@ -10,7 +10,6 @@ This module stays light (the CLI imports it to list the sources): Google, the mo
 inside the functions that use them.
 """
 import glob
-import json
 import os
 import sqlite3
 import sys
@@ -26,6 +25,7 @@ from igneous import source_catalog
 from igneous.config import settings
 from igneous.connectors import ai_chats, apple_notes, imessage, mac_contacts, macos
 from igneous.connectors.base import Connector, first_day_elsewhere
+from igneous.connectors.ical import EXPORT, FEED
 from igneous.parsers import MAX_DOCUMENT_BYTES
 
 Progress = Callable[..., None]  # progress(dict, force=False), as jobs.Progress
@@ -130,6 +130,20 @@ def _github(s: Session, account: str | None, opts: SyncOptions) -> list[tuple[st
     return [(name, lambda name=name: connector(name)) for name in names]
 
 
+def _calendar_feed(s: Session, account: str | None, opts: SyncOptions) -> list[tuple[str, Callable[[], Connector]]]:
+    from igneous.connectors import calendar_feed, secrets
+
+    names = [account] if account else secrets.accounts(s, calendar_feed.PROVIDER)
+    if not names:
+        raise SetupNeeded("No calendar feed saved yet: paste its link on the Sources page or run "
+                          "`igneous connect calendar-feed`.")
+
+    def connector(name: str) -> Connector:
+        name, url = secrets.load(s, calendar_feed.PROVIDER, name)
+        return calendar_feed.CalendarFeedConnector(url, name)
+    return [(name, lambda name=name: connector(name)) for name in names]
+
+
 def _local(make: Callable[[SyncOptions], Connector]) -> Builder:
     """A source on this computer: one connector, under the account "default"."""
     def build(s: Session, account: str | None, opts: SyncOptions) -> list[tuple[str, Callable[[], Connector]]]:
@@ -201,7 +215,22 @@ SOURCES: list[dict] = [
                "Give it read-only access (Contents, Issues, Pull requests: Read) to the repositories you want.",
                "Paste it below. It is stored encrypted on this computer and never shown again. When it expires, "
                "paste a new one the same way: a token for the same account replaces the old one."],
-     "cli": "igneous connect github && igneous sync github", "build": _github, "options": set()},
+     "cli": "igneous connect github && igneous sync github", "build": _github, "options": set(),
+     "provider": "github", "connect": "Save a read-only GitHub token to connect."},
+    {"id": "calendar_feed", "kind": "remote", "name": "Calendar feeds", "group": "Connected accounts",
+     "reads": "Every event on a calendar you subscribe to by its link: Canvas's Calendar Feed (your assignments, "
+              "their due dates and your courses' events, with no API token), a school timetable, or a calendar you "
+              "publish from Outlook or Apple Calendar. Titles, times, descriptions, places and each event's own link, "
+              "a year ahead (read-only).",
+     "steps": ["In Canvas open Calendar, choose Calendar Feed (bottom right) and copy the link. Any calendar's iCal "
+               "(.ics) or webcal:// link works the same way.",
+               "Paste it below with a name for it, such as Canvas. The link is stored encrypted on this computer and "
+               "never shown again: anyone who has it can read the calendar. Saving a link under the same name "
+               "replaces it.",
+               "Sync now reads it, and every sync reads it again. A course code in an event's title (\"Homework 3 "
+               "[CSDS 395]\") puts the event under its class once you Rebuild."],
+     "cli": "igneous connect calendar-feed Canvas && igneous sync calendar_feed", "build": _calendar_feed,
+     "options": set(), "provider": "calendar_feed", "connect": "Paste a calendar's feed link to connect."},
     {"id": "chatgpt", "kind": "import", "name": "ChatGPT export", "group": "Exports you upload",
      "reads": "Your ChatGPT conversation history from OpenAI's data export: your messages and ChatGPT's written "
               "replies (images, code runs and tool output are skipped), one entry per conversation per day (the day "
@@ -328,16 +357,19 @@ SOURCES: list[dict] = [
 ]
 # The persona's records are stored under the sources its exports come through (its Takeout calendar as gcal).
 PERSONA_STORED = ("email", "fs", *source_catalog.of_connector("takeout"), "gcal", "linkedin", "ai_chats", "vcard")
-# Records an export stores under another source, as that source stores them (Takeout's calendar events are Google
-# Calendar's): source -> the Takeout product its records from the export name. They count for the export. Takeout's
-# contacts are a contacts export's cards (vcard), the same record however a card came, and count there.
-VIA_TAKEOUT = {"gcal": "Calendar"}
+# Records an entry stores under another source, as that source stores them (Takeout's calendar events and a calendar
+# feed's are Google Calendar's, connectors/ical.py): entry -> {source: the product its records name}. They count for
+# the entry, not for the source's own. Takeout's contacts are a contacts export's cards (vcard), the same record however
+# a card came, and count there.
+STORED_AS = {"takeout": {"gcal": EXPORT}, "calendar_feed": {"gcal": FEED}}
 # The IGNEOUS_LLM_SOURCES ids that cover all of the persona.
 PERSONA_IDS = "email,fs,takeout,gcal,linkedin,ai_chats,vcard"
 BY_ID = {s["id"]: s for s in SOURCES}
 SYNCABLE = tuple(s["id"] for s in SOURCES if "build" in s)  # in page order
 IMPORT_TOOL = {"chatgpt", "gemini", "claude_ai"}  # raw_meta.tool values stored under source 'ai_chats'
-MODEL_ID = {"chatgpt": "ai_chats", "claude_ai": "ai_chats"}  # the IGNEOUS_LLM_SOURCES id that covers an export
+# The IGNEOUS_LLM_SOURCES id that covers an entry stored under another source's records, and what that id covers.
+MODEL_ID = {"chatgpt": "ai_chats", "claude_ai": "ai_chats", "calendar_feed": "gcal"}
+COVERS = {"ai_chats": "all AI chat history", "gcal": "every calendar's events: Google Calendar's and your feeds'"}
 # The entry whose job imports an AI chat export, by its provider: Gemini's chats are counted with Google Takeout,
 # whose import stores the same items.
 EXPORT_ENTRY = {"chatgpt": "chatgpt", "claude_ai": "claude_ai", "gemini": "takeout"}
@@ -381,7 +413,7 @@ def model_use(sid: str, allowed: frozenset[str]) -> dict:
     else:
         note = (f"Never sent to a hosted model. To allow it, add {mid} to IGNEOUS_LLM_SOURCES"
                 + (" and set IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true" if mid in source_catalog.LOCAL_TEXT else "")
-                + (" (that covers all AI chat history)" if mid != sid else "") + ", then restart the API.")
+                + (f" (that covers {COVERS[mid]})" if mid != sid else "") + ", then restart the API.")
     if sid == "takeout":  # stored with the other AI chats, calendars and cards, not under a takeout_* source
         note += (" Its Gemini chats count as AI chats (ai_chats), its calendar events as Google Calendar's (gcal), its "
                  "contacts as a contacts export's (vcard).")
@@ -470,22 +502,22 @@ def describe(s: Session) -> list[dict]:
     latest_item = dict(s.execute(text("SELECT source, max(updated_at) FROM source_items GROUP BY 1")).all())
     latest_export = dict(s.execute(text("""
         SELECT raw_meta->>'tool', max(updated_at) FROM source_items WHERE source = 'ai_chats' GROUP BY 1""")).all())
-    # Takeout's records stored under another source (VIA_TAKEOUT) count for Takeout, not for that source.
-    via_takeout = {r.source: r for r in s.execute(text("""
-        SELECT source, count(*) FILTER (WHERE ours) AS n, max(updated_at) FILTER (WHERE ours) AS at,
-               max(updated_at) FILTER (WHERE NOT ours) AS own_at
-        FROM (SELECT source, updated_at,
-                     COALESCE(raw_meta->>'product' = CAST(:products AS jsonb)->>source, false) AS ours
-              FROM source_items WHERE source = ANY(:s)) x
-        GROUP BY 1
-    """), {"s": list(VIA_TAKEOUT), "products": json.dumps(VIA_TAKEOUT)})}
+    # Records an entry stores under another source (STORED_AS) count for that entry, not for the source's own.
+    by_product = {(r.source, r.product): r for r in s.execute(text("""
+        SELECT source, raw_meta->>'product' AS product, count(*) AS n, max(updated_at) AS at FROM source_items
+        WHERE source = ANY(:s) GROUP BY 1, 2
+    """), {"s": sorted({value for stored in STORED_AS.values() for value in stored})})}
+    stored_by = {sid: [r for value, product in stored.items() if (r := by_product.get((value, product)))]
+                 for sid, stored in STORED_AS.items()}
+    others = {value: sum(r.n for stored in stored_by.values() for r in stored if r.source == value)
+              for stored in STORED_AS.values() for value in stored}
     states: dict[str, list[tuple[str, object]]] = {}
     for connector, account, updated in s.execute(text("SELECT connector, account, updated_at FROM sync_state")):
         states.setdefault(connector, []).append((account, updated))
     latest = jobs.latest_by_source(s)
     persona_database = persona.is_persona_database(s)
     google_accounts = secrets.accounts(s, "google")
-    github_accounts = secrets.accounts(s, "github")
+    connected = {src["id"]: secrets.accounts(s, src["provider"]) for src in SOURCES if "provider" in src}
     ai_local = sum(n for tool, n in export_counts.items() if tool not in IMPORT_TOOL)
     allowed = llm.allowed_sources()
 
@@ -496,9 +528,11 @@ def describe(s: Session) -> list[dict]:
         row["cli"] = src.get("cli")
         if sid == "takeout":
             count = (sum(n for src_, n in counts.items() if src_.startswith("takeout_")) + export_counts.get("gemini", 0)
-                     + sum(r.n for r in via_takeout.values()))
-        elif sid in via_takeout:
-            count = counts.get(sid, 0) - via_takeout[sid].n
+                     + sum(r.n for r in stored_by[sid]))
+        elif sid in stored_by:
+            count = sum(r.n for r in stored_by[sid])
+        elif sid in others:
+            count = counts.get(sid, 0) - others[sid]
         elif kind == "import" and sid in source_catalog.BY_VALUE:  # stored under its own name: linkedin, vcard
             count = counts.get(sid, 0)
         elif kind == "import":
@@ -520,9 +554,7 @@ def describe(s: Session) -> list[dict]:
         if kind == "import":  # imports have no sync checkpoint: last import = newest item they wrote
             if sid == "takeout":
                 stamps = ([t for k, t in latest_item.items() if k.startswith("takeout_")] + [latest_export.get("gemini")]
-                          + [r.at for r in via_takeout.values()])
-            elif sid in via_takeout:
-                stamps = [via_takeout[sid].own_at]
+                          + [r.at for r in stored_by[sid]])
             else:
                 stamps = [latest_item.get(sid) if sid in source_catalog.BY_VALUE else latest_export.get(sid)]
             last = max((t for t in stamps if t), default=None)
@@ -531,16 +563,16 @@ def describe(s: Session) -> list[dict]:
         if kind == "google":
             by_account = dict(states.get(sid, []))
             accounts = [{"account": a, "last_sync": by_account.get(a)} for a in google_accounts]
-        elif sid == "github":
+        elif sid in connected:
             by_account = dict(states.get(sid, []))
-            accounts = [{"account": a, "last_sync": by_account.get(a)} for a in github_accounts]
+            accounts = [{"account": a, "last_sync": by_account.get(a)} for a in connected[sid]]
         job = latest.get(sid)
         why = refused(s, sid, persona_database)
         status = "ready"
         if why:  # this database takes nothing from it: what it holds came with the persona
             status, message = ("ready" if count else "not_set_up"), why
-        elif sid == "github" and not github_accounts:
-            status, message = "not_set_up", "Save a read-only GitHub token to connect."
+        elif sid in connected and not connected[sid]:
+            status, message = "not_set_up", src["connect"]
         elif kind == "import":
             status = "ready" if count else "not_set_up"
         elif kind == "google" and not google_accounts:
@@ -557,7 +589,7 @@ def describe(s: Session) -> list[dict]:
         row.update(status=status, message=message, items=count, last_sync=last, accounts=accounts,
                    requirements_ok=ok, refused=why is not None,
                    can_sync=sid in SYNCABLE and ok and not why and (kind != "google" or bool(google_accounts))
-                   and (sid != "github" or bool(github_accounts)),
+                   and (sid not in connected or bool(connected[sid])),
                    job=job_view(job) if job else None, model=model_use(sid, allowed))
         out.append(row)
     return out

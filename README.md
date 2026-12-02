@@ -129,7 +129,7 @@ network can reach them.
 ### 5. Open the Sources page and follow it
 
 Open <http://localhost:3000/settings> (**Sources** in the top bar). Every source is one entry, grouped as
-**Connected accounts** (Google, GitHub), **Exports you upload** (ChatGPT, Claude.ai, LinkedIn, Google Takeout, a
+**Connected accounts** (Google, GitHub, calendar feeds such as Canvas's), **Exports you upload** (ChatGPT, Claude.ai, LinkedIn, Google Takeout, a
 contacts export in vCard, with the upload or path box inline) and **On this computer** (Messages, Contacts, Claude Code
 and Codex chats, local files, Apple
 Notes). Each entry says what it reads, shows its status and last sync or import, and lists the steps to connect it.
@@ -220,6 +220,7 @@ scheduled sync or another command is refused: the command says so and exits with
 cd api
 uv run igneous connect google                       # sign in to a Google account (read-only); repeat to add more
 uv run igneous connect github < token.txt           # a read-only GitHub token (or type it at the hidden prompt)
+uv run igneous connect calendar-feed Canvas         # a calendar's feed link (Canvas: Calendar, Calendar Feed)
 uv run igneous disconnect google you@gmail.com      # forget an account's token (also github LOGIN); its items stay
 uv run igneous connect bedrock                      # save the model key (encrypted in data/); disconnect bedrock forgets it
 uv run igneous sync gmail                           # every connected account; `igneous sync --help` lists the sources
