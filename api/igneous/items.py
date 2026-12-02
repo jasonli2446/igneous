@@ -43,6 +43,8 @@ def open_target(source: str, external_id: str, meta: dict | None, occurred_at: d
     if source == "gmail" and external_id:
         url = f"https://mail.google.com/mail/?authuser={_account(meta)}#all/{quote(external_id, safe='')}"
         label = "Open in Gmail"
+    elif source == "gcal" and meta.get("url"):  # a feed's event, with its own link (Canvas's assignment page)
+        url, label = meta["url"], f"Open in {meta.get('feed') or 'its calendar'}"
     elif source == "gcal" and occurred_at:  # htmlLink isn't stored: the day view is the closest stable link
         day = when.record_day(occurred_at, date_only(meta)).replace("-", "/")
         url = f"https://calendar.google.com/calendar/r/day/{day}?authuser={_account(meta)}"
