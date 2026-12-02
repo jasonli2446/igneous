@@ -2,7 +2,8 @@
 use): tokens saved under one key can't be read with another, so the data folder must stay the same (IGNEOUS_DATA_DIR).
 
 - Connector tokens (Google OAuth, GitHub) belong to the database whose records they sync: the `oauth_tokens` table
-  (`save`, `load`, `accounts`, `delete`).
+  (`save`, `load`, `accounts`, `delete`). A persona database stores none, since it takes no records but the
+  persona's (persona/load.py).
 - The hosted model's key belongs to this computer, whatever database a process opens: `data/secrets/<name>`
   (`save_local`, `load_local`, `delete_local`).
 """
@@ -31,7 +32,12 @@ def _fernet() -> Fernet:
 
 
 def save(s: Session, provider: str, account: str, secret: str) -> None:
-    """Encrypt and persist a secret. Callers must never log ``secret``."""
+    """Encrypt and persist a secret. Callers must never log ``secret``. Raises persona.load.Refused in a persona
+    database."""
+    from igneous.persona import load as persona
+
+    if why := persona.refusal(s, provider):
+        raise persona.Refused(why)
     s.execute(text("""
         INSERT INTO oauth_tokens (provider, account, token_enc) VALUES (:p, :a, :t)
         ON CONFLICT (provider, account) DO UPDATE SET token_enc = EXCLUDED.token_enc, updated_at = now()

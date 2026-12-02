@@ -48,7 +48,9 @@ all run `sources.sync`.
 - **Two databases.** `igneous` is the Enron demo corpus: shareable, used for demos and eval.
   `igneous_personal` holds real personal data (Gmail, Calendar, iMessage, Contacts) and must **never** be
   committed, exported, pasted into issues or PRs, or shown in a demo. Select it with
-  `IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_personal`.
+  `IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_personal`. The synthetic persona's
+  `igneous_persona` (`make persona`) is shareable too, and takes nothing but the persona: no other source's sync or
+  import, no account (`persona/load.py` `refusal`).
 - When inspecting personal data, print counts and shapes, not message contents or names.
 - Every source is **read-only**. Model calls go through `api/igneous/llm.py` only, and a prompt carries text only
   from sources `llm.allowed_sources()` returns and names only of nodes `llm.visible_nodes()` returns; everything

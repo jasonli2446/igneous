@@ -23,6 +23,7 @@ from igneous.connectors.email_maildir import MaildirConnector
 from igneous.connectors.imessage import MessagesConnector
 from igneous.db import SessionLocal
 from igneous.main import app
+from igneous.persona.load import Refused
 
 KINDS = {"google", "local", "remote", "import"}
 
@@ -251,12 +252,15 @@ def test_a_command_is_refused_while_its_sources_job_runs(db, monkeypatch, tmp_pa
     linkedin = tmp_path / "linkedin"
     linkedin.mkdir()
     (linkedin / "Connections.csv").write_text("First Name,Last Name,URL\nAda,Lovelace,https://x.test/ada\n")
+    card = tmp_path / "contacts.vcf"
+    card.write_text("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\nTEL:+15550100\r\nEND:VCARD\r\n")
     cases = [(["sync", "fs"], "sync", "fs", "fs is already syncing"),
              (["sync", "gmail", "--account", "me@x.com"], "sync", "gmail", "gmail is already syncing"),
              (["import", "ai-export", str(claude)], "import", "claude_ai", "a claude_ai import is already running"),
              (["import", "ai-export", str(gemini)], "import", "takeout", "a takeout import is already running"),
              (["import", "takeout", str(tmp_path / "Takeout")], "import", "takeout", "a takeout import is"),
              (["import", "linkedin", str(linkedin)], "import", "linkedin", "a linkedin import is already running"),
+             (["import", "vcard", str(card)], "import", "vcard", "a vcard import is already running"),
              (["pipeline"], "pipeline", "pipeline", "the graph is already being built"),
              (["pipeline", "--stage", "resolve"], "pipeline", "pipeline", "the graph is already being built"),
              (["extract", "--limit", "1"], "pipeline", "pipeline", "the graph is already being built"),
@@ -462,3 +466,71 @@ def test_the_page_describes_what_the_build_does():
     assert all(box in email["reads"] for box in sources.DEMO_MAILBOXES)
     assert "Files and Folders" in " ".join(sources.BY_ID["fs"]["steps"])
     assert "--path" not in sources.BY_ID["fs"]["cli"].split(" (")[0]  # the default command reads the configured folders
+
+
+def as_persona_database(s) -> None:
+    """This test's database as the persona's: it holds the persona's mailbox."""
+    from igneous.persona import formats
+
+    s.execute(text("INSERT INTO source_items (source, external_id, content_hash) VALUES ('email', :e, 'h')"),
+              {"e": f"{formats.MAILBOX}/cur/1"})
+
+
+def test_a_persona_database_takes_nothing_but_the_persona(db, monkeypatch, tmp_path):
+    """The persona never shares a database with other records (persona/load.py): in a persona database no other
+    source's sync or import starts, from the page, a command or the scheduled sync, and no account is stored. The
+    Sources page shows what came with the persona as ready, whatever this computer's own setup, and gives one reason
+    for every other source."""
+    from igneous.connectors import github
+
+    as_persona_database(db)
+    db.execute(text("INSERT INTO source_items (source, external_id, content_hash) VALUES ('fs', 'notes.md', 'h')"))
+    monkeypatch.setattr(sources, "check_requirements", lambda sid: (True, None))  # as if your own folders were set up
+    monkeypatch.setattr(sources, "sync", lambda *a, **k: pytest.fail("a source synced into the persona's database"))
+    monkeypatch.setattr(sources, "run_pipeline", lambda s, progress: {})
+    monkeypatch.setattr(github, "account_for", lambda token: "octo")
+    rows = {r["id"]: r for r in sources.describe(db)}
+    why = rows["fs"]["message"]
+    assert "synthetic persona's database" in why and "point IGNEOUS_DATABASE_URL at your own database" in why
+    assert (rows["fs"]["status"], rows["fs"]["refused"], rows["fs"]["can_sync"]) == ("ready", True, False)
+    assert (rows["gmail"]["status"], rows["gmail"]["refused"], rows["gmail"]["message"]) == ("not_set_up", True, why)
+    assert rows["takeout"]["refused"] and rows["takeout"]["message"] == why
+    assert not rows["persona"]["refused"]
+    # The page: Sync now, an import, a Google or GitHub account.
+    card = tmp_path / "contacts.vcf"
+    card.write_text("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\nTEL:+15550100\r\nEND:VCARD\r\n")
+    client = TestClient(app)
+    for answer in (client.post("/sources/fs/sync"), client.post("/import/vcard", json={"path": str(card)}),
+                   client.post("/sources/github/token", json={"token": "github_pat_x"})):
+        assert (answer.status_code, answer.json()["detail"]) == (422, why)
+    google = client.get("/sources/google/connect", follow_redirects=False)
+    assert google.status_code in (302, 307) and "connect_error=" in google.headers["location"]
+    # A command.
+    for command, given in ((["sync", "fs"], None), (["connect", "github"], "github_pat_x\n"),
+                           (["import", "vcard", str(card)], None)):
+        result = CliRunner().invoke(cli, command, input=given)
+        assert result.exit_code == 1 and why in said(result), (command, result.output)
+    with pytest.raises(Refused):
+        secrets.save(db, "google", "me@x.com", "token")
+    assert secrets.accounts(db, "google") == secrets.accounts(db, "github") == []
+    # The scheduled sync.
+    assert schedule.run(db)["fs"] == {"skipped": why}
+    assert db.execute(text("SELECT count(*) FROM jobs WHERE kind <> 'pipeline'")).scalar() == 0  # none started
+    assert db.execute(text("SELECT count(*) FROM source_items")).scalar() == 2
+    # The persona's own sync still starts there.
+    assert jobs.run("sync", "persona", lambda s, progress: {"inserted": 0})["status"] == "succeeded"
+
+
+def test_the_persona_goes_only_into_a_database_of_its_own(db, monkeypatch):
+    """Beside other records the persona's entry says why it can't be synced, and nothing starts it."""
+    db.execute(text("INSERT INTO source_items (source, external_id, content_hash) VALUES ('gmail', 'm1', 'h')"))
+    monkeypatch.setattr(sources, "check_requirements", lambda sid: (True, None))
+    rows = {r["id"]: r for r in sources.describe(db)}
+    assert rows["persona"]["refused"] and not rows["persona"]["can_sync"]
+    assert "never beside other records" in rows["persona"]["message"]
+    assert not rows["gmail"]["refused"] and not rows["takeout"]["refused"]
+    answer = TestClient(app).post("/sources/persona/sync")
+    assert answer.status_code == 422 and "never beside other records" in answer.json()["detail"]
+    with pytest.raises(Refused):
+        jobs.start("sync", "persona", lambda s, progress: pytest.fail("the persona synced beside other records"))
+    assert db.execute(text("SELECT count(*) FROM jobs")).scalar() == 0

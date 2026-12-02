@@ -312,7 +312,8 @@ SOURCES: list[dict] = [
                "Point the API at it: set IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/"
                "igneous_persona in api/.env (or the API's environment) and restart the API.",
                "Sync now reads data/persona into this database again. It refuses a database that holds anything "
-               "else, so the persona never mixes with your data or the Enron demo."],
+               "else, and this database takes nothing but the persona, so the persona never mixes with your data or "
+               "the Enron demo."],
      "cli": "make persona (igneous persona generate ../data/persona, then igneous sync persona)",
      "build": _persona, "options": {"path"}},
 ]
@@ -332,6 +333,14 @@ MODEL_ID = {"chatgpt": "ai_chats", "claude_ai": "ai_chats"}  # the IGNEOUS_LLM_S
 # whose import stores the same items.
 EXPORT_ENTRY = {"chatgpt": "chatgpt", "claude_ai": "claude_ai", "gemini": "takeout"}
 _OPTION_FLAG = {"path": "--path", "mailboxes": "--mailbox", "since_days": "--since-days", "all_mail": "--all-mail"}
+
+
+def refused(s: Session, source_id: str, persona_database: bool | None = None) -> str | None:
+    """Why this session's database takes nothing from the source `source_id`, neither its records nor an account's
+    credentials, or None: the persona never shares a database with other records (persona/load.py `refusal`)."""
+    from igneous.persona import load as persona
+
+    return persona.refusal(s, source_id, persona_database)
 
 
 def labels() -> dict[str, str]:
@@ -465,6 +474,7 @@ def describe(s: Session) -> list[dict]:
     for connector, account, updated in s.execute(text("SELECT connector, account, updated_at FROM sync_state")):
         states.setdefault(connector, []).append((account, updated))
     latest = jobs.latest_by_source(s)
+    persona_database = persona.is_persona_database(s)
     google_accounts = secrets.accounts(s, "google")
     github_accounts = secrets.accounts(s, "github")
     ai_local = sum(n for tool, n in export_counts.items() if tool not in IMPORT_TOOL)
@@ -516,8 +526,11 @@ def describe(s: Session) -> list[dict]:
             by_account = dict(states.get(sid, []))
             accounts = [{"account": a, "last_sync": by_account.get(a)} for a in github_accounts]
         job = latest.get(sid)
+        why = refused(s, sid, persona_database)
         status = "ready"
-        if sid == "github" and not github_accounts:
+        if why:  # this database takes nothing from it: what it holds came with the persona
+            status, message = ("ready" if count else "not_set_up"), why
+        elif sid == "github" and not github_accounts:
             status, message = "not_set_up", "Save a read-only GitHub token to connect."
         elif kind == "import":
             status = "ready" if count else "not_set_up"
@@ -529,10 +542,12 @@ def describe(s: Session) -> list[dict]:
             status, message = "not_set_up", None
         if job and job["status"] == "running":
             status, message = "syncing", None
-        elif job and job["status"] == "failed" and kind in ("google", "local", "remote") and (kind != "google" or google_accounts):
+        elif job and job["status"] == "failed" and kind in ("google", "local", "remote") and not why \
+                and (kind != "google" or google_accounts):
             status, message = "needs_attention", job["error"]
         row.update(status=status, message=message, items=count, last_sync=last, accounts=accounts,
-                   requirements_ok=ok, can_sync=sid in SYNCABLE and ok and (kind != "google" or bool(google_accounts))
+                   requirements_ok=ok, refused=why is not None,
+                   can_sync=sid in SYNCABLE and ok and not why and (kind != "google" or bool(google_accounts))
                    and (sid != "github" or bool(github_accounts)),
                    job=job_view(job) if job else None, model=model_use(sid, allowed))
         out.append(row)

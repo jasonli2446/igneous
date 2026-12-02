@@ -242,10 +242,15 @@ async def import_vcard(request: Request):
 
 
 def _start_job(kind: str, source: str, runner, account: str | None = None):
+    """Start the job: 409 while `source` runs one, 422 when this database takes nothing from it (the persona's)."""
+    from igneous.persona.load import Refused
+
     try:
         return sources.job_view(jobs.start(kind, source, runner, account))
     except jobs.JobBusy as e:
         raise HTTPException(409, str(e)) from e
+    except Refused as e:
+        raise HTTPException(422, str(e)) from e
 
 
 @app.post("/sources/{source_id}/sync")
@@ -272,9 +277,14 @@ def _back_to_sources(**params: str) -> RedirectResponse:
 
 
 @app.get("/sources/google/connect")
-def google_connect(request: Request):
+def google_connect(request: Request, s: Session = Depends(get_session)):
     """Redirect to Google's consent screen; Google sends the browser back to /sources/google/callback. Without an
-    OAuth client file, back to the Sources page with what to do."""
+    OAuth client file, or in a database that stores no account (the persona's), back to the Sources page with what to
+    do."""
+    from igneous.persona import load as persona
+
+    if why := persona.refusal(s, "google"):
+        return _back_to_sources(connect_error=why)
     try:
         url = sources.google_authorization_url(str(request.url_for("google_callback")))
     except FileNotFoundError:
@@ -317,14 +327,16 @@ class GithubToken(BaseModel):
 @app.post("/sources/github/token")
 def github_token(body: GithubToken, s: Session = Depends(get_session)):
     """Store a fine-grained read-only token encrypted at rest; it is never returned or logged. A token for an account
-    that already has one replaces it."""
+    that already has one replaces it. 422 for a token GitHub refuses, or in a database that stores no account (the
+    persona's)."""
     from igneous.connectors.github import GithubError, account_for
+    from igneous.persona.load import Refused
 
     try:
         login = account_for(body.token)
-    except GithubError as e:
+        secrets.save(s, "github", login, body.token.strip())
+    except (GithubError, Refused) as e:
         raise HTTPException(422, str(e)) from e
-    secrets.save(s, "github", login, body.token.strip())
     return {"stored": True, "account": login}
 
 
