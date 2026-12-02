@@ -10,7 +10,7 @@ from urllib.parse import quote
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi import Path as PathParam
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
@@ -27,7 +27,7 @@ from igneous.graph.find import find
 from igneous.graph.history import commitments
 from igneous.graph.person_topics import TopicGone, person_topics, topic_items
 from igneous.graph.summary import summarize
-from igneous.graph.traversal import expand, explain, view
+from igneous.graph.traversal import expand, explain, names, view
 from igneous.items import router as items_router
 from igneous.llm import LLMDisabled, ProviderError, ProviderUnavailable, model_status
 from igneous.rag import qa
@@ -38,12 +38,15 @@ from igneous.timeline import timeline
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    """Refuse to serve a database whose schema isn't the code's; fail the running jobs whose process died, and remove
-    the uploads they left."""
+    """Refuse to serve a database whose schema isn't the code's; fail the running jobs and research whose process
+    died, and remove the uploads they left."""
+    from igneous.agent import research
+
     if problem := schema_status():
         raise RuntimeError(problem)
     with SessionLocal() as s:
         jobs.fail_interrupted(s)
+        research.fail_interrupted(s)
     uploads.sweep()
     yield
 
@@ -387,6 +390,60 @@ def ask(body: AskBody, s: Session = Depends(get_session)):
         raise HTTPException(503, str(e)) from e
     except ProviderError as e:
         raise HTTPException(502, str(e)) from e
+
+
+class ResearchBody(BaseModel):
+    """What to research: a question in your words, or a person, project or organization by node_id ("Brief me")."""
+    question: str | None = Field(None, min_length=1, max_length=2000, pattern=r"\S")
+    node_id: int | None = Field(None, ge=1)
+
+    @model_validator(mode="after")
+    def _one(self):
+        if (self.question is None) == (self.node_id is None):
+            raise ValueError("give a question or a node_id")
+        return self
+
+
+@app.post("/research")
+def start_research(body: ResearchBody):
+    """Brief me: the research agent reads the graph through the MCP tools (at most 12 model turns, 30 tool calls, 200k
+    tokens and two minutes), then writes who is involved and how, what happened when and what is still open, every
+    statement citing records it read (igneous/agent/). On `question`, or on the person, project or organization
+    `node_id`, asked by its name when a record the model may read names it. Answers at once with the run: a briefing
+    already made for this question on this graph (`cached`), the run under way for it, or a new one in the background.
+    Poll GET /research/{id}: its `trace` grows step by step. 404 for no such node; 422 for another type of node, or
+    when no source is opted in to the hosted model (none at all, or none that names the node); 503 when the model is
+    off or has no key."""
+    from igneous.agent import research
+
+    try:
+        if body.node_id is None:
+            return research.start(body.question)
+        with SessionLocal() as s:
+            question = research.question_about(s, body.node_id)
+        return research.start(question)
+    except (research.NothingShared, research.NotBriefable) as e:
+        raise HTTPException(422, str(e)) from e
+    except ProviderUnavailable as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@app.get("/research/{run_id}")
+def get_research(run_id: str = PathParam(min_length=1, max_length=64), s: Session = Depends(get_session)):
+    """A research run: `status` (running, succeeded, incomplete, failed), its `trace` so far, and once it finishes
+    the `report` (summary, people, timeline, open_items, each entry with `cites`; `sources`, the records cited;
+    `checked`), `cards` (the records cited, as lists show them, to View and Open) and `usage`. `error` says why it
+    failed, or why an incomplete run's briefing covers only part of the research (the model failed partway). 404 for
+    an unknown id."""
+    from igneous.agent import research
+    from igneous.items import cards
+
+    run = research.get(s, run_id)
+    if run is None:
+        raise HTTPException(404, "No such research run")
+    cited = [x["item_id"] for x in (run["report"] or {}).get("sources") or []]
+    found = cards(s, cited, names(s)) if cited else {}
+    return {**run, "cards": [found[i] for i in cited if i in found]}
 
 
 @app.get("/ask/suggestions")

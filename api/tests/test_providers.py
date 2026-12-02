@@ -7,7 +7,14 @@ import httpx2
 import pytest
 
 from igneous import llm, providers
-from igneous.providers import BedrockProvider, LLMDisabled, ProviderError, ProviderUnavailable, accepts_effort
+from igneous.providers import (
+    BedrockProvider,
+    LLMDisabled,
+    ProviderError,
+    ProviderTimeout,
+    ProviderUnavailable,
+    accepts_effort,
+)
 
 SONNET = "us.anthropic.claude-sonnet-5-5"
 HAIKU_4_5 = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
@@ -85,6 +92,20 @@ def test_the_sdk_is_the_only_retry_layer(bedrock, monkeypatch):
     assert client.max_retries == 3
 
 
+def test_a_caller_with_a_time_budget_bounds_each_call(bedrock):
+    """A timeout bounds each attempt, retries replace IGNEOUS_HOSTED_RETRIES for that call only, and running out of
+    time is ProviderTimeout, a kind of ProviderUnavailable."""
+    messages = bedrock.connect(_reply("{}"), anthropic.APITimeoutError(request=REQUEST))
+    client, copies = bedrock._instance, []
+    bedrock._instance = SimpleNamespace(messages=messages, with_options=lambda **o: copies.append(o) or client)
+    bedrock.chat([{"role": "user", "content": "U"}], timeout=90, retries=1)
+    assert messages.sent[0]["timeout"] == 90 and copies == [{"max_retries": 1}]
+    with pytest.raises(ProviderTimeout, match="didn't answer in time"):
+        bedrock.tool_turn("S", [{"role": "user", "content": "q"}], [FIND], timeout=30, retries=0)
+    assert messages.sent[1]["timeout"] == 30 and copies == [{"max_retries": 1}, {"max_retries": 0}]
+    assert issubclass(ProviderTimeout, ProviderUnavailable)
+
+
 @pytest.mark.parametrize(("outcome", "error", "words"), [
     (_reply(stop="refusal"), ProviderError, "declined"),
     (_reply("{", stop="max_tokens"), ProviderError, "cut off"),
@@ -127,7 +148,8 @@ def test_structured_parses_json_and_rejects_anything_else(monkeypatch):
                         {"type": "object"}, {"max_tokens": 4000, "effort": "low", "model": HAIKU_4_5})
     for _ in range(2):
         with pytest.raises(ProviderError, match="JSON"):
-            llm.structured("extract", "body", {"type": "object"})
+            llm.structured("extract", "body", {"type": "object"}, timeout=90, retries=1)
+    assert calls[1][2] == {"max_tokens": 4000, "effort": "low", "model": None, "timeout": 90, "retries": 1}
 
 
 def test_module_functions_reach_the_configured_models(monkeypatch):
@@ -141,6 +163,9 @@ def test_module_functions_reach_the_configured_models(monkeypatch):
         def chat(self, messages, schema=None, **options):
             return providers.ChatResult(json.dumps({"options": options}), {})
 
+        def tool_turn(self, system, messages, tools, **options):
+            return providers.TurnResult([{"type": "text", "text": system}], "end_turn", options)
+
     monkeypatch.setattr(providers, "_embedder", Fake)
     monkeypatch.setattr(providers, "_reranker", Fake)
     monkeypatch.setattr(providers, "_chat_model", Fake)
@@ -148,6 +173,79 @@ def test_module_functions_reach_the_configured_models(monkeypatch):
     assert providers.rerank("q", ["short", "longer"]) == [5.0, 6.0]
     assert json.loads(providers.chat([{"role": "user", "content": "hi"}], max_tokens=12).text) == {
         "options": {"max_tokens": 12}}
+    turn = providers.tool_turn("S", [{"role": "user", "content": "hi"}], [], timeout=5)
+    assert turn.text == "S" and turn.usage == {"timeout": 5}
+
+
+FIND = {"name": "find", "description": "a name to nodes", "input_schema": {
+    "type": "object", "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 200}}, "required": ["name"]}}
+
+
+def _turn(*blocks, stop="tool_use", **usage):
+    return SimpleNamespace(stop_reason=stop, content=list(blocks),
+                           usage=anthropic.types.Usage(input_tokens=5, output_tokens=7, **usage))
+
+
+def test_a_tool_turn_sends_strict_tools_and_leaves_the_choice_to_the_model(bedrock):
+    """Every tool strict, its schema made to fit strict tool use (bounds move into the description), tool_choice auto
+    (current models refuse a forced choice), effort where the model takes it; the turn's blocks come back as sent, the
+    thinking block's signature included, for the caller to append unchanged."""
+    thinking = anthropic.types.ThinkingBlock(type="thinking", thinking="", signature="opaque-signature")
+    call = anthropic.types.ToolUseBlock(type="tool_use", id="toolu_1", name="find", input={"name": "Dana"})
+    said = anthropic.types.TextBlock(type="text", text="Looking her up.")
+    sent = bedrock.connect(_turn(thinking, said, call, cache_read_input_tokens=3), _turn(said, stop="end_turn")).sent
+    history = [{"role": "user", "content": "Brief me on Dana"}]
+    turn = bedrock.tool_turn("S", history, [FIND], max_tokens=99, timeout=42)
+    assert sent[0] == {"model": SONNET, "max_tokens": 99, "system": "S", "messages": history,
+                       "tools": [{"name": "find", "description": "a name to nodes", "strict": True, "input_schema": {
+                           "type": "object", "properties": {"name": {"type": "string",
+                                                                     "description": "{minLength: 1, maxLength: 200}"}},
+                           "required": ["name"], "additionalProperties": False}}],
+                       "tool_choice": {"type": "auto"}, "output_config": {"effort": "medium"}, "timeout": 42}
+    assert turn.content == [{"type": "thinking", "thinking": "", "signature": "opaque-signature"},
+                            {"type": "text", "text": "Looking her up."},
+                            {"type": "tool_use", "id": "toolu_1", "name": "find", "input": {"name": "Dana"}}]
+    assert turn.text == "Looking her up." and turn.tool_calls == [turn.content[2]] and turn.stop_reason == "tool_use"
+    assert turn.usage == {"input_tokens": 5, "output_tokens": 7, "cache_read_input_tokens": 3}
+    assert bedrock.tool_turn("S", history, [FIND], model=HAIKU_4_5).tool_calls == []
+    assert "output_config" not in sent[1] and "timeout" not in sent[1] and sent[1]["model"] == HAIKU_4_5
+
+
+@pytest.mark.parametrize("stop", ["max_tokens", "refusal", "end_turn"])
+def test_a_tool_turn_comes_back_whatever_stopped_it(bedrock, stop):
+    bedrock.connect(_turn(anthropic.types.TextBlock(type="text", text="partial"), stop=stop))
+    assert bedrock.tool_turn("S", [{"role": "user", "content": "q"}], [FIND]).stop_reason == stop
+
+
+def test_a_tool_turn_fails_as_a_chat_call_does(bedrock):
+    bedrock.connect(_status(anthropic.RateLimitError, 429), _status(anthropic.BadRequestError, 400))
+    with pytest.raises(ProviderUnavailable, match="rate-limiting"):
+        bedrock.tool_turn("S", [{"role": "user", "content": "q"}], [FIND])
+    with pytest.raises(ProviderError, match="rejected"):
+        bedrock.tool_turn("S", [{"role": "user", "content": "q"}], [FIND])
+
+
+def test_agent_turn_reaches_the_provider_with_its_options(monkeypatch):
+    calls = []
+
+    def tool_turn(system, messages, tools, **options):
+        calls.append((system, messages, tools, options))
+        return providers.TurnResult([], "end_turn", {})
+
+    monkeypatch.setattr(llm, "tool_turn", tool_turn)
+    llm.agent_turn("S", [{"role": "user", "content": "q"}], [FIND], timeout=30, retries=0)
+    assert calls == [("S", [{"role": "user", "content": "q"}], [FIND],
+                      {"max_tokens": 16000, "effort": "medium", "model": None, "timeout": 30, "retries": 0})]
+
+
+def test_unavailable_says_why_no_hosted_call_can_be_made(monkeypatch):
+    monkeypatch.setattr(providers.settings, "llm_enabled", False)
+    assert "IGNEOUS_LLM_ENABLED" in providers.unavailable()
+    monkeypatch.setattr(providers.settings, "llm_enabled", True)
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    assert "no Bedrock key" in providers.unavailable()
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "dummy-not-a-real-token")
+    assert providers.unavailable() is None and llm.unavailable is providers.unavailable
 
 
 def test_the_key_comes_from_the_environment_else_from_what_connect_saved(monkeypatch):

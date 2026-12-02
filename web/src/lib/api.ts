@@ -194,6 +194,42 @@ export type AskResult = AskCommon & (
   | { reason?: undefined; answerable: boolean; answer: string; citations: Hit[]; evidence: Hit[] }
 );
 
+// ---- Research ("Brief me": POST /research, GET /research/{id}) ----
+
+/** Why a research run stopped: it had what it needed, a budget ran out (turns, tool calls, tokens, time, or two turns
+ *  in a row that found nothing new), or the model cut it short (a turn past its length, a refusal, a failure). */
+export type ResearchStop = "answered" | "turns" | "tool_calls" | "tokens" | "time" | "unproductive" | "max_tokens"
+  | "refusal" | "model_error";
+/** One step of a run's trace, `at` seconds after it started: a model turn, a tool call (with the records it read for
+ *  the first time), why the research stopped, and the briefing written. */
+export type ResearchStep = { at: number } & (
+  | { kind: "turn"; turn: number; say: string | null; calls: number; tokens: number }
+  | { kind: "tool"; turn: number; tool: string; args: Record<string, unknown>; ok: boolean; note: string;
+      read: { item_id: number; title: string | null }[]; seconds: number }
+  | { kind: "stop"; reason: ResearchStop; detail?: string }
+  | { kind: "report"; statements: number; kept: number; dropped: number; invalid_citations: number;
+      records_read: number; records_cited: number }
+);
+/** A briefing: every statement cites (`cites`: item ids) records the agent read. `sources`: the records cited, in the
+ *  order first cited; `checked`: what was kept, and dropped for want of a valid citation. */
+export type Briefing = {
+  summary: { text: string; cites: number[] }[];
+  people: { node_id: number | null; name: string; role: string; cites: number[] }[];
+  timeline: { date: string; event: string; cites: number[] }[];
+  open_items: { item: string; owner: string | null; due: string | null; cites: number[] }[];
+  sources: { item_id: number; source: string; title: string | null; date: string | null }[];
+  checked: { records_read: number; records_cited: number; statements: number; kept: number; dropped: number;
+    invalid_citations: number };
+};
+/** A research run. `cached`: a briefing made earlier on the graph as it is now. `error`: why it failed, or why an
+ *  incomplete briefing covers only part of the research. `cards`: the records cited, as lists show them (GET only). */
+export type ResearchRun = {
+  id: string; question: string; status: "running" | "succeeded" | "incomplete" | "failed";
+  started_at: string; finished_at: string | null; trace: ResearchStep[]; report: Briefing | null;
+  usage: { turns: number; tool_calls: number; stopped: ResearchStop; seconds: number } | null;
+  error: string | null; cached: boolean; cards?: SourceCard[];
+};
+
 // ---- Sources and jobs ----
 
 /** What every import and sync stores, counted. */
@@ -391,6 +427,9 @@ export const api = {
       signal,
     }),
   askSuggestions: (signal?: AbortSignal) => get<string[]>("/ask/suggestions", {}, signal),
+  /** Brief me on a person, project or organization: the briefing made on the graph as it is now, or a run started. */
+  briefMe: (nodeId: number) => send<ResearchRun>("POST", "/research", { node_id: nodeId }),
+  research: (id: string, signal?: AbortSignal) => get<ResearchRun>(`/research/${id}`, {}, signal),
 
   // ---- The graph
   /** The graph's change token, and whether a rebuild is running (a correction made now applies when it publishes). */

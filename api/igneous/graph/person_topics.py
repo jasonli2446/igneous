@@ -617,7 +617,7 @@ def person_topics(s: Session, node_id: int, limit: int = LIMIT, named: dict[str,
     `records` the conversations clustered. A phone number reads as its contact (`named`, traversal.names by default).
     `model(system, user) -> str` is injectable for tests. Raises identity.NotFound, and ValueError when the node is
     not a person or is you."""
-    from igneous.items import CARD_COLS, item_card
+    from igneous.items import cards as cards_of
     from igneous.llm import allowed_sources
 
     found = topics(s, node_id, now)
@@ -630,10 +630,7 @@ def person_topics(s: Session, node_id: int, limit: int = LIMIT, named: dict[str,
     threads = sorted({t.cluster.thread for t in shown if t.cluster.thread is not None})
     thread_names = dict(s.execute(text("SELECT id, name FROM nodes WHERE id = ANY(CAST(:ids AS bigint[]))"),
                                   {"ids": threads}).all()) if threads else {}
-    card_ids = sorted({c.records[i].id for t in shown for i in t.newest[:ITEMS]})
-    cards = {r["id"]: item_card(dict(r), named) for r in s.execute(text(
-        f"SELECT {CARD_COLS} FROM source_items si WHERE si.id = ANY(CAST(:ids AS bigint[]))"),
-        {"ids": card_ids}).mappings()} if card_ids else {}
+    cards = cards_of(s, {c.records[i].id for t in shown for i in t.newest[:ITEMS]}, named)
     group_ids = sorted({c.records[i].group for t in shown for i in t.newest if c.records[i].group is not None})
     groups = {r.id: label(r.name, "Thread", named) for r in s.execute(text(
         "SELECT id, name FROM nodes WHERE id = ANY(CAST(:ids AS bigint[]))"), {"ids": group_ids})} if group_ids else {}
@@ -673,7 +670,7 @@ def topic_items(s: Session, node_id: int, key: str, offset: int = 0, limit: int 
     """A topic's records as cards, newest first (`person_topics` gives its first ITEMS): {items, more}, `limit` of
     them from `offset`. Raises identity.NotFound, ValueError when the node is not a person or is you, and TopicGone
     for a key none of the person's topics has now (the graph changed since)."""
-    from igneous.items import CARD_COLS, item_card
+    from igneous.items import cards as cards_of
 
     found = topics(s, node_id)
     c = found.clustered
@@ -682,8 +679,5 @@ def topic_items(s: Session, node_id: int, key: str, offset: int = 0, limit: int 
         raise TopicGone("That topic isn't there any more: the graph has changed since. Open the person again.")
     ids = [c.records[i].id for i in topic.newest]
     page = ids[offset:offset + limit]
-    named = names(s) if named is None else named
-    cards = {r["id"]: item_card(dict(r), named) for r in s.execute(text(
-        f"SELECT {CARD_COLS} FROM source_items si WHERE si.id = ANY(CAST(:ids AS bigint[]))"),
-        {"ids": page}).mappings()} if page else {}
+    cards = cards_of(s, page, names(s) if named is None else named)
     return {"items": [cards[i] for i in page if i in cards], "more": offset + limit < len(ids)}
