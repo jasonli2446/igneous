@@ -32,14 +32,14 @@ def test_registry_shape():
     ids = [s["id"] for s in sources.SOURCES]
     assert len(ids) == len(set(ids))
     assert {"gmail", "gcal", "gcontacts", "drive", "imessage", "maccontacts", "ai_chats", "fs", "email",
-            "chatgpt", "takeout", "claude_ai", "github"} <= set(ids)
+            "chatgpt", "takeout", "claude_ai", "github", "calendar_feed"} <= set(ids)
     for s in sources.SOURCES:
         assert s["kind"] in KINDS
         assert s["name"] and s["reads"] and s["group"] and s["cli"]
         assert isinstance(s["steps"], list) and s["steps"] and all(isinstance(x, str) for x in s["steps"])
         assert ("build" in s) == (s["kind"] != "import")  # every source you sync builds its own connector
-    assert sources.SYNCABLE == ("gmail", "gcal", "gcontacts", "drive", "github", "imessage", "maccontacts",
-                                "ai_chats", "fs", "notes", "email", "persona")
+    assert sources.SYNCABLE == ("gmail", "gcal", "gcontacts", "drive", "github", "calendar_feed", "imessage",
+                                "maccontacts", "ai_chats", "fs", "notes", "email", "persona")
 
 
 def test_every_local_source_builds_its_connector_with_the_shared_defaults(db, monkeypatch, tmp_path):
@@ -62,6 +62,8 @@ def test_account_sources_need_an_account_and_build_one_connector_per_account(db,
         sources.BY_ID["gmail"]["build"](db, None, sources.SyncOptions())
     with pytest.raises(sources.SetupNeeded, match="connect github"):
         sources.BY_ID["github"]["build"](db, None, sources.SyncOptions())
+    with pytest.raises(sources.SetupNeeded, match="connect calendar-feed"):
+        sources.BY_ID["calendar_feed"]["build"](db, None, sources.SyncOptions())
     secrets.save(db, "google", "a@x.com", "{}")
     secrets.save(db, "google", "b@y.com", "{}")
     secrets.save(db, "github", "octo", "github_pat_" + "x" * 30)
@@ -501,7 +503,8 @@ def test_a_persona_database_takes_nothing_but_the_persona(db, monkeypatch, tmp_p
     card.write_text("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Ada Lovelace\r\nTEL:+15550100\r\nEND:VCARD\r\n")
     client = TestClient(app)
     for answer in (client.post("/sources/fs/sync"), client.post("/import/vcard", json={"path": str(card)}),
-                   client.post("/sources/github/token", json={"token": "github_pat_x"})):
+                   client.post("/sources/github/token", json={"token": "github_pat_x"}),
+                   client.post("/sources/calendar_feed/feeds", json={"name": "Canvas", "url": "https://x.test/f.ics"})):
         assert (answer.status_code, answer.json()["detail"]) == (422, why)
     google = client.get("/sources/google/connect", follow_redirects=False)
     assert google.status_code in (302, 307) and "connect_error=" in google.headers["location"]
