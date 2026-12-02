@@ -5,6 +5,7 @@
     uv run python eval/run_eval.py --configs full,graph,baseline   # also the graph without the cross-encoder
     uv run python eval/run_eval.py --score eval/results/2026-10-18-answers.jsonl   # rescore saved answers only
     uv run python eval/run_eval.py --no-qa --pools 8,16,32     # what Ask would show the model, per pool size
+    uv run python eval/run_eval.py --no-qa --out eval/results/<date>-scale.json   # another database's results
 
 Retrieval: recall@10 is the share of answerable questions with a gold record among the top 10 passages, per search
 mode, with no question filters and no opt-in (the index alone). Evidence, per config (and per reranker pool size for
@@ -189,13 +190,16 @@ def ask_all(s, questions: list[dict], configs: list[str]) -> list[dict]:
     return rows
 
 
-def main(run_qa: bool, configs: list[str], limit: int | None, score: Path | None, pools: list[int]):
+def main(run_qa: bool, configs: list[str], limit: int | None, score: Path | None, pools: list[int],
+         out: Path | None = None):
     questions = gold.load()[:limit]
     if score:
         rows = [json.loads(line) for line in score.read_text().splitlines() if line.strip()]
         print(json.dumps(qa_metrics(questions, rows), indent=2))
         return
     report: dict = {"date": date.today().isoformat()}
+    out = out or RESULTS / f"{report['date']}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
     with SessionLocal() as s:
         if run_qa:
             # Ask reads only opted-in sources: with the corpus not opted in, every answer would be an abstention.
@@ -226,12 +230,8 @@ def main(run_qa: bool, configs: list[str], limit: int | None, score: Path | None
             rows = ask_all(s, asked, configs)
             report.update(qa_metrics(asked, rows))
             # Every config's answer to each question, for the blind A/B grading the proposal calls for.
-            RESULTS.mkdir(exist_ok=True)
-            (RESULTS / f"{report['date']}-answers.jsonl").write_text(
-                "".join(json.dumps(r) + "\n" for r in rows))
+            out.with_name(f"{out.stem}-answers.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 
-    out = RESULTS / f"{report['date']}.json"
-    out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(report, indent=2) + "\n")
     print(f"-> {out}")
 
@@ -244,6 +244,8 @@ if __name__ == "__main__":
     ap.add_argument("--score", type=Path, help="rescore a saved answers file against the gold set and exit")
     ap.add_argument("--pools", default=str(settings.reranker_pool_size),
                     help="reranker pool sizes to measure the evidence at, comma-separated")
+    ap.add_argument("--out", type=Path, help="where to write the results (default results/<date>.json; the answers "
+                                             "go beside it, <name>-answers.jsonl)")
     a = ap.parse_args()
     chosen = [c.strip() for c in a.configs.split(",") if c.strip()]
     if unknown := sorted(set(chosen) - set(CONFIGS)):
@@ -254,4 +256,4 @@ if __name__ == "__main__":
         ap.error("--pools takes whole numbers, comma-separated")
     if not sizes or min(sizes) < 1:
         ap.error("--pools needs at least one size of 1 or more")
-    main(not a.no_qa, chosen, a.limit, a.score, sizes)
+    main(not a.no_qa, chosen, a.limit, a.score, sizes, a.out)
