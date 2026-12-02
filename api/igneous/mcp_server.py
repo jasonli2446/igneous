@@ -135,35 +135,20 @@ def _briefs(s: Session, d: "Disclosure", ids: list[int]) -> list[dict]:
 
 
 def _history(s: Session, d: "Disclosure", me: int) -> list[dict]:
-    """Where you worked and studied, newest first: each role your resume or LinkedIn lists (an internship, then the
-    job: one organization's link holds them, props.roles, graph/profile.py), with its own dates, and each link you
-    stated yourself. A title is record text, shared only from an opted-in record (the one that lists the role), or
-    when you stated the link yourself."""
-    rows = s.execute(text("""
-        SELECT e.dst AS org, e.extractor, e.props, e.valid_from, e.valid_to, si.source
-        FROM edges e LEFT JOIN source_items si ON si.id = e.source_item_id
-        WHERE e.src = :me AND e.type = 'WORKED_AT' AND e.extractor IN ('profile', 'user')
-          AND COALESCE(e.props->>'verdict', '') <> 'drop'
-        ORDER BY e.id"""), {"me": me}).mappings().all()
-    listed = {int(r["source_item_id"]) for row in rows for r in (row["props"] or {}).get("roles") or []
-              if r.get("source_item_id") is not None}
+    """Where you worked and studied, newest first (graph/profile.py `history`): each role your resume or LinkedIn
+    lists, with its own dates, and each link you stated yourself. A title is record text, shared only from an
+    opted-in record (the one that lists the role), or when you stated the link yourself."""
+    from igneous.graph.profile import history
+
+    held = history(s, me)
+    listed = sorted({h["source_item_id"] for h in held if h["source_item_id"] is not None})
     sources = dict(s.execute(text("SELECT id, source FROM source_items WHERE id = ANY(:i)"),
-                             {"i": sorted(listed)}).all()) if listed else {}
-    named = d.names(r["org"] for r in rows)
-    out = []
-    for r in rows:
-        if r["org"] not in named:
-            d.withhold_nodes("Organization")
-            continue
-        props = r["props"] or {}
-        roles = [(role, sources.get(role.get("source_item_id"))) for role in props.get("roles") or []] or [
-            ({"title": props.get("title"), "start": r["valid_from"], "end": r["valid_to"],
-              "school": props.get("school")}, r["source"])]
-        for role, source in roles:
-            out.append({"node_id": r["org"], "name": named[r["org"]], "school": bool(role.get("school")),
-                        "title": role.get("title") if r["extractor"] == "user" or d.readable(source) else None,
-                        "from": _day(role.get("start")), "to": _day(role.get("end")) or "present"})
-    return sorted(out, key=lambda h: h["from"] or "", reverse=True)
+                             {"i": listed}).all()) if listed else {}
+    named = d.names(h["org"] for h in held)
+    d.withhold_nodes("Organization", len({h["org"] for h in held} - set(named)))
+    return [{"node_id": h["org"], "name": named[h["org"]], "school": h["school"],
+             "title": h["title"] if h["stated"] or d.readable(sources.get(h["source_item_id"])) else None,
+             "from": h["start"], "to": h["end"] or "present"} for h in held if h["org"] in named]
 
 
 @server.tool()

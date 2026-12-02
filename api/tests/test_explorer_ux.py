@@ -56,6 +56,15 @@ def test_fallback_is_plain_language_with_names_not_ids():
     assert "no messages" in summary.fallback(empty)
 
 
+def test_your_own_summary_is_written_to_you():
+    you = facts()
+    you["node"] = {**you["node"], "key": "me", "you": True}
+    assert summary.fallback(you) == ('You appear in 40 messages, from Jan 2001 to Jun 2001. You talk most with Bo '
+                                     'Sample (12). Your busiest group conversation is "Secret Chat".')
+    prompt, _used = summary.prompt_for(you, frozenset({"email"}), [], {1, 2})
+    assert prompt.startswith('Item: Ada Example (the person whose graph this is: write to them as "you")')
+
+
 def named(monkeypatch):
     """The model policy lets every node in facts() be named (it has no records in the test database)."""
     from igneous import llm

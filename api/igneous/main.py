@@ -538,6 +538,20 @@ def graph_node_summary(node_id: int = PathParam(ge=1), s: Session = Depends(get_
     return summarize(s, node_id)
 
 
+@app.get("/graph/you")
+def graph_you(s: Session = Depends(get_session)):
+    """Your profile, for your own panel: `history` (where you worked and studied, newest first: each role with its
+    organization, dates, where it comes from (`via`: your resume, your LinkedIn, or you), the record that lists it
+    (`source`) and the role's own thread when there is one), `projects` your resume or LinkedIn names, and `documents`,
+    the records it is read from, as cards (graph/profile.py `you`). 404 when no source says which person is you."""
+    from igneous.graph.profile import you
+
+    found = you(s)
+    if found is None:
+        raise HTTPException(404, "No source says which person is you yet")
+    return found
+
+
 @app.get("/graph/node/{node_id}/topics")
 def graph_node_topics(node_id: int = PathParam(ge=1), limit: int = Query(6, ge=1, le=20),
                       s: Session = Depends(get_session)):
