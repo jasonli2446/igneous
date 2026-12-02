@@ -13,7 +13,7 @@ from googleapiclient.errors import HttpError
 
 from igneous.connectors import gmail, google_api
 from igneous.connectors.base import Checkpoint, CompletedScan, SourceItem, Tombstone
-from igneous.connectors.drive import DriveConnector, _is_skippable_download_error
+from igneous.connectors.drive import LISTING, DriveConnector, _is_skippable_download_error
 from igneous.connectors.gcal import CalendarConnector, ContactsConnector
 from igneous.connectors.gmail import GmailConnector
 
@@ -192,8 +192,43 @@ def test_drive_backfill_exports_workspace_files_and_preserves_all_parent_ids():
     assert item.raw_meta["parent_names"] == {"folder-a": "Gloomhaven Night"}  # folder-b isn't visible: no name
     assert ("export", {"fileId": "doc-1", "mimeType": "text/plain"}) in drive.calls
     completed = events[-1]  # observes what it stored: a stored file that no longer qualifies is removed
-    assert completed == CompletedScan({"start_page_token": "before-backfill"}, "drive",
+    assert completed == CompletedScan({"start_page_token": "before-backfill", "listing": LISTING}, "drive",
                                       frozenset({"me@example.com/doc-1"}), scopes=("me@example.com",))
+
+
+def test_a_drive_file_keeps_who_owns_edits_comments_on_and_shared_it():
+    """Each person once, under their strongest role; a group, a domain or anyone with the link names no one."""
+    drive = FakeDrive([{
+        "id": "doc-1", "name": "Tidepool spec", "mimeType": DOC, "modifiedTime": "2026-10-21T12:00:00Z",
+        "owners": [{"emailAddress": "Rafael@Example.com", "displayName": "Rafael Ortiz"}],
+        "permissions": [{"type": "user", "role": "owner", "emailAddress": "rafael@example.com"},
+                        {"type": "user", "role": "writer", "emailAddress": "me@example.com", "displayName": "Mira"},
+                        {"type": "user", "role": "commenter", "emailAddress": "hannah@city.test"},
+                        {"type": "user", "role": "reader", "emailAddress": "ana@example.com"},
+                        {"type": "group", "role": "reader", "emailAddress": "lab@example.com"},
+                        {"type": "anyone", "role": "reader"}],
+        "lastModifyingUser": {"emailAddress": "dana@example.com", "displayName": "Dana Kimura"},
+        "sharingUser": {"emailAddress": "rafael@example.com", "displayName": "Rafael Ortiz"}}], {"doc-1": b"spec"})
+    (item,) = items(list(DriveConnector(None, "me@example.com", drive).sync({})))
+    assert item.raw_meta["people"] == [
+        {"email": "rafael@example.com", "name": "Rafael Ortiz", "role": "owner"},
+        {"email": "me@example.com", "name": "Mira", "role": "writer"},
+        {"email": "dana@example.com", "name": "Dana Kimura", "role": "modified"},
+        {"email": "hannah@city.test", "name": "", "role": "commenter"},
+        {"email": "ana@example.com", "name": "", "role": "reader"}]
+    listed = next(kwargs for call, kwargs in drive.calls if call == "list")
+    assert all(f in listed["fields"] for f in ("owners(", "permissions(", "lastModifyingUser(", "sharingUser("))
+
+
+def test_a_cursor_from_a_listing_that_read_less_lists_every_file_again_once():
+    """A cursor without the listing version (one that read no people) lists every file again, so each stored file
+    gets its people; the cursor it leaves reads changes from then on."""
+    drive = FakeDrive([{"id": "doc-1", "name": "Plan", "mimeType": DOC,
+                        "owners": [{"emailAddress": "rafael@example.com"}]}], {"doc-1": b"plan"}, start_token="now")
+    events = list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "old"}))
+    (item,) = items(events)
+    assert item.raw_meta["people"] == [{"email": "rafael@example.com", "name": "", "role": "owner"}]
+    assert events[-1].cursor == {"start_page_token": "now", "listing": LISTING}
 
 
 def test_drive_changes_emit_tombstones_and_advance_only_at_final_page():
@@ -201,10 +236,10 @@ def test_drive_changes_emit_tombstones_and_advance_only_at_final_page():
         {"fileId": "deleted", "removed": True},
         {"fileId": "trashed", "file": {"id": "trashed", "trashed": True}},
     ], "newStartPageToken": "cursor-2"}])
-    events = list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "cursor-1"}))
+    events = list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "cursor-1", "listing": LISTING}))
     assert drive.calls[0][1]["pageToken"] == "cursor-1"
     assert events == [Tombstone("drive", "me@example.com/deleted"), Tombstone("drive", "me@example.com/trashed"),
-                      Checkpoint({"start_page_token": "cursor-2"})]
+                      Checkpoint({"start_page_token": "cursor-2", "listing": LISTING})]
 
 
 def test_drive_decides_from_the_listing_what_to_download(monkeypatch):
@@ -253,7 +288,7 @@ def test_an_interrupted_drive_backfill_continues_where_it_stopped(monkeypatch):
     drive.calls.clear()
     resumed = list(DriveConnector(None, "me@x.com", drive).sync(mid))
     assert [i.external_id for i in items(resumed)] == ["me@x.com/d2", "me@x.com/d3"]  # page one isn't read again
-    assert resumed[-1] == CompletedScan({"start_page_token": "T"}, "drive", frozenset(
+    assert resumed[-1] == CompletedScan({"start_page_token": "T", "listing": LISTING}, "drive", frozenset(
         f"me@x.com/d{i}" for i in range(4)), scopes=("me@x.com",))
     drive.fail_page = "2"  # a page token that outlived its listing: list again from the start
     again = list(DriveConnector(None, "me@x.com", drive).sync(mid))
@@ -328,7 +363,7 @@ def test_a_drive_change_that_makes_a_file_unreadable_removes_it():
         {"fileId": "doc", "file": {"id": "doc", "name": "notes.txt", "mimeType": "text/plain"}},
         {"fileId": "form", "file": {"id": "form", "name": "Survey", "mimeType": "application/vnd.google-apps.form"}},
     ], "newStartPageToken": "cursor-2"}])
-    events = list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "cursor-1"}))
+    events = list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "cursor-1", "listing": LISTING}))
     assert events[:2] == [Tombstone("drive", "me@example.com/doc"), Tombstone("drive", "me@example.com/form")]
 
 
@@ -342,16 +377,16 @@ def test_drive_skips_non_downloadable_workspace_files_and_export_limits():
 
 def test_drive_backfills_again_when_its_change_token_expired():
     drive = FakeDrive([], start_token="fresh-token", changes=[http_error(410, "pageNotFound")])
-    events = list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "expired-token"}))
-    assert events == [CompletedScan({"start_page_token": "fresh-token"}, "drive", frozenset(),
+    events = list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "expired-token", "listing": LISTING}))
+    assert events == [CompletedScan({"start_page_token": "fresh-token", "listing": LISTING}, "drive", frozenset(),
                                     scopes=("me@example.com",))]
 
 
 def test_drive_ignores_changes_that_are_not_about_a_file():
     drive = FakeDrive([], changes=[{"changes": [{"changeType": "drive", "driveId": "shared-drive"}, {"removed": True}],
                                     "newStartPageToken": "next"}])
-    assert list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "old"})) == [
-        Checkpoint({"start_page_token": "next"})]
+    assert list(DriveConnector(None, "me@example.com", drive).sync({"start_page_token": "old", "listing": LISTING})) == [
+        Checkpoint({"start_page_token": "next", "listing": LISTING})]
     assert "changeType" in drive.calls[0][1]["fields"]
 
 

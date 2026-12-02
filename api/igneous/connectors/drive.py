@@ -1,4 +1,9 @@
-"""Google Drive connector: a resumable backfill, then incremental Changes API sync."""
+"""Google Drive connector: a resumable backfill, then incremental Changes API sync.
+
+Each file keeps who it belongs to and who works on it, as Drive lists them (`people`: owners, the people it is shared
+with and their role, who last changed it, who shared it with you), so the people on a project's shared documents are
+evidence of who took part (graph/threads.py `_participants`). Drive lists a file's permissions only to someone who may
+share it; for the rest, its owners, last editor and sharer are what is known."""
 from __future__ import annotations
 
 from collections.abc import Iterator
@@ -20,7 +25,32 @@ WORKSPACE_EXPORTS = {
                                                 ".xlsx"),
     "application/vnd.google-apps.presentation": ("text/plain", ".txt"),
 }
-FILE_FIELDS = "id,name,mimeType,size,modifiedTime,createdTime,parents,webViewLink,trashed"
+FILE_FIELDS = ("id,name,mimeType,size,modifiedTime,createdTime,parents,webViewLink,trashed,"
+               "owners(emailAddress,displayName),lastModifyingUser(emailAddress,displayName),"
+               "sharingUser(emailAddress,displayName),permissions(type,role,emailAddress,displayName)")
+# What a listing reads of each file (FILE_FIELDS: its people too). A cursor from a listing that read less lists every
+# file again, once, so each one stored gets what it now reads.
+LISTING = 2
+# A file's people by how they relate to it, strongest first: one person is listed once, under the strongest.
+ROLES = ("owner", "writer", "modified", "shared", "commenter", "reader")
+# A permission's role, as ROLES name it: a shared drive's organizers may edit too.
+ROLE = {"owner": "owner", "organizer": "writer", "fileOrganizer": "writer", "writer": "writer",
+        "commenter": "commenter", "reader": "reader"}
+
+
+def people(file: dict) -> list[dict]:
+    """Who a file belongs to and who works on it: [{email, name, role}], each person once under their strongest role
+    (ROLES), people only (a group, domain or anyone-with-the-link permission names no one)."""
+    found: list[tuple[str, dict]] = [("owner", o) for o in file.get("owners") or []]
+    found += [(ROLE.get(p.get("role"), "reader"), p) for p in file.get("permissions") or [] if p.get("type") == "user"]
+    found += [(role, file[key]) for role, key in (("modified", "lastModifyingUser"), ("shared", "sharingUser"))
+              if file.get(key)]
+    out: dict[str, dict] = {}
+    for role, who in sorted(found, key=lambda x: ROLES.index(x[0])):
+        email = (who.get("emailAddress") or "").strip().lower()
+        if "@" in email and email not in out:
+            out[email] = {"email": email, "name": who.get("displayName") or "", "role": role}
+    return list(out.values())
 
 
 def _when(value: str | None) -> datetime | None:
@@ -121,6 +151,7 @@ class DriveConnector:
             "modified_time": file.get("modifiedTime"),
             "parser": parsed.parser,
             "boundaries": parsed.boundaries,
+            "people": people(file),
         }
         return SourceItem(
             source=self.name,
@@ -163,7 +194,8 @@ class DriveConnector:
                 yield Checkpoint({"backfill": {"start_page_token": start_token, "page_token": page,
                                                "observed": sorted(observed)}})
         # The listing covers this account only: another account's files are not its to delete.
-        yield CompletedScan({"start_page_token": start_token}, self.name, frozenset(observed), scopes=(self.account,))
+        yield CompletedScan({"start_page_token": start_token, "listing": LISTING}, self.name, frozenset(observed),
+                            scopes=(self.account,))
 
     def _changes(self, cursor: dict) -> Iterator[SourceItem | Checkpoint | Tombstone]:
         start = cursor["start_page_token"]
@@ -193,14 +225,14 @@ class DriveConnector:
             page = response.get("nextPageToken")
             if not page:
                 new_token = response.get("newStartPageToken", start)
-                yield Checkpoint({"start_page_token": new_token})
+                yield Checkpoint({"start_page_token": new_token, "listing": LISTING})
                 break
-            yield Checkpoint({"start_page_token": start, "changes_page_token": page})
+            yield Checkpoint({"start_page_token": start, "changes_page_token": page, "listing": LISTING})
 
     def sync(self, cursor: dict) -> Iterator[SourceItem | Checkpoint | CompletedScan | Tombstone]:
         if "backfill" in cursor:
             yield from self._backfill(cursor["backfill"])
-        elif "start_page_token" not in cursor:
+        elif "start_page_token" not in cursor or cursor.get("listing", 1) < LISTING:
             yield from self._backfill()
         else:
             yield from self._changes(cursor)

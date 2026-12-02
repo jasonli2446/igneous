@@ -27,6 +27,30 @@ def records(s, nid: int) -> set[int]:
                          {"p": nid}).scalars())
 
 
+def test_the_people_on_a_threads_shared_files_took_part_but_not_someone_who_may_only_read_them(db):
+    """Owning, editing, commenting on or sharing one of a thread's Drive files is direct evidence of taking part, by
+    the strongest role on any of them; reading one isn't, and neither you nor a service is a participant."""
+    def person(key: str, props: str = "{}") -> int:
+        return db.execute(text("""INSERT INTO nodes (type, key, name, props) VALUES ('Person', :k, :k, CAST(:p AS jsonb))
+                                  RETURNING id"""), {"k": key, "p": props}).scalar_one()
+
+    def drive_file(ref: str, people: list[tuple[str, str]]) -> int:
+        meta = {"people": [{"email": e, "name": "", "role": r} for e, r in people]}
+        put(db, "drive", f"me@x.test/{ref}", ref, meta)
+        return db.execute(text("SELECT id FROM source_items WHERE external_id = :e"), {"e": f"me@x.test/{ref}"}).scalar()
+
+    rafael, dana, hannah, ana, bot = (person(k) for k in ("rafael@x.test", "dana@x.test", "hannah@x.test",
+                                                          "ana@x.test", "alerts@x.test"))
+    person("me", '{"self": true}')
+    db.execute(text("UPDATE nodes SET props = '{\"kind\": \"service\"}' WHERE id = :b"), {"b": bot})
+    spec = drive_file("spec", [("rafael@x.test", "commenter"), ("dana@x.test", "modified"), ("ana@x.test", "reader"),
+                               ("me", "writer"), ("alerts@x.test", "writer")])
+    notes = drive_file("notes", [("rafael@x.test", "owner"), ("hannah@x.test", "shared")])
+    assert threads._participants(db, [spec, notes]) == {
+        rafael: "owns its shared files", dana: "edits its shared files", hannah: "shared its files with you"}
+    assert ana not in threads._participants(db, [spec])
+
+
 @pytest.mark.usefixtures("trips")
 def test_a_failed_judgment_writes_no_row_and_the_candidate_is_judged_on_a_later_run(db, monkeypatch):
     def down(system, user, schema, **options):

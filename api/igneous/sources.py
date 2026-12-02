@@ -206,7 +206,8 @@ SOURCES: list[dict] = [
      "steps": GOOGLE_STEPS, "cli": "igneous sync gcontacts", "build": _google(_gcontacts), "options": set()},
     {"id": "drive", "kind": "google", "name": "Google Drive", "group": "Connected accounts",
      "reads": "The text of your Docs, Sheets (every sheet), Slides, PDFs, and other readable files up to "
-              f"{MAX_DOCUMENT_BYTES // 2**20} MB. Anything else is never downloaded.",
+              f"{MAX_DOCUMENT_BYTES // 2**20} MB, and who owns, edits or shared each one with you (the people on a "
+              "project's shared files took part in it). Anything else is never downloaded.",
      "steps": GOOGLE_STEPS, "cli": "igneous sync drive", "build": _google(_drive), "options": set()},
     {"id": "github", "kind": "remote", "name": "GitHub", "group": "Connected accounts",
      "reads": "The repositories you own or collaborate on that the token can read: their README files, issues, pull "
