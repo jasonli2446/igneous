@@ -246,6 +246,9 @@ export type SourceInfo = {
   last_sync: string | null;
   accounts: { account: string; last_sync: string | null }[];
   requirements_ok: boolean;
+  /** This database takes nothing from the source, neither records nor an account (the persona's database, or the
+   *  persona's entry beside other records); `message` says why. */
+  refused: boolean;
   can_sync: boolean;
   job: Job | null;
   // Whether a hosted model may read this source, and how to change that.
