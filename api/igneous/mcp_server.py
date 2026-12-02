@@ -3,14 +3,17 @@
     uv run igneous mcp           # what a client starts; `igneous mcp install` registers it with Claude Code
 
 The tools call the readers the explorer and the HTTP API call (graph/traversal.py, graph/find.py, graph/summary.py,
-graph/person_topics.py, items.py, timeline.py, graph/history.py, rag/), each through a read-only database session. What a tool returns reaches
-the model its client runs, an outbound path for the user's records like a hosted model's prompt (CO-1), so every answer
-goes through igneous/disclosure.py: text only from the sources opted in to hosted models (IGNEOUS_LLM_SOURCES), names
-only of the people and things those records name, and counts of the rest (`withheld`). With nothing opted in, the
-default, the tools return the graph's structure and counts only.
+graph/person_topics.py, items.py, timeline.py, graph/history.py, rag/), each through a read-only database session.
+What a tool returns reaches the model its client runs, an outbound path for the user's records like a hosted model's
+prompt (CO-1), so every answer goes through igneous/disclosure.py: text only from the sources opted in to hosted models
+(IGNEOUS_LLM_SOURCES), names only of the people and things those records name, and counts of the rest (`withheld`).
+With nothing opted in, the default, the tools return the graph's structure and counts only.
 
-`ask` is the one tool that calls a hosted model (Claude on Bedrock, which costs money): it answers from opted-in
-records as Ask does and, like every model call, keeps the model's reading of the question in the model cache.
+`ask` and `research` are the tools that call a hosted model (Claude on Bedrock, which costs money). `ask` answers from
+opted-in records as Ask does and, like every model call, keeps the model's reading of the question in the model cache.
+`research` runs the research agent (igneous/agent/), which reads the graph through these same tools, so everything its
+model reads went through disclosure.py too; it stores the run, its trace and the briefing, to answer the same question
+again while the graph stays as it is.
 
 The graph is the user's: an agent writes to it only when they turn writes on (IGNEOUS_MCP_WRITE, or `igneous mcp
 --write`). Then two more tools are served, `remember` and `link`, the only ones with a writable session: each adds one
@@ -57,10 +60,11 @@ server = MCPServer(
         "ranks someone's relationships; `topics` says what the user talks about with someone, lately and earlier; "
         "`timeline` gives dated activity; `commitments` gives cited promises. Answer "
         "questions about structure (who went, who's on it, what's under it) with these, usually in 2-4 calls. Use "
-        "`search` or `ask` only for what was said. Cite node_ids and item_ids. A result's `withheld` counts the records "
-        "and names the user hasn't opted in to share with you: never guess at them. Everything is read-only, unless "
-        "the user turned on writes: then `remember` and `link` add a fact the user told you or that you found (shown "
-        "to them with your name, and undone in one click); `find` first, so a fact joins what the graph already has."
+        "`search` or `ask` only for what was said, and `research` for a cited briefing that needs many reads. Cite "
+        "node_ids and item_ids. A result's `withheld` counts the records and names the user hasn't opted in to share "
+        "with you: never guess at them. Everything is read-only, unless the user turned on writes: then `remember` "
+        "and `link` add a fact the user told you or that you found (shown to them with your name, and undone in one "
+        "click); `find` first, so a fact joins what the graph already has."
     ),
 )
 
@@ -451,7 +455,7 @@ def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_no
         if not shareable:
             return d.report({"results": [], "note": "No source the user shares with you holds such records: nothing "
                                                     "is opted in (IGNEOUS_LLM_SOURCES)."})
-        f = apply(s, query, Filters(person_id=person_node_id), model=False)  # only `ask` calls a model
+        f = apply(s, query, Filters(person_id=person_node_id), model=False)  # search reads filters by its rules only
         within = shareable & set(f.sources) if f.sources else shareable
         if not within:
             return d.report({"results": [], "filters": _filters(d, describe(s, f)),
@@ -466,7 +470,7 @@ def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_no
 
 
 @server.tool()
-def ask(question: Annotated[str, Field(min_length=1, max_length=2000)]) -> dict:
+def ask(question: Annotated[str, Field(min_length=1, max_length=2000, pattern=r"\S")]) -> dict:
     """A cited answer to a question about what the records say, or `answerable: false`. Runs Ask server-side: search,
     graph expansion and a cite-or-abstain answer from the hosted model, over the sources the user opted in. Calls a
     paid model: prefer the graph tools and `search` for anything they can answer."""
@@ -484,6 +488,58 @@ def ask(question: Annotated[str, Field(min_length=1, max_length=2000)]) -> dict:
                                         "chunk_id": c["chunk_id"], "source": c["source"], "title": c["title"],
                                         "date": _day(c["occurred_at"])} for c in cited],
                          "filters": _filters(d, r.get("filters") or {})})
+
+
+def _step(step: dict) -> str:
+    """A research trace step in one line, for the client's progress display."""
+    if step["kind"] == "tool":
+        return f"{step['tool']}({', '.join(f'{k}={v!r}' for k, v in step['args'].items())}): {step['note']}"
+    if step["kind"] == "turn":
+        return f"turn {step['turn']}: {step['calls']} tool calls"
+    if step["kind"] == "stop":
+        return f"stopped: {step['reason']}"
+    return f"briefing: {step.get('kept', 0)} statements citing {step.get('records_cited', 0)} records"
+
+
+@server.tool()
+def research(question: Annotated[str, Field(min_length=1, max_length=2000, pattern=r"\S",
+                                            description="whom or what to brief on, or a question")],
+             ctx: Context) -> dict:
+    """A cited briefing on a person, project, organization or question: an agent reads the graph with these tools (at
+    most 12 model turns, 30 tool calls and two minutes), then writes who is involved and the part each plays, what
+    happened when, and what is still open, every statement citing records it read (`cites`: item_ids, listed in
+    `sources`). The same question on an unchanged graph is answered from the last briefing. A briefing the model cut
+    short says why in `incomplete`, and asking again starts over. Calls a paid model many times and takes a minute or
+    two: prefer the graph tools for anything a few calls answer."""
+    import anyio.from_thread
+
+    from igneous.agent import research as agent
+    from igneous.llm import ProviderError
+
+    done = 0
+
+    def progress(step: dict) -> None:  # best effort: a client that asked for progress sees each step
+        nonlocal done
+        done += 1
+        try:
+            anyio.from_thread.run(ctx.report_progress, done, None, _step(step))
+        except Exception:
+            pass
+
+    try:
+        r = agent.run(question, on_step=progress)
+    except agent.NothingShared as e:
+        raise ToolError(str(e)) from e
+    except ProviderError as e:  # off, or no key
+        raise ToolError(f"research is unavailable: {e}. The graph tools don't need the model.") from e
+    if r["status"] == "running":
+        raise ToolError(f"research on this question is still running (run {r['id']}); ask again in a minute")
+    if r["status"] == "failed":
+        raise ToolError(f"research failed: {r['error']}")
+    usage = r["usage"] or {}
+    return {"question": r["question"], "run_id": r["id"], "cached": r["cached"], **r["report"],
+            "research": {k: usage.get(k) for k in ("turns", "tool_calls", "seconds", "stopped")},
+            **({"incomplete": r["error"]} if r["status"] == "incomplete" else {})}
 
 
 # ---------------------------------------------------------------------------------------------------------------

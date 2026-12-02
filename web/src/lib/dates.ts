@@ -35,6 +35,16 @@ export function formatDayTime(when: When): string {
 // month's first day into the month before.
 const MONTH = new Intl.DateTimeFormat(undefined, { month: "short", year: "numeric", timeZone: "UTC" });
 
+/** A date as precisely as it was written: "Mar 4, 2001", "Mar 2001" or "2001"; anything else as it is. */
+export function formatStatedDate(when: string): string {
+  if (/^\d{4}$/.test(when)) return when;
+  if (/^\d{4}-\d{2}$/.test(when)) {
+    const d = parse(`${when}-01`);
+    return d ? MONTH.format(d) : when;
+  }
+  return formatDay(when) || when;
+}
+
 /** "Jan 2025 – May 2026", "since Jul 2026", or "" without a start. */
 export function formatMonthRange(from: string | null | undefined, to: string | null | undefined): string {
   const a = parse(from), b = parse(to);

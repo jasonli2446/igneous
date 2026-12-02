@@ -520,8 +520,8 @@ def mcp(ctx: typer.Context, database: str = typer.Option(None, help=DATABASE_HEL
         write: bool = typer.Option(None, "--write/--read-only", help=WRITE_HELP)):
     """Serve the graph over stdio: the command an MCP client runs (`igneous mcp install` registers it with Claude
     Code). Its tools share text only from the sources opted in to hosted models, and names only of what those records
-    name; the rest are counts. Read-only, except that `ask` calls the hosted model, and that with writes on
-    (IGNEOUS_MCP_WRITE, --write) `remember` and `link` add facts you can undo."""
+    name; the rest are counts. Read-only, except that `ask` and `research` call the hosted model (`research` keeps
+    its run), and that with writes on (IGNEOUS_MCP_WRITE, --write) `remember` and `link` add facts you can undo."""
     if ctx.invoked_subcommand is None:
         from igneous.mcp_server import main as serve
 
@@ -536,7 +536,8 @@ def mcp_install(name: str = typer.Option("igneous", help="the name Claude Code l
                 write: bool = typer.Option(None, "--write/--read-only", help=WRITE_HELP)):
     """Register this checkout's server with Claude Code (`claude mcp add`), replacing one registered under the same
     name. No credential goes into Claude Code's configuration: the server reads the database password from api/.env
-    and the model key (only `ask` needs it) from AWS_BEARER_TOKEN_BEDROCK or `igneous connect bedrock`."""
+    and the model key (only `ask` and `research` need it) from AWS_BEARER_TOKEN_BEDROCK or `igneous connect
+    bedrock`."""
     from igneous import db, mcp_client
 
     if database:
@@ -557,10 +558,11 @@ def mcp_install(name: str = typer.Option("igneous", help="the name Claude Code l
 def mcp_check(database: str = typer.Option(None, help=DATABASE_HELP),
               sources: str = typer.Option(None, help=SOURCES_HELP),
               query: str = typer.Option(None, help="a name for `find` and words for `search` (default: from `me`)"),
-              ask: bool = typer.Option(False, "--ask", help="also call `ask`, which calls the paid hosted model"),
+              paid: bool = typer.Option(False, "--paid", help="also call `ask` and `research`, which call the paid "
+                                                              "hosted model"),
               write: bool = typer.Option(None, "--write/--read-only", help=WRITE_HELP)):
     """Start the server as a client would, call each tool once, and report each call's time and outcome. Exits 1 if
-    a tool fails. Paid tools run only when asked for; the tools that write are listed, never called."""
+    a tool fails. The paid tools run only when asked for; the tools that write are listed, never called."""
     from igneous import db, mcp_client
 
     if database:
@@ -568,7 +570,7 @@ def mcp_check(database: str = typer.Option(None, help=DATABASE_HELP),
     if problem := db.schema_status():
         typer.echo(f"igneous: {problem}", err=True)
         raise typer.Exit(code=2)
-    calls = mcp_client.check(database=database, sources=sources, ask=ask, query=query, write=write)
+    calls = mcp_client.check(database=database, sources=sources, paid=paid, query=query, write=write)
     for c in calls:
         outcome = {True: "ok", False: "FAILED", None: "-"}[c.ok]
         print(f"{c.tool:15s} {c.seconds * 1000:8.0f} ms  {outcome:6s}  {c.note}")
@@ -602,6 +604,55 @@ def search(q: str = typer.Argument(..., help="what to find; -word leaves a word 
                                                         default=str))
         for h in hybrid(s, q, f, k=k, mode=mode):
             print(f"{h['score']:.4f} {','.join(h['matched']):14s} {h['title']!r} [{h['external_id']}]")
+
+
+def _research_step(step: dict) -> str:
+    if step["kind"] == "turn":
+        say = (step.get("say") or "").splitlines()
+        return f"turn {step['turn']}" + (f": {say[0][:100]}" if say else "")
+    if step["kind"] == "tool":
+        args = ", ".join(f"{k}={v!r}" for k, v in step["args"].items())
+        return f"  {step['tool']}({args}) -> {step['note']}  {step['seconds']:.1f} s"
+    if step["kind"] == "stop":
+        return f"stopped: {step['reason']}" + (f" ({step['detail']})" if step.get("detail") else "")
+    return f"briefing: {step['kept']} statements kept of {step['statements']}"
+
+
+@app.command()
+def research(question: str = typer.Argument(..., help="whom or what to brief on, or a question"),
+             as_json: bool = typer.Option(False, "--json", help="print the whole run (trace, briefing, usage) as "
+                                                                "JSON")):
+    """Brief me: the research agent reads the graph through the MCP tools (at most 12 model turns, 30 tool calls and
+    two minutes), then writes who is involved and how, what happened when and what is still open, every statement
+    citing records it read. It calls the paid hosted model and reads only the sources opted in to it
+    (IGNEOUS_LLM_SOURCES); the same question on an unchanged graph is answered from the last briefing. Each step
+    prints as it happens. A briefing the model cut short prints with why, on stderr."""
+    from igneous import llm
+    from igneous.agent import report
+    from igneous.agent import research as agent
+
+    if not question.strip():
+        raise typer.BadParameter("ask about someone or something", param_hint="QUESTION")
+    _require_schema()
+    try:
+        run = agent.run(question, on_step=None if as_json else lambda step: print(_research_step(step), flush=True))
+    except (agent.NothingShared, llm.ProviderError) as e:
+        typer.echo(f"igneous: {e}", err=True)
+        raise typer.Exit(code=1) from e
+    if as_json:
+        print(json.dumps(run, default=str, indent=2))
+    elif run["status"] in ("succeeded", "incomplete"):
+        if run["cached"]:
+            print(f"(made at {run['finished_at']:%Y-%m-%d %H:%M} on the graph as it is now)")
+        print(report.as_text(run["report"]))
+    if run["status"] == "incomplete":
+        typer.echo(f"igneous: {run['error']}", err=True)
+    if run["status"] == "running":
+        typer.echo(f"igneous: research on this question is still running (run {run['id']}); ask again later", err=True)
+        raise typer.Exit(code=1)
+    if run["status"] == "failed":
+        typer.echo(f"igneous: research failed: {run['error']}", err=True)
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":
