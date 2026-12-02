@@ -246,6 +246,43 @@ def test_a_link_its_record_settles_needs_no_model(db, monkeypatch):
     assert ("+15550000001", "keep", "evidence") in rows and ("+15550000002", "keep", "evidence") in rows
 
 
+def test_a_split_you_made_teaches_the_identity_judge(db, monkeypatch):
+    """"Not the same person" is your own SAME_AS verdict whatever proposed the pair (extractor 'user'): the identity
+    judge sees it among your corrections when it judges another pair."""
+    from igneous.graph import corrections
+
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    sam_a, sam_b, pat_a, pat_b = (node(db, "Person", key, name) for key, name in (
+        ("sam@a.test", "Sam Lee"), ("sam@b.test", "Sam Lee"), ("pat@a.test", "Pat Doe"), ("pat@b.test", "Pat Doe")))
+    for i, person in enumerate((sam_a, sam_b, pat_a, pat_b)):
+        mail(db, f"hello-{i}", person, [me], "Hello", "Good to hear from you.", T0 + timedelta(days=i))
+    edge(db, sam_a, sam_b, "SAME_AS", "er")
+    corrections.split(db, pat_a, pat_b)
+    judge = Judge()
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None)
+    [prompt] = [user for system, user, _model in judge.calls if "the same human" in system]
+    assert "- Pat Doe -> Pat Doe: drop (you said they are not the same person)" in prompt
+    assert "A: " in prompt and "sam@a.test" in prompt  # the pair being judged
+
+
+def test_an_unsure_verdict_under_an_organizations_earlier_key_is_suggested(db, monkeypatch):
+    """The verifier's unsure verdict on a link, recorded while its organization had another key, is asked about the
+    link as it is keyed now."""
+    ana = node(db, "Person", "ana@acme.test", "Ana Ames")
+    acme = node(db, "Organization", "acme.test", "Acme")
+    link = edge(db, ana, acme, "WORKED_AT", "organizations", {"derived": True})
+    db.execute(text("INSERT INTO organization_keys (key, org_key) VALUES ('acme-old.test', 'acme.test')"))
+    db.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, reason,
+                                                  confidence, source)
+                       VALUES ('Person:ana@acme.test', 'Organization:acme-old.test', 'WORKED_AT', 'organizations', 'e1',
+                               'unsure', 'the records don''t say', 0.5, 'model')"""))
+    answer = TestClient(app).get("/graph/suggestions").json()
+    assert [(x["edge"], x["src_name"], x["dst_name"], x["reason"]) for x in answer["suggestions"]] == [
+        (link, "Ana Ames", "Acme", "the records don't say")]
+
+
 def test_identities_merged_by_score_are_split_only_by_a_confident_drop(db):
     a, b = (node(db, "Person", k, "Sam Lee") for k in ("sam@a.test", "sam@b.test"))
     edge(db, a, b, "SAME_AS", "er")
