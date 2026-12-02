@@ -18,6 +18,7 @@ from igneous.graph.identity import members_sql as identity_members
 from igneous.providers import (
     LLMDisabled,
     ProviderError,
+    ProviderTimeout,
     ProviderUnavailable,
     TurnResult,
     bedrock_key,
@@ -26,7 +27,7 @@ from igneous.providers import (
     unavailable,
 )
 
-__all__ = ["LLMDisabled", "ProviderError", "ProviderUnavailable", "TurnResult", "agent_turn", "allowed_sources",
+__all__ = ["LLMDisabled", "ProviderError", "ProviderTimeout", "ProviderUnavailable", "TurnResult", "agent_turn", "allowed_sources",
            "cache_lookup", "cache_store", "complete", "model_status", "nameable", "require_whole_corpus", "structured",
            "unavailable", "visible_nodes"]
 
@@ -34,14 +35,16 @@ LOCAL_SOURCES = source_catalog.LOCAL_TEXT  # also need IGNEOUS_LOCAL_SOURCES_MOD
 
 
 def structured(system: str, user: str, schema: dict, max_tokens: int = 4000, effort: str = "low",
-               model: str | None = None) -> tuple[dict, dict]:
-    """One schema-constrained chat call (on `model`, else IGNEOUS_LLM_MODEL) returning parsed JSON and usage. Raises
-    the providers' errors: LLMDisabled, ProviderUnavailable, or ProviderError, which also covers an answer that
-    isn't the JSON object the schema asks for."""
+               model: str | None = None, timeout: float | None = None, retries: int | None = None) -> tuple[dict, dict]:
+    """One schema-constrained chat call (on `model`, else IGNEOUS_LLM_MODEL) returning parsed JSON and usage; `timeout`
+    and `retries` bound it for a caller with a time budget (providers.py). Raises the providers' errors: LLMDisabled,
+    ProviderUnavailable, or ProviderError, which also covers an answer that isn't the JSON object the schema asks
+    for."""
+    options = {k: v for k, v in (("timeout", timeout), ("retries", retries)) if v is not None}
     result = chat([
         {"role": "system", "content": system},
         {"role": "user", "content": user},
-    ], schema, max_tokens=max_tokens, effort=effort, model=model)
+    ], schema, max_tokens=max_tokens, effort=effort, model=model, **options)
     try:
         parsed = json.loads(result.text)
     except json.JSONDecodeError as e:
@@ -59,7 +62,7 @@ def complete(messages: list[dict], max_tokens: int = 2000, effort: str = "low", 
 
 
 def agent_turn(system: str, history: list[dict], tools: list[dict], max_tokens: int = 16000, effort: str = "medium",
-               model: str | None = None, timeout: float | None = None) -> TurnResult:
+               model: str | None = None, timeout: float | None = None, retries: int | None = None) -> TurnResult:
     """One turn of an agent's conversation with tools (on `model`, else IGNEOUS_LLM_MODEL): the model answers `history`
     with text, tool calls or both. Every tool is strict (its calls match its schema) and whether to call one is the
     model's choice (tool_choice auto).
@@ -67,9 +70,10 @@ def agent_turn(system: str, history: list[dict], tools: list[dict], max_tokens: 
     `history` is append-only: the caller appends the turn's `content` unchanged, then one user message with a result
     for each tool call, and never edits an earlier message (the model's thinking is tied to the conversation it was
     made in). Everything in it follows the rule above: the user's question, and tool results that went through
-    igneous/disclosure.py. Raises the providers' errors; a turn cut off at max_tokens, or declined, comes back with that
-    stop_reason."""
-    return tool_turn(system, history, tools, max_tokens=max_tokens, effort=effort, model=model, timeout=timeout)
+    igneous/disclosure.py. `timeout` and `retries` bound the turn for a caller with a time budget (providers.py). Raises
+    the providers' errors; a turn cut off at max_tokens, or declined, comes back with that stop_reason."""
+    options = {k: v for k, v in (("timeout", timeout), ("retries", retries)) if v is not None}
+    return tool_turn(system, history, tools, max_tokens=max_tokens, effort=effort, model=model, **options)
 
 
 def cache_lookup(key: str) -> dict | None:

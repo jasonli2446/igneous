@@ -520,8 +520,8 @@ def mcp(ctx: typer.Context, database: str = typer.Option(None, help=DATABASE_HEL
         write: bool = typer.Option(None, "--write/--read-only", help=WRITE_HELP)):
     """Serve the graph over stdio: the command an MCP client runs (`igneous mcp install` registers it with Claude
     Code). Its tools share text only from the sources opted in to hosted models, and names only of what those records
-    name; the rest are counts. Read-only, except that `ask` calls the hosted model, and that with writes on
-    (IGNEOUS_MCP_WRITE, --write) `remember` and `link` add facts you can undo."""
+    name; the rest are counts. Read-only, except that `ask` and `research` call the hosted model (`research` keeps
+    its run), and that with writes on (IGNEOUS_MCP_WRITE, --write) `remember` and `link` add facts you can undo."""
     if ctx.invoked_subcommand is None:
         from igneous.mcp_server import main as serve
 
@@ -536,7 +536,8 @@ def mcp_install(name: str = typer.Option("igneous", help="the name Claude Code l
                 write: bool = typer.Option(None, "--write/--read-only", help=WRITE_HELP)):
     """Register this checkout's server with Claude Code (`claude mcp add`), replacing one registered under the same
     name. No credential goes into Claude Code's configuration: the server reads the database password from api/.env
-    and the model key (only `ask` needs it) from AWS_BEARER_TOKEN_BEDROCK or `igneous connect bedrock`."""
+    and the model key (only `ask` and `research` need it) from AWS_BEARER_TOKEN_BEDROCK or `igneous connect
+    bedrock`."""
     from igneous import db, mcp_client
 
     if database:
@@ -625,11 +626,13 @@ def research(question: str = typer.Argument(..., help="whom or what to brief on,
     two minutes), then writes who is involved and how, what happened when and what is still open, every statement
     citing records it read. It calls the paid hosted model and reads only the sources opted in to it
     (IGNEOUS_LLM_SOURCES); the same question on an unchanged graph is answered from the last briefing. Each step
-    prints as it happens."""
+    prints as it happens. A briefing the model cut short prints with why, on stderr."""
     from igneous import llm
     from igneous.agent import report
     from igneous.agent import research as agent
 
+    if not question.strip():
+        raise typer.BadParameter("ask about someone or something", param_hint="QUESTION")
     _require_schema()
     try:
         run = agent.run(question, on_step=None if as_json else lambda step: print(_research_step(step), flush=True))
@@ -638,10 +641,12 @@ def research(question: str = typer.Argument(..., help="whom or what to brief on,
         raise typer.Exit(code=1) from e
     if as_json:
         print(json.dumps(run, default=str, indent=2))
-    elif run["status"] == "succeeded":
+    elif run["status"] in ("succeeded", "incomplete"):
         if run["cached"]:
             print(f"(made at {run['finished_at']:%Y-%m-%d %H:%M} on the graph as it is now)")
         print(report.as_text(run["report"]))
+    if run["status"] == "incomplete":
+        typer.echo(f"igneous: {run['error']}", err=True)
     if run["status"] == "running":
         typer.echo(f"igneous: research on this question is still running (run {run['id']}); ask again later", err=True)
         raise typer.Exit(code=1)

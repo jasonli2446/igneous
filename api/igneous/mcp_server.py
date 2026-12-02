@@ -3,11 +3,11 @@
     uv run igneous mcp           # what a client starts; `igneous mcp install` registers it with Claude Code
 
 The tools call the readers the explorer and the HTTP API call (graph/traversal.py, graph/find.py, graph/summary.py,
-graph/person_topics.py, items.py, timeline.py, graph/history.py, rag/), each through a read-only database session. What a tool returns reaches
-the model its client runs, an outbound path for the user's records like a hosted model's prompt (CO-1), so every answer
-goes through igneous/disclosure.py: text only from the sources opted in to hosted models (IGNEOUS_LLM_SOURCES), names
-only of the people and things those records name, and counts of the rest (`withheld`). With nothing opted in, the
-default, the tools return the graph's structure and counts only.
+graph/person_topics.py, items.py, timeline.py, graph/history.py, rag/), each through a read-only database session.
+What a tool returns reaches the model its client runs, an outbound path for the user's records like a hosted model's
+prompt (CO-1), so every answer goes through igneous/disclosure.py: text only from the sources opted in to hosted models
+(IGNEOUS_LLM_SOURCES), names only of the people and things those records name, and counts of the rest (`withheld`).
+With nothing opted in, the default, the tools return the graph's structure and counts only.
 
 `ask` and `research` are the tools that call a hosted model (Claude on Bedrock, which costs money). `ask` answers from
 opted-in records as Ask does and, like every model call, keeps the model's reading of the question in the model cache.
@@ -455,7 +455,7 @@ def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_no
         if not shareable:
             return d.report({"results": [], "note": "No source the user shares with you holds such records: nothing "
                                                     "is opted in (IGNEOUS_LLM_SOURCES)."})
-        f = apply(s, query, Filters(person_id=person_node_id), model=False)  # only `ask` calls a model
+        f = apply(s, query, Filters(person_id=person_node_id), model=False)  # search reads filters by its rules only
         within = shareable & set(f.sources) if f.sources else shareable
         if not within:
             return d.report({"results": [], "filters": _filters(d, describe(s, f)),
@@ -470,7 +470,7 @@ def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_no
 
 
 @server.tool()
-def ask(question: Annotated[str, Field(min_length=1, max_length=2000)]) -> dict:
+def ask(question: Annotated[str, Field(min_length=1, max_length=2000, pattern=r"\S")]) -> dict:
     """A cited answer to a question about what the records say, or `answerable: false`. Runs Ask server-side: search,
     graph expansion and a cite-or-abstain answer from the hosted model, over the sources the user opted in. Calls a
     paid model: prefer the graph tools and `search` for anything they can answer."""
@@ -502,14 +502,15 @@ def _step(step: dict) -> str:
 
 
 @server.tool()
-def research(question: Annotated[str, Field(min_length=1, max_length=2000,
+def research(question: Annotated[str, Field(min_length=1, max_length=2000, pattern=r"\S",
                                             description="whom or what to brief on, or a question")],
              ctx: Context) -> dict:
     """A cited briefing on a person, project, organization or question: an agent reads the graph with these tools (at
     most 12 model turns, 30 tool calls and two minutes), then writes who is involved and the part each plays, what
     happened when, and what is still open, every statement citing records it read (`cites`: item_ids, listed in
-    `sources`). The same question on an unchanged graph is answered from the last briefing. Calls a paid model many
-    times and takes a minute or two: prefer the graph tools for anything a few calls answer."""
+    `sources`). The same question on an unchanged graph is answered from the last briefing. A briefing the model cut
+    short says why in `incomplete`, and asking again starts over. Calls a paid model many times and takes a minute or
+    two: prefer the graph tools for anything a few calls answer."""
     import anyio.from_thread
 
     from igneous.agent import research as agent
@@ -537,7 +538,8 @@ def research(question: Annotated[str, Field(min_length=1, max_length=2000,
         raise ToolError(f"research failed: {r['error']}")
     usage = r["usage"] or {}
     return {"question": r["question"], "run_id": r["id"], "cached": r["cached"], **r["report"],
-            "research": {k: usage.get(k) for k in ("turns", "tool_calls", "seconds", "stopped")}}
+            "research": {k: usage.get(k) for k in ("turns", "tool_calls", "seconds", "stopped")},
+            **({"incomplete": r["error"]} if r["status"] == "incomplete" else {})}
 
 
 # ---------------------------------------------------------------------------------------------------------------

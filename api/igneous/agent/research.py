@@ -5,22 +5,26 @@ the agent's tools (agent/tools.py), one turn at a time (llm.agent_turn), and kee
 agent/report.py then writes the briefing from that ledger, every statement citing records the agent read.
 
 The budget: 12 model turns, 30 tool calls, 200,000 tokens and 120 seconds, and the agent stops after 2 turns in a row
-that learn nothing (no record read for the first time, no new passage of one, no node named for the first time).
-Whatever stops it, the briefing is written from what it read. The conversation is append-only: each turn's content
-goes in as the model sent it, then a result for each of its tool calls, and nothing earlier ever changes.
+that learn nothing (no record read for the first time, no new passage of one, no node named for the first time). The
+clock is read before each turn and each tool call, and a turn is one request with no retry, given the time left but at
+least TURN_TIMEOUT: the research takes at most 150 seconds and its tool calls. Whatever stops it, the briefing is
+written from what it read (agent/report.py: one more call, of at most WRITE_TIMEOUT seconds, tried twice). A run
+whose model failed partway, declined or ran past a turn's length is `incomplete`: its briefing covers what was read
+before, and asking again starts over. The conversation is append-only: each turn's content goes in as the model sent
+it, then a result for each of its tool calls, and nothing earlier ever changes.
 
 A run is a row in `research`. `start` runs it in the background (POST /research), `run` in the caller (the MCP tool,
 the CLI). Its trace is written step by step as it happens, so GET /research/{id} shows it live and a reload or restart
-still shows what happened; a run whose process stopped is marked failed. A finished briefing answers the same question
-again, with no model call, while the graph stays at the version it read and the same sources, model and agent would
-write it (`_key`).
+still shows what happened; a run whose process stopped is marked failed. A briefing that succeeded answers the same
+question again, with no model call, while the graph stays at the version it read and the same sources, model and agent
+would write it (`_key`).
 
 Trace steps, each with `at` (seconds since the run started):
 - {kind: "turn", turn, say, calls, tokens}: a model turn: what it said, how many tools it called, tokens so far;
 - {kind: "tool", turn, tool, args, ok, note, read, seconds}: a tool call: its outcome in one line, the records it
   read for the first time ({item_id, title});
 - {kind: "stop", reason, detail?}: why the research stopped: answered, turns, tool_calls, tokens, time, unproductive,
-  max_tokens, refusal or model_error;
+  max_tokens, refusal or model_error (with the error);
 - {kind: "report", statements, kept, dropped, invalid_citations, records_read, records_cited}: the briefing written
   (agent/report.py's `checked`).
 """
@@ -60,6 +64,12 @@ class Budget:
 
 BUDGET = Budget()
 TURN_TIMEOUT = 30.0  # seconds a model turn may take at least, however little of the budget is left
+# The longest a run takes, its tool calls aside: the research, a last turn begun as time ran out, the briefing's call
+# and its one retry.
+LONGEST = BUDGET.seconds + TURN_TIMEOUT + report.WRITE_TIMEOUT * (1 + report.WRITE_RETRIES)
+# Stops that leave the research short of what its budget allowed: the run is incomplete, and asking again starts over.
+INCOMPLETE = {"model_error": "the model failed partway", "refusal": "the model declined to go on",
+              "max_tokens": "a model turn ran past its length limit"}
 
 SYSTEM = """You research a person's own records to brief them. Their email, chats, calendar, documents and AI chats
 are joined into one graph of people, projects, trips, classes, organizations and group chats, and the tools read it.
@@ -98,10 +108,12 @@ class NothingShared(ValueError):
 
 @dataclass
 class Exploration:
-    """What the agent did: its ledger, its closing notes, why it stopped and what it used."""
+    """What the agent did: its ledger, its closing notes, why it stopped (and the error, when one did) and what it
+    used."""
     ledger: tools.Ledger
     notes: str = ""
     stopped: str = ""
+    detail: str = ""
     turns: int = 0
     tool_calls: int = 0
     tokens: dict[str, int] = field(default_factory=dict)
@@ -117,7 +129,7 @@ def explore(question: str, step: Callable[[dict], None], budget: Budget | None =
             clock: Callable[[], float] = time.monotonic) -> Exploration:
     """Let the model research `question` with the tools until it is done or the budget (BUDGET unless given) is
     spent; `step` gets each trace step. Raises the providers' errors when the first turn fails; a later failure stops
-    the research there."""
+    the research there, a turn that ran out of time as the budget's time."""
     budget = budget or BUDGET
     start = clock()
     found = Exploration(tools.Ledger())
@@ -129,8 +141,8 @@ def explore(question: str, step: Callable[[dict], None], budget: Budget | None =
     def spent() -> int:
         return sum(found.tokens.values())
 
-    def stop(reason: str, detail: str | None = None) -> Exploration:
-        found.stopped, found.seconds = reason, clock() - start
+    def stop(reason: str, detail: str = "") -> Exploration:
+        found.stopped, found.detail, found.seconds = reason, detail, clock() - start
         step({"kind": "stop", "reason": reason, **({"detail": detail} if detail else {})})
         return found
 
@@ -143,11 +155,11 @@ def explore(question: str, step: Callable[[dict], None], budget: Budget | None =
         if left <= 0:
             return stop("time")
         try:
-            turn = llm.agent_turn(system, history, offered, timeout=max(left, TURN_TIMEOUT))
+            turn = llm.agent_turn(system, history, offered, timeout=max(left, TURN_TIMEOUT), retries=0)
         except llm.ProviderError as e:
             if found.turns == 0:
                 raise
-            return stop("model_error", str(e))
+            return stop("time") if isinstance(e, llm.ProviderTimeout) else stop("model_error", str(e))
         found.turns += 1
         for k, v in turn.usage.items():
             found.tokens[k] = found.tokens.get(k, 0) + v
@@ -179,13 +191,23 @@ def explore(question: str, step: Callable[[dict], None], budget: Budget | None =
             return stop("tool_calls")
 
 
+def _short(found: Exploration) -> str | None:
+    """Why the research fell short of what its budget allowed, for the run's `error`; None when it didn't."""
+    if found.stopped not in INCOMPLETE:
+        return None
+    detail = f" ({found.detail})" if found.detail else ""
+    return (f"The research stopped early: {INCOMPLETE[found.stopped]}{detail}. This briefing covers only what it read "
+            "before that; ask again for a complete one.")
+
+
 def brief(question: str, step: Callable[[dict], None] = lambda _step: None, budget: Budget | None = None) -> dict:
-    """Research `question` and write the briefing: {report, usage}. `step` gets each trace step; `budget` is BUDGET
-    unless given. Raises the providers' errors."""
+    """Research `question` and write the briefing: {report, usage, incomplete}, `incomplete` saying why the research
+    fell short (None when it didn't). `step` gets each trace step; `budget` is BUDGET unless given. Raises the
+    providers' errors."""
     found = explore(question, step, budget)
     written, usage = report.write(question, found.ledger, found.notes)
     step({"kind": "report", **written["checked"]})
-    return {"report": written, "usage": {
+    return {"report": written, "incomplete": _short(found), "usage": {
         "turns": found.turns, "tool_calls": found.tool_calls, "stopped": found.stopped,
         "seconds": round(found.seconds, 1), "tokens": found.tokens, "report_tokens": usage}}
 
@@ -223,15 +245,15 @@ def get(s, run_id: str) -> dict | None:
 
 
 def _open(question: str) -> tuple[dict, bool]:
-    """The run that answers `question` on the graph as it is now: a finished briefing, a run under way, or a new run
-    this process must do (True)."""
+    """The run that answers `question` on the graph as it is now: a briefing that succeeded, a run under way, or a new
+    run this process must do (True). A failed or incomplete run answers nothing again."""
     _ready()
     key = _key(question)
     for _attempt in range(3):
         with SessionLocal() as s:
             version = dirty.version(s)
             row = s.execute(text("""
-                SELECT * FROM research WHERE key = :k AND version = :v AND status <> 'failed'
+                SELECT * FROM research WHERE key = :k AND version = :v AND status IN ('succeeded', 'running')
                 ORDER BY status = 'succeeded' DESC, started_at DESC LIMIT 1"""), {"k": key, "v": version}).mappings().first()
             if row and row["status"] == "running" and jobs.gone(row["owner_host"], row["owner_pid"], row["id"] in _MINE):
                 s.execute(text("""UPDATE research SET status = 'failed', finished_at = now(), error = :e
@@ -269,6 +291,8 @@ def _work(run_id: str, question: str, on_step: Callable[[dict], None] | None = N
     status, out, error = "succeeded", {}, None
     try:
         out = brief(question, step)
+        if out["incomplete"]:
+            status, error = "incomplete", out["incomplete"]
     except llm.ProviderError as e:  # the model off, unreachable, or without a usable answer: say which
         status, error = "failed", str(e)[:500]
     except Exception as e:  # a crash: its details stay in the log
@@ -295,12 +319,13 @@ def start(question: str) -> dict:
 
 
 def run(question: str, on_step: Callable[[dict], None] | None = None) -> dict:
-    """The finished run for `question`: the briefing made on this graph, the run under way for it once it ends, or a
-    new run done here (`on_step` gets each step of its trace). Raises as `start` does."""
+    """The finished run for `question`: the briefing made on this graph, the run under way for it once it ends (or
+    still running, when it outlasts LONGEST and a minute), or a new run done here (`on_step` gets each step of its
+    trace). Raises as `start` does."""
     found, new = _open(question)
     if new:
         _work(found["id"], question, on_step)
-    deadline = time.monotonic() + BUDGET.seconds + 600
+    deadline = time.monotonic() + LONGEST + 60
     while True:
         with SessionLocal() as s:
             now = get(s, found["id"])

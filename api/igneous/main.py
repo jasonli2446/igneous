@@ -416,9 +416,10 @@ def start_research(body: ResearchBody):
 
 @app.get("/research/{run_id}")
 def get_research(run_id: str = PathParam(min_length=1, max_length=64), s: Session = Depends(get_session)):
-    """A research run: `status` (running, succeeded, failed), its `trace` so far, and once it succeeds the `report`
-    (summary, people, timeline, open_items, each entry with `cites`; `sources`, the records cited; `checked`) and
-    `usage`; `error` when it failed. 404 for an unknown id."""
+    """A research run: `status` (running, succeeded, incomplete, failed), its `trace` so far, and once it finishes
+    the `report` (summary, people, timeline, open_items, each entry with `cites`; `sources`, the records cited;
+    `checked`) and `usage`. `error` says why it failed, or why an incomplete run's briefing covers only part of the
+    research (the model failed partway). 404 for an unknown id."""
     from igneous.agent import research
 
     run = research.get(s, run_id)

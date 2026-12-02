@@ -1,9 +1,9 @@
 """Research runs: each briefing the research agent wrote, with the trace of how it got there.
 
 A run's trace grows step by step while it runs, so a client polling it sees the research live, and a reload or a
-restart still shows what happened. A finished briefing answers the same question again while the graph stays at the
-version it read (`version`) and the same sources, model and agent would write it (`key`); one run at a time is under
-way for each.
+restart still shows what happened. A briefing that succeeded answers the same question again while the graph stays at
+the version it read (`version`) and the same sources, model and agent would write it (`key`); one run at a time is
+under way for each. An incomplete run (the model failed partway) keeps its briefing and answers nothing again.
 
 Revision ID: 0021
 Revises: 0020
@@ -21,7 +21,7 @@ def upgrade():
             question    text NOT NULL,
             key         text NOT NULL,       -- the question, the sources the agent may read, the model and the agent
             version     bigint NOT NULL,     -- the graph version it read (graph_version)
-            status      text NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'succeeded', 'failed')),
+            status      text NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'succeeded', 'incomplete', 'failed')),
             trace       jsonb NOT NULL DEFAULT '[]',
             report      jsonb,
             usage       jsonb,

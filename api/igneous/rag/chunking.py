@@ -106,11 +106,15 @@ def titled(title: str | None, parts: list[str]) -> list[str]:
     return [part if part.startswith(title) else f"{title}\n{part}" for part in parts]
 
 
+EVENT_HEAD = ("Event: ", "When: ", "Attendees: ")  # the head of an event's chunks: its title, time and attendees
+
+
 def chunks_for(item) -> list[str]:
     body = item.body_text or ""
     if item.source == "gcal":  # title + time + people so "meeting with Sam last week" finds it
         who = ", ".join(a.get("name") or a["email"] for a in (item.raw_meta or {}).get("attendees", [])[:20])
-        head = f"Event: {item.title}\nWhen: {item.occurred_at}\nAttendees: {who}\n"
+        head = "".join(f"{label}{value}\n" for label, value in zip(EVENT_HEAD, (item.title, item.occurred_at, who),
+                                                                     strict=True))
         return [head + c for c in split(body)] or [head.strip()]
     if item.source in ("email", "gmail"):
         body = strip_quoted(body)
@@ -120,6 +124,18 @@ def chunks_for(item) -> list[str]:
     if units:
         return packed(item.title or "", units)
     return titled(item.title, split(body))
+
+
+def own_text(chunk: str, title: str | None) -> str:
+    """What a chunk (or the opening of one) quotes of its record: the chunk without the head `chunks_for` put above
+    it, the record's title (with where in a document the chunk is, or after "Subject: " for mail) or an event's title,
+    time and attendees. A part that opened with the title loses that line too."""
+    lines = chunk.split("\n")
+    if len(lines) > 2 and all(line.startswith(head) for line, head in zip(lines, EVENT_HEAD, strict=False)):
+        return "\n".join(lines[3:])
+    if title and (lines[0].startswith(title) or lines[0] == f"Subject: {title}"):
+        return "\n".join(lines[1:])
+    return chunk
 
 
 BATCH = 500

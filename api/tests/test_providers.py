@@ -7,7 +7,14 @@ import httpx2
 import pytest
 
 from igneous import llm, providers
-from igneous.providers import BedrockProvider, LLMDisabled, ProviderError, ProviderUnavailable, accepts_effort
+from igneous.providers import (
+    BedrockProvider,
+    LLMDisabled,
+    ProviderError,
+    ProviderTimeout,
+    ProviderUnavailable,
+    accepts_effort,
+)
 
 SONNET = "us.anthropic.claude-sonnet-5-5"
 HAIKU_4_5 = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
@@ -85,6 +92,20 @@ def test_the_sdk_is_the_only_retry_layer(bedrock, monkeypatch):
     assert client.max_retries == 3
 
 
+def test_a_caller_with_a_time_budget_bounds_each_call(bedrock):
+    """A timeout bounds each attempt, retries replace IGNEOUS_HOSTED_RETRIES for that call only, and running out of
+    time is ProviderTimeout, a kind of ProviderUnavailable."""
+    messages = bedrock.connect(_reply("{}"), anthropic.APITimeoutError(request=REQUEST))
+    client, copies = bedrock._instance, []
+    bedrock._instance = SimpleNamespace(messages=messages, with_options=lambda **o: copies.append(o) or client)
+    bedrock.chat([{"role": "user", "content": "U"}], timeout=90, retries=1)
+    assert messages.sent[0]["timeout"] == 90 and copies == [{"max_retries": 1}]
+    with pytest.raises(ProviderTimeout, match="didn't answer in time"):
+        bedrock.tool_turn("S", [{"role": "user", "content": "q"}], [FIND], timeout=30, retries=0)
+    assert messages.sent[1]["timeout"] == 30 and copies == [{"max_retries": 1}, {"max_retries": 0}]
+    assert issubclass(ProviderTimeout, ProviderUnavailable)
+
+
 @pytest.mark.parametrize(("outcome", "error", "words"), [
     (_reply(stop="refusal"), ProviderError, "declined"),
     (_reply("{", stop="max_tokens"), ProviderError, "cut off"),
@@ -127,7 +148,8 @@ def test_structured_parses_json_and_rejects_anything_else(monkeypatch):
                         {"type": "object"}, {"max_tokens": 4000, "effort": "low", "model": HAIKU_4_5})
     for _ in range(2):
         with pytest.raises(ProviderError, match="JSON"):
-            llm.structured("extract", "body", {"type": "object"})
+            llm.structured("extract", "body", {"type": "object"}, timeout=90, retries=1)
+    assert calls[1][2] == {"max_tokens": 4000, "effort": "low", "model": None, "timeout": 90, "retries": 1}
 
 
 def test_module_functions_reach_the_configured_models(monkeypatch):
@@ -211,9 +233,9 @@ def test_agent_turn_reaches_the_provider_with_its_options(monkeypatch):
         return providers.TurnResult([], "end_turn", {})
 
     monkeypatch.setattr(llm, "tool_turn", tool_turn)
-    llm.agent_turn("S", [{"role": "user", "content": "q"}], [FIND], timeout=30)
+    llm.agent_turn("S", [{"role": "user", "content": "q"}], [FIND], timeout=30, retries=0)
     assert calls == [("S", [{"role": "user", "content": "q"}], [FIND],
-                      {"max_tokens": 16000, "effort": "medium", "model": None, "timeout": 30})]
+                      {"max_tokens": 16000, "effort": "medium", "model": None, "timeout": 30, "retries": 0})]
 
 
 def test_unavailable_says_why_no_hosted_call_can_be_made(monkeypatch):

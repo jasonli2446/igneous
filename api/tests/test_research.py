@@ -7,6 +7,7 @@ import json
 import os
 import time
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import click
 import pytest
@@ -21,8 +22,9 @@ from igneous import jobs, llm, mcp_server
 from igneous.agent import report, research, tools
 from igneous.config import settings
 from igneous.db import SessionLocal
-from igneous.graph import dirty
+from igneous.graph import dirty, history
 from igneous.main import app
+from igneous.rag import chunking
 
 QUESTION = "Brief me on the Harbor Survey project"
 
@@ -67,7 +69,7 @@ def build_project() -> dict:
     """Harbor Survey: four mails between you, Dana (who leads the sampling) and Theo (the maps), filed under the
     project, each with who sent it to whom; Dana and Theo checked to be on it."""
     with SessionLocal() as s:
-        g: dict = {"items": {}}
+        g: dict = {"items": {}, "messages": {}}
         for who, (key, name, _address) in PEOPLE.items():
             g[who] = _node(s, "Person", key, name, {"self": True} if who == "me" else None)
         g["project"] = _node(s, "Project", "thread:harbor-survey", "Harbor Survey", {
@@ -85,7 +87,7 @@ def build_project() -> dict:
             for p in others:
                 _edge(s, message, g[p], "RECEIVED", item=item)
             _edge(s, message, g["project"], "PART_OF", "threads", item=item)
-            g["items"][ref] = item
+            g["items"][ref], g["messages"][ref] = item, message
         for who in ("dana", "theo"):
             s.execute(text("""INSERT INTO edges (src, dst, type, props, extractor, extractor_version)
                               VALUES (:a, :b, 'INVOLVED_IN', '{"verdict": "keep"}', 'threads', '1')"""),
@@ -159,6 +161,7 @@ def test_the_agent_answers_when_it_has_what_it_needs(model, monkeypatch):
     sent = agent.sent[0]
     assert sent["messages"] == [{"role": "user", "content": QUESTION}]
     assert "You have 12 turns and 30 tool" in sent["system"] and sent["options"]["timeout"] >= research.TURN_TIMEOUT
+    assert sent["options"]["retries"] == 0  # a retry would outlast the budget
 
 
 def test_the_conversation_is_append_only(model, monkeypatch):
@@ -232,7 +235,16 @@ def test_a_model_failure_after_the_first_turn_stops_the_research_there(model, mo
     model(plan)
     found, steps = explore()
     assert found.stopped == "model_error" and found.turns == 1 and found.ledger.items
-    assert "rate-limiting" in steps[-1]["detail"]
+    assert "rate-limiting" in steps[-1]["detail"] and "rate-limiting" in found.detail
+
+    def late(turn, _results):  # a turn that outlasts the time left: the budget's time, not the model's failure
+        if turn == 2:
+            raise llm.ProviderTimeout("didn't answer in time")
+        return [("sources", {"node_id": turn})]
+
+    model(late)
+    found, steps = explore()
+    assert found.stopped == "time" and steps[-1] == {"kind": "stop", "reason": "time"}
     model(failing(llm.LLMDisabled("no Bedrock key")))
     with pytest.raises(llm.LLMDisabled):
         explore()
@@ -272,8 +284,10 @@ def test_brief_me_on_a_project_gives_its_people_timeline_and_open_items(project,
     assert {s["item_id"] for s in briefing["sources"]} == set(cites)
     assert briefing["checked"] == {"records_read": 4, "records_cited": 4, "statements": 10, "kept": 10,
                                    "dropped": 0, "invalid_citations": 0}
-    assert out["usage"]["stopped"] == "answered" and out["usage"]["tool_calls"] == 10
+    assert out["usage"]["stopped"] == "answered" and out["usage"]["tool_calls"] == 10 and out["incomplete"] is None
     assert steps[-1] == {"kind": "report", **briefing["checked"]}
+    assert writer.options == [{"max_tokens": 16000, "effort": "medium", "timeout": report.WRITE_TIMEOUT,
+                               "retries": report.WRITE_RETRIES}]
     prompt = writer.prompts[0]
     assert "from: Dana Kimura; to: Mira Castellanos, Theo Marsh" in prompt  # who sent each record read in full
     assert "Dana leads the sampling" in prompt  # the agent's notes
@@ -308,6 +322,46 @@ def test_a_briefing_cites_only_records_the_agent_read(project, model):
     assert briefing["people"] == [{"node_id": None, "name": "Dana", "role": "leads the sampling",
                                    "cites": [g["items"]["m1"]]}]
     assert briefing["checked"]["dropped"] == 3 and briefing["checked"]["invalid_citations"] == 2
+
+
+def test_a_promise_is_an_open_item_citing_the_record_it_was_read_from(project, model):
+    """The agent's only look at the project is its promises: each is text of the record the model read it from, so
+    the briefing's open item cites that record, and nothing else was read."""
+    g = project
+    m3, (_ref, _sender, _subject, body, when) = g["items"]["m3"], MAILS[2]
+    with SessionLocal() as s:  # what relationship history stores for m3
+        history.store_claims(s, SimpleNamespace(id=m3, node_id=g["messages"]["m3"], occurred_at=when), body, {
+            "commitments": [{"quote": "I will send the draft Harbor Survey report by April 20", "who": "Mira Castellanos",
+                             "what": "send the draft Harbor Survey report", "by_when": "April 20"}]}, "a model")
+        s.commit()
+
+    def promises_only(turn, results):
+        if turn == 1:
+            return [("find", {"name": "Harbor Survey"})]
+        return [("commitments", {"node_id": results[0]["results"][0]["node_id"]})] if turn == 2 else "Mira owes it."
+
+    _agent, writer = model(promises_only)
+    briefing = research.brief(QUESTION)["report"]
+    promise = "Promise (open): Mira Castellanos will send the draft Harbor Survey report by April 20"
+    assert [r["item_id"] for r in shown(writer.prompts[0])] == [m3] and f"{promise}." in writer.prompts[0]
+    assert [(e["item"], e["cites"]) for e in briefing["open_items"]] == [(promise, [m3])]
+    assert [s["item_id"] for s in briefing["sources"]] == [m3] and briefing["checked"]["records_read"] == 1
+
+
+def test_a_search_excerpt_and_the_record_read_in_full_are_one_passage(project):
+    """A search excerpt opens with its chunk's head (the subject line); read in full, the record says all of it, so the
+    writer sees the record's text once, and the excerpt again adds nothing."""
+    g = project
+    m3, (_ref, _sender, subject, body, when) = g["items"]["m3"], MAILS[2]
+    chunk = chunking.chunks_for(SimpleNamespace(source="gmail", title=subject, body_text=body, occurred_at=when,
+                                                raw_meta={}))[0]
+    found = tools.Outcome("search", {"query": "draft report"}, answer={"results": [
+        {"item_id": m3, "source": "gmail", "title": subject, "date": when.isoformat(), "excerpt": chunk[:600]}]})
+    ledger = tools.Ledger()
+    assert [r.item_id for r in ledger.add(found).items] == [m3] and chunk.startswith(f"Subject: {subject}\n")
+    assert ledger.add(tools.call("read_item", {"item_id": m3})).passages == 1
+    assert ledger.items[m3].texts == ["from: Mira Castellanos; to: Dana Kimura, Theo Marsh\n" + body]
+    assert not ledger.add(found)
 
 
 def test_the_ledger_holds_what_the_tools_showed(project):
@@ -405,6 +459,34 @@ def test_a_failed_run_says_why_and_is_not_reused(project, model):
     assert research.run(QUESTION)["status"] == "succeeded"
 
 
+def test_a_briefing_the_model_cut_short_is_incomplete_and_never_reused(project, model):
+    """The model failing partway leaves a briefing of what the agent read before, marked incomplete with why; asking
+    again starts over, and the MCP tool and the CLI say why."""
+    from igneous.cli import app as cli
+
+    def cut_short(turn, results):
+        if turn == 3:
+            raise llm.ProviderUnavailable("Bedrock failed on the model (529); try again shortly")
+        return project_plan(turn, results)
+
+    model(cut_short, ScriptedWriter(about="Harbor Survey"))
+    short = research.run(QUESTION)
+    assert short["status"] == "incomplete" and short["report"]["sources"] and short["usage"]["stopped"] == "model_error"
+    assert short["error"].startswith("The research stopped early: the model failed partway (Bedrock failed on the "
+                                     "model (529)")
+    assert short["trace"][-2]["kind"] == "stop" and "529" in short["trace"][-2]["detail"]
+    model(cut_short, ScriptedWriter(about="Harbor Survey"))
+    answer = json.loads(asyncio.run(mcp_server.server.call_tool("research", {"question": QUESTION})).content[0].text)
+    assert answer["run_id"] != short["id"] and answer["cached"] is False and answer["incomplete"] == short["error"]
+    model(cut_short, ScriptedWriter(about="Harbor Survey"))
+    printed = CliRunner().invoke(cli, ["research", QUESTION])
+    assert printed.exit_code == 0 and "Open items" in printed.stdout and "stopped early" in printed.stderr
+    model(project_plan, ScriptedWriter(about="Harbor Survey"))
+    done = research.run(QUESTION)
+    assert done["status"] == "succeeded" and done["error"] is None and not done["cached"]
+    assert research.run(QUESTION)["id"] == done["id"]  # a briefing that succeeded answers again
+
+
 def test_a_run_whose_process_stopped_is_failed_and_asked_again(project, model):
     model(project_plan)
     with SessionLocal() as s:
@@ -451,6 +533,8 @@ def test_the_mcp_research_tool_says_why_it_cannot_run(project, model, monkeypatc
     monkeypatch.setattr(settings, "llm_sources", "")
     with pytest.raises(ToolError, match="no source is opted in"):
         asyncio.run(mcp_server.server.call_tool("research", {"question": QUESTION}))
+    with pytest.raises(ToolError, match="question"):
+        asyncio.run(mcp_server.server.call_tool("research", {"question": " \n "}))
 
 
 def test_the_cli_prints_each_step_and_the_briefing(project, model):
@@ -465,6 +549,8 @@ def test_the_cli_prints_each_step_and_the_briefing(project, model):
     assert "10 statements, every one citing records the research read (4 of 4 read)" in printed
     cached = CliRunner().invoke(cli, ["research", QUESTION, "--json"])
     assert cached.exit_code == 0 and json.loads(cached.output)["cached"] is True
+    blank = CliRunner().invoke(cli, ["research", "  "])
+    assert blank.exit_code == 2 and "ask about someone or something" in click.unstyle(blank.output)
 
 
 def test_the_mixed_graph_briefing_carries_nothing_private(test_db, model, monkeypatch):

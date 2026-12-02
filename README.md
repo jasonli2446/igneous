@@ -364,7 +364,7 @@ Q&A uses Claude Sonnet 5.5 on Amazon Bedrock: save the key with `igneous connect
 All model access goes through `api/igneous/providers.py`: local FastEmbed embeddings and a local FastEmbed
 cross-encoder reranker, which send nothing anywhere, and Claude on Bedrock for chat (`IGNEOUS_LLM_MODEL`, and
 `IGNEOUS_LLM_CHEAP_MODEL` for high-volume checks). The Anthropic SDK retries a failed call `IGNEOUS_HOSTED_RETRIES`
-times (2 by default). `IGNEOUS_LLM_ENABLED=false` turns off hosted model calls (search and the graph keep working;
+times (2 by default), except the research agent's turns, which take no retry to stay within its time. `IGNEOUS_LLM_ENABLED=false` turns off hosted model calls (search and the graph keep working;
 Ask says the hosted model isn't set up, and research is refused with the reason).
 
 **What a model may read.** Only the sources listed in `IGNEOUS_LLM_SOURCES`: the comma-separated ids the Sources
@@ -399,8 +399,9 @@ failed model call is a 502 and a model that can't be used now (unreachable, rate
 To verify providers without credentials, run `cd api && uv run python scripts/provider_smoke.py`. It exercises the
 local embedding and reranking models only. Add `--hosted` only with an explicit real `AWS_BEARER_TOKEN_BEDROCK`: it
 then sends one paid, schema-constrained request to each hosted model (`IGNEOUS_LLM_MODEL` and
-`IGNEOUS_LLM_CHEAP_MODEL`), the way every model call goes, so a model that rejects the request fails there first. The
-test suite never runs it.
+`IGNEOUS_LLM_CHEAP_MODEL`), the way every model call goes, and the research agent's two kinds of turn to
+`IGNEOUS_LLM_MODEL` (one that calls a tool, one that gets its result back), so a model that rejects the request fails
+there first. The test suite never runs it.
 
 ## Research agent
 
@@ -411,10 +412,13 @@ involved and the part each plays, what happened when, and what is still open. As
 opted-in source.
 
 - **How it researches.** The model works in turns. Each turn it calls the MCP server's read tools (`find`,
-  `open_node`, `why_connected`, `sources`, `read_item`, `search`, `commitments`, `timeline`, `correspondents`, `me`),
-  and the conversation only grows (append-only), until it has what it needs. Its budget is 12 turns, 30 tool calls,
-  200,000 tokens and 120 seconds, and it stops after two turns in a row that turn up nothing new. A second call then
-  writes the briefing from the records it read.
+  `open_node`, `why_connected`, `sources`, `read_item`, `search`, `commitments`, `timeline`, `correspondents`,
+  `topics`, `me`), and the conversation only grows (append-only), until it has what it needs. Its budget is 12 turns,
+  30 tool calls, 200,000 tokens and 120 seconds, and it stops after two turns in a row that turn up nothing new. The
+  clock is checked before each turn and each tool call, and a turn gets the time left (at least 30 seconds) with no
+  retry, so the research ends within about two and a half minutes. One more call then writes the briefing from the
+  records it read (up to 90 seconds, tried twice), so a run takes five and a half minutes at the very worst and
+  usually one or two.
 - **Citations.** Every statement cites records the agent saw text of: a search excerpt, a snippet, a record read in
   full. A citation of any other record is removed, and a statement left without one is dropped, so every citation in
   a briefing is valid. `checked` counts what was kept and dropped.
@@ -424,6 +428,9 @@ opted-in source.
   stopped. `GET /research/{id}` shows it live. The same question on an unchanged graph (the same graph version and
   opted-in sources) is answered from the stored briefing, with no model call. A rebuild or a correction makes the
   next one new.
+- **Cut short.** When the model fails partway, declines to go on, or runs a turn past its length, the briefing is still
+  written from what was read, and the run is `incomplete`: its `error` says why, and asking again starts over rather
+  than answering from it. A failure on the first turn, or of the briefing's call, fails the run.
 
 ## MCP server (use the graph from Claude Code, Claude Desktop, Cursor)
 
@@ -444,7 +451,7 @@ Thirteen tools, each calling the readers the explorer and the API use, through a
 | `topics(person_node_id, limit)` | What you talk about with someone, lately (the last 90 days) and earlier: topics clustered from your conversations, each with its records, dates, group chats and life thread; named by the model's cached name or its distinctive words |
 | `search(query, person_node_id, include_browsing, k)` | Hybrid keyword and semantic passages, with the filters the query states |
 | `ask(question)` | A cited answer from the hosted model, or "can't answer" (paid) |
-| `research(question)` | A cited briefing on a person, project, organization or question: people and their parts, a timeline, open items, every statement citing records the [research agent](#research-agent) read (paid, a minute or two) |
+| `research(question)` | A cited briefing on a person, project, organization or question: people and their parts, a timeline, open items, every statement citing records the [research agent](#research-agent) read; `incomplete` says why when the model cut it short (paid, a minute or two) |
 | `remember(subject, relation, object, note)` | With writes on: records a fact, such as a person took part in a project (`INVOLVED_IN`), a record or project is part of a project (`PART_OF`), someone worked at or belongs to an organization (`WORKED_AT`, `MEMBER_OF`), or two things are related (`RELATED_TO`). Each side is a node id, or a new project or organization by name |
 | `link(a, b, why)` | With writes on: records that two nodes are connected (`RELATED_TO`), and why |
 
