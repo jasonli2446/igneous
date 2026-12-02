@@ -497,8 +497,8 @@ def apply_verdicts(s: Session) -> int:
     """Put every verdict on the graph as it is now, and return how many links changed:
       - your rejections: no derived link joins a pair you said is wrong, under any of their identities;
       - the verifier's drops: the link moves to `edges_dropped` (kept for the why-view and undo, one row per natural
-        key), and a 'keep' of yours on a dropped link (or on the link it was before a fold: `_confirmed_folded`) brings
-        it back; a row whose verdict no longer drops it goes;
+        key), and a 'keep' of yours on a dropped link ('This is right' that lands while a rebuild drops it, or one on
+        the link it was before a fold: `_confirmed_folded`) brings it back; a row whose verdict no longer drops it goes;
       - every other verdict rides on its link (props.verdict, reason, confidence, verified_by)."""
     from igneous.graph.derived import blocked_sql, rejections, rekeyed
 

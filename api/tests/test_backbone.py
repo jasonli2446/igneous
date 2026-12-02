@@ -308,6 +308,9 @@ def test_why_shows_a_placement_by_its_own_link_and_this_is_wrong_keeps_it_out(db
     # An organization and its own thread are one thing drawn: asking why they are connected is asking about one.
     thread = db.execute(text("SELECT (props->>'thread')::bigint FROM nodes WHERE id = :o"), {"o": school}).scalar()
     assert client.get("/graph/explain", params={"a": school, "b": thread}).status_code == 422
+    # Undone, the placement is back: its link to the university's thread joins the pair drawn again.
+    back = client.delete(f"/overrides/{wrong['override_id']}").json()
+    assert [(p["a"], p["b"], p["still_linked"]) for p in back["pairs"]] == [(*sorted((school, course)), True)]
 
 
 def mcp_call(tool: str, **args) -> dict:
