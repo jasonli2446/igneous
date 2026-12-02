@@ -92,9 +92,10 @@ npx playwright install chromium               # the browser build this Playwrigh
 
 ### The explorer walkthrough
 
-`npm run walkthrough` drives the Graph page the way a person would: search, collapse and expand, Back, a correction
-undone from the notice and from the panel, the Reader (Escape closes only it), another tab and back, finding you by
-name, and twenty changes of centre. A WebGL context warning fails it too. It runs against the Enron demo database
+`npm run walkthrough` drives the Graph page the way a person would: search, what you talk about with someone, whether
+Brief me is offered or says what it needs (it never starts it: research calls the paid model), collapse and expand,
+Back, a correction undone from the notice and from the panel, the Reader (Escape closes only it), another tab and back,
+finding you by name, and twenty changes of centre. A WebGL context warning fails it too. It runs against the Enron demo database
 (`make demo`):
 
 ```bash
