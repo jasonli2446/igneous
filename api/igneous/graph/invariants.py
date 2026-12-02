@@ -1,9 +1,9 @@
 """Read-only consistency checks for the persisted graph (`igneous check-graph`).
 
 Edge types and their endpoints, each message's senders and recipients against its own record's headers, replies
-within one thread, SAME_AS well-formed and `canonical` equal to its clusters, every message built from a record and
-in a thread, the spine's provenance (every edge it builds from records says which records), and every stored source
-value known. `CORRESPONDS` is absent on purpose: traversal computes it, nothing stores it. The checker never writes
+within one thread, SAME_AS well-formed and `canonical` equal to its clusters, one you (`owner_violations`), every
+message built from a record and in a thread, the spine's provenance (every edge it builds from records says which
+records), and every stored source value known. `CORRESPONDS` is absent on purpose: traversal computes it, nothing stores it. The checker never writes
 or repairs data; it reports each violation with machine-readable fields for the CLI and automation.
 """
 from collections import defaultdict
@@ -232,6 +232,34 @@ def canonical_violations(links: Iterable[Mapping[str, Any]], canonical: Mapping[
     return sorted(out, key=lambda v: (v.code, v.node_id or 0, v.edge_id or 0))
 
 
+def owner_violations(s: Session, me: int | None, canonical: Mapping[int, int]) -> list[Violation]:
+    """One you: only your node (key 'me') is marked as you, and it heads the identity cluster it is in (graph/resolve.py
+    refresh_canonical); no service (props.kind 'service', graph/self_identity.py) is among your identities, and neither
+    the self stage nor scoring links a service to anyone (self_identity never links one; resolve never proposes one)."""
+    out = [Violation(code="self_not_owner", node_id=r.id, details={"key": r.key},
+                     message="a person other than your node is marked as you")
+           for r in s.execute(text(f"""SELECT id, key FROM nodes WHERE type = 'Person' AND key <> '{OWNER_KEY}'
+                                       AND COALESCE((props->>'self')::bool, false) ORDER BY id"""))]
+    if me is not None and canonical.get(me, me) != me:
+        out.append(Violation(code="owner_not_head", node_id=me, details={"head": canonical[me]},
+                             message="your node is in an identity cluster another node heads"))
+    if me is not None and me in canonical:
+        out += [Violation(code="service_is_you", node_id=r.id, details={"key": r.key},
+                          message="a service is among your own identities")
+                for r in s.execute(text("""
+                    SELECT n.id, n.key FROM canonical c JOIN nodes n ON n.id = c.node_id
+                    WHERE c.canonical_id = :head AND n.props->>'kind' = 'service' ORDER BY n.id"""),
+                    {"head": canonical[me]})]
+    return out + [Violation(code="service_linked", edge_id=r.id, details={"extractor": r.extractor, "service": r.service},
+                            message=f"a SAME_AS ({r.extractor}) links a service")
+                  for r in s.execute(text("""
+                      SELECT e.id, e.extractor, CASE WHEN a.props->>'kind' = 'service' THEN a.id ELSE b.id END AS service
+                      FROM edges e JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst
+                      WHERE e.type = 'SAME_AS' AND e.extractor IN ('er', 'self')
+                        AND 'service' IN (a.props->>'kind', b.props->>'kind')
+                      ORDER BY e.id"""))]
+
+
 _ENDPOINT_ROWS = text("""
     SELECT e.id, e.type, src.type AS src_type, dst.type AS dst_type
     FROM edges e
@@ -315,6 +343,7 @@ def check_graph(s: Session) -> list[Violation]:
               for r in s.execute(text("SELECT id, name, props FROM nodes WHERE id = ANY(:ids)"), {"ids": ids})}
     violations.extend(canonical_violations(links, canonical, firsts, me, resolve.rejected(s),
                                            resolve.rejected(s, yours=True)))
+    violations.extend(owner_violations(s, me, canonical))
     violations.extend(Violation(code="phantom_message", node_id=r.id, details={"key": r.key},
                                 message="Message is built from no record")
                       for r in s.execute(_PHANTOM_MESSAGES))
