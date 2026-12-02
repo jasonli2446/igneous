@@ -226,7 +226,7 @@ second run:
 | | One run | Two runs |
 |---|---|---|
 | Gold threads found (and the two roles at Northwind) | 14 of 14 | 14 of 14 |
-| Found twice or more (another Project for the same thing) | 4 | 4 |
+| Found twice or more (another Project for the same thing) | 0 | 0 |
 | Records that must not be in their thread, but are | 0 | 0 |
 | Placed right (under its school, job or role, or under nothing) | 12 of 12 | 12 of 12 |
 | Who took part: missing or wrongly there | 0 | 0 |
@@ -237,25 +237,24 @@ second run:
 The second run changes nothing: the same nodes, links and identities, compared by their keys. A second build from
 scratch gives the same graph too.
 
-- The four found twice:
-  - Lisbon and Heron: the threads stage finds the trip's group chat ("Lisbon spring break · Jan-Sep 2025") and the
-    field trials' calendar series ("Heron field trials · May-Jul 2025") as threads of their own, beside the threads
-    it finds from the bursts of activity about the same things ("Lisbon · Jan-Mar 2025", "Heron · May-Jul 2025").
-  - CS 481: the capstone team's group chat ("Harborline capstone") is a Project of the entities stage beside the
-    class's thread, which holds the chat, the design review and the demo day.
-  - Northwind Robotics: the hiring ("Northwind · Dec-Jan 2025": the interviews and the offer) is a thread under the
-    company's own, and the gold has no thread for it.
+- Each gold thread is one Project:
+  - The trip's group chat ("Lisbon spring break") and the field trials' calendar series ("Heron field trials") are
+    found as threads of their own, then folded into the threads found from the bursts of activity about the same
+    things ("Lisbon · Jan-Mar 2025", "Heron · May-Jul 2025"): same word, same weeks, same people
+    (graph/resolve_threads.py `same_anchor`). The chat's days after the trip stay out of it.
+  - The capstone team's chat ("Harborline capstone") joins CS 481, whose own mail and design doc name Harborline.
+  - The hiring ("Northwind · Dec-Jan 2025": the interviews and the offer, mostly mail with northwind.example.com)
+    is Northwind Robotics' own thread, the one the company stands for, and holds both roles.
 - Every gold thread holds all of its gold records, and none holds a record that must stay out: the "remember
   Lisbon?" chat six months after the trip isn't in the trip.
 - Each organization is one node from the first run on: the company Mira's LinkedIn and her connections name
   (`org:lakeshore-university`), which holds the email domain its people write from (`lakeshore.example.edu`).
 - Northwind Robotics shows once, with a thread for each role on Mira's LinkedIn: Software Engineering Intern
   (Jan 2025 - May 2026) and Software Engineer (since Jul 2026). The Heron field trials (June 2025) sit under the
-  internship; the hiring, before either role, under the company.
+  internship; the hiring, before either role, is the company's own records.
 - Each placement is by what the thread is, with the model off too: the classes go under Lakeshore University, by its
-  email domain or as classes she took while she was there; the hiring thread, named "Northwind", under Northwind
-  Robotics by its domain; the Heron field trials, which Mira's LinkedIn description of the internship names, under
-  that role. The Lisbon and Iceland trips and Tidepool, a side project her LinkedIn lists as her own, stay under
+  email domain or as classes she took while she was there; the Heron field trials, which Mira's LinkedIn description
+  of the internship names, under that role. The Lisbon and Iceland trips and Tidepool, a side project her LinkedIn lists as her own, stay under
   nothing, though most of their people write from the school's domain.
 - Five people's phone numbers come from her contacts export: Dana's, Owen's and her mother's cards tie each number to
   an address; Priya's and Mira's brother Nico's hold only a number and a name, which resolution joins to their mail.
