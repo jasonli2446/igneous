@@ -7,8 +7,11 @@ backbone:
 
   1. Same thing: a thread named exactly like the org (or a shorter name of it, or a name it's also known by) IS
      the org. It becomes the org's own thread: its sub-projects, records and people show under the org, and any
-     other thread with that name is marked props.same_as_org (the last step hides it). An org with no such thread
-     gets one of its own (`backbone:<org key>`, a Project under the correction contract: a name you give it stays).
+     other thread with that name is marked props.same_as_org (the last step hides it). Without one, a thread named
+     for the org (`_named_for`: its distinctive first word, "Northwind" for Northwind Robotics) most of whose
+     conversations involve the org's email domains is the org too: how you were hired at Northwind is Northwind's own
+     thread, not one beside it. An org with neither gets a thread of its own (`backbone:<org key>`, a Project under
+     the correction contract: a name you give it stays).
   2. Stated: projects your resume lists under the org (`props.resume_projects`, each with the document that lists it)
      are part of it, and a lab inside a university is part of the university's thread. These are stated (extractor
      'profile'), never judged, and their record is the document that states them.
@@ -245,8 +248,9 @@ def _threads(s: Session, hidden: set[str]) -> list[dict]:
 
 
 def _org_thread(w: Writer, org: dict, threads: list[dict]) -> tuple[int, str | None]:
-    """The org's own thread: the one named like it, or one of its own that its children hang on (its key is
-    returned too)."""
+    """The org's own thread: the one named like it, else one named for it most of whose conversations involve its
+    domains (unless you said it isn't the org's), else one of its own that its children hang on (whose key is returned
+    too)."""
     s = w.s
     names = {norm(org["name"]), *(norm(a) for a in (org["props"] or {}).get("aliases", []))}
 
@@ -257,8 +261,24 @@ def _org_thread(w: Writer, org: dict, threads: list[dict]) -> tuple[int, str | N
         return n in names or any(len(n.split()) >= 2 and f" {n} " in f" {m} " for m in names)
     same = [t for t in threads if same_name(norm(t["name"]))
             or any(same_name(norm(a)) for a in (t["props"] or {}).get("aliases", []))]
-    made = None
-    if same:
+    made, named = None, []
+    if not same and (ds := domains(org)):
+        shares = _domain_share(s, ds)
+        # "This is wrong" on its placement under the org (or its org thread) says it isn't the org's.
+        org_keys = (f"Project:backbone:{org['key']}", f"Organization:{org['key']}")
+
+        def refused(t: dict) -> bool:
+            mine = w.rejected.canon.get(t["id"], f"Project:{t['key']}")
+            return any(frozenset((mine, k)) in w.rejected.pairs for k in org_keys)
+
+        named = [(t, shares[t["id"]]) for t in threads if _named_for(t, org) and t["id"] in shares
+                 and shares[t["id"]][1] >= MIN_DOMAIN_RECORDS and shares[t["id"]][0] >= DOMAIN_SHARE
+                 and not refused(t)]
+    if named:
+        t, (share, _n, _ev) = max(named, key=lambda x: (x[1][1], -x[0]["id"]))
+        tid = t["id"]
+        why = f"named for the organization; {round(share * 100)}% of its conversations involve {' or '.join(domains(org))}"
+    elif same:
         tid = min(same, key=lambda t: (-((t["props"] or {}).get("records") or 0), t["id"]))["id"]
         why = "same name as the organization"
         # Every other thread with its name is the same thing too: its children move up to the org's thread, and it

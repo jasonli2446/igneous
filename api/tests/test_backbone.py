@@ -229,9 +229,9 @@ def found(s, name: str, term: str, sender: str, subjects: list[str], start: int,
 def test_only_what_an_org_holds_goes_under_it_by_its_domain(db):
     """Mo studied at State University and works at Acme Robotics, and wrote with people at both domains. A class, and
     the capstone most of whose mail names it, go under the school; a trip and a side project with classmates, and a
-    project with them the model calls a project, don't. At Acme: the hiring thread named for it, the work project the
-    LinkedIn description of the job names, and work the model judged work go under it; a thread whose kind no one
-    knows doesn't."""
+    project with them the model calls a project, don't. At Acme: the hiring thread named for it, all of whose mail is
+    with acme.test, is Acme's own thread (no other is made), and the work project the LinkedIn description of the job
+    names and work the model judged work go under it; a thread whose kind no one knows doesn't."""
     me(db)
     linkedin(db, positions=[("Acme Robotics", "Engineer", "2025-01", "", "Built Atlas, the fleet dashboard.")],
              education=[("State University", "BS", "2021-09", "2025-05")])
@@ -259,14 +259,24 @@ def test_only_what_an_org_holds_goes_under_it_by_its_domain(db):
           kind="work project")
     backbone.run(db, log=None)
     assert parents(db) == {"CS 401 · Sep-Oct 2024": "State University", "Harborline · Nov 2024": "State University",
-                           "Acme · Dec 2024": "Acme Robotics", "Atlas · Feb 2025": "Acme Robotics",
-                           "Beacon rollout": "Acme Robotics"}
+                           "Atlas · Feb 2025": "Acme · Dec 2024", "Beacon rollout": "Acme · Dec 2024"}
+    assert rows(db, """SELECT p.name, o.name, p.props->>'org_why' FROM nodes p JOIN nodes o ON o.id = (p.props->>'org')::bigint
+                       WHERE p.type = 'Project' ORDER BY 2""") == [
+        ("Acme · Dec 2024", "Acme Robotics", "named for the organization; 100% of its conversations involve acme.test"),
+        ("State University", "State University", "organization on your resume")]
     why = dict(rows(db, """SELECT c.name, e.props->>'why' FROM edges e JOIN nodes c ON c.id = e.src
                            WHERE e.type = 'PART_OF' AND e.extractor = 'backbone'"""))
     assert why["Harborline · Nov 2024"] == "most of its records name CS 481; 100% of its conversations involve state.edu"
-    assert why["Acme · Dec 2024"] == "named for Acme Robotics; 100% of its conversations involve acme.test"
     assert why["Atlas · Feb 2025"] == "what you wrote about your Engineer role (since Jan 2025) names Atlas"
     assert why["Beacon rollout"] == "a work project; 100% of its conversations involve acme.test"
+    # "This is wrong" on the hiring under Acme, said while Acme had a thread of its own: it isn't Acme's.
+    db.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, verdict, source, evidence)
+                       SELECT 'Project:' || c.key, 'Project:backbone:' || o.key, 'PART_OF', 'backbone', 'drop', 'user', ''
+                       FROM nodes c, nodes o WHERE c.name = 'Acme · Dec 2024' AND o.name = 'Acme Robotics'
+                         AND o.type = 'Organization'"""))
+    backbone.run(db, log=None)
+    assert "Acme · Dec 2024" not in parents(db)
+    assert parents(db)["Beacon rollout"] == "Acme Robotics"  # the thread made for Acme
 
 
 def test_why_shows_a_placement_by_its_own_link_and_this_is_wrong_keeps_it_out(db, monkeypatch):

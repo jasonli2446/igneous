@@ -24,7 +24,11 @@ subfolders too, a repo's AI sessions and activity, a group chat's days, a series
 
 A candidate is about a thread when one of the thread's defining terms is in its name (a course code with or without its
 space) and the thread already holds one of its anchors, or most of its anchors' records are the thread's: it holds
-them, or they happened while it did (whenever, for a thread with no window: graph/threads.py `window`). Its anchors then
+them, or they happened while it did (whenever, for a thread with no window: graph/threads.py `window`). It is also
+about a thread no term of which it carries when the thread's records name it: of the records outside its anchors that
+carry the rarest word of its name (never a person's name), two or more and most are the thread's (the capstone team's
+chat "Harborline capstone" and the class whose mail and design doc name Harborline), and again most of its anchors'
+records are the thread's. Its anchors then
 join that thread (PART_OF, with this stage's evidence), and so do its folders' files from while the thread happened,
 each once, for its nearest folder: a file from another time in the same folder is no part of it. Who took part stays
 the threads stage's call. Its key stays a row of the thread registry (origin 'entities', merged into the thread), so
@@ -286,6 +290,35 @@ def _about(spellings: list[str], anchors: set[int], own: list[tuple], threads: l
     return best[1] if best else None
 
 
+MIN_NAMED_IN = 2  # records outside a candidate's anchors, naming it, for a thread's records to say what it is
+
+
+def _named_in(s: Session, display: str, own: list[tuple], threads: list[dict], people_words: set[str]) -> dict | None:
+    """The thread whose records name a candidate that carries none of its terms, or None: of the records outside the
+    candidate's anchors that carry the rarest word of its name (four letters or more, never a person's name, a month
+    or a number), MIN_NAMED_IN or more and most are the thread's, and most of the anchors' records are the thread's
+    (`_theirs`)."""
+    words = {w for w in re.findall(r"[a-z]+", _words(display)) if len(w) >= 4 and w not in people_words
+             and w not in GENERIC and w not in TIME_WORDS}
+    if not words or not threads:
+        return None
+    mine = {record for record, _node, _at in own}
+    naming = {}
+    for w in sorted(words):
+        naming[w] = set(s.execute(text("""SELECT DISTINCT source_item_id FROM chunks
+                                          WHERE tsv @@ phraseto_tsquery('english', :w)"""), {"w": w}).scalars()) - mine
+    rarest = min(sorted(naming), key=lambda w: len(naming[w]))
+    outside = naming[rarest]
+    if len(outside) < MIN_NAMED_IN:
+        return None
+    best = max(threads, key=lambda t: (len(outside & t["records"]), -len(t["records"]), t["key"]))
+    if 2 * len(outside & best["records"]) <= len(outside):
+        return None
+    if 2 * sum(1 for record, _node, at in own if _theirs(best, record, at)) <= len(own):
+        return None
+    return best
+
+
 def _projects(anchors: list[tuple[int, str, str]], people: dict[int, set[int]]) -> list[list[tuple[int, str, str]]]:
     """Split one name's anchors into projects: all one, unless the people on them show different things. Anchors
     with MIN_GROUP or more people that share someone are one group; groups with nobody in common are different
@@ -440,11 +473,14 @@ def run(s: Session, log=print) -> dict:
     threads_ = _threads(s)
     yours = overrides.plan(overrides.load(s))
     merged = set(yours.merges) | set(yours.merges.values())
+    people_words = {w for (n,) in s.execute(text("SELECT lower(name) FROM nodes WHERE type = 'Person'"))
+                    for w in re.findall(r"[a-z]+", n or "")}
     for key, c in sorted(cands.items()):
         ids = {nid for nid, _how, _sp in c["anchors"]}
-        c["thread"] = None if f"Project:{key}" in merged else _about(
-            sorted({sp for _nid, _how, sp in c["anchors"]}), ids,
-            [r for nid in sorted(ids) for r in own.get(nid, [])], threads_)
+        mine = [r for nid in sorted(ids) for r in own.get(nid, [])]
+        c["thread"] = None if f"Project:{key}" in merged else (
+            _about(sorted({sp for _nid, _how, sp in c["anchors"]}), ids, mine, threads_)
+            or _named_in(s, c["display"], mine, threads_, people_words))
     joined = sorted(key for key, c in cands.items() if c["thread"])
     alone = {key: c for key, c in cands.items() if not c["thread"]}
     visible = visible_nodes(s, [nid for c in alone.values() for nid, _how, _sp in c["anchors"]])

@@ -9,13 +9,19 @@ Threads are found from bursts of different words, so one real project can surfac
   2. One cached judgment per pair from what each thread is (name, kind, span, people, sample records, as a prompt may
      show them): same | part_of (one was done within the other) | related (with the relation in words) | distinct.
      Without the model, or when either thread has no record a model may read, only threads with the same name are
-     the same, and nothing is linked. A shared course code within one term is one thread whatever a model says: two
-     threads most of whose records name the same code, with spans that overlap or nearly do, are the same (a class
-     and its capstone project or its demo day, found under their own names), and no model is asked.
+     the same, and nothing is linked. Two structures are one thread whatever a model says, and no model is asked:
+     - a shared course code within one term: two threads most of whose records name the same code, with spans that
+       overlap or nearly do (a class and its capstone project or its demo day, found under their own names);
+     - a named group chat or calendar series and the burst of a word of its name: a thread anchored on the chat or
+       series (the trip's chat "Lisbon spring break", the "Heron field trials" series) and a thread found from a
+       burst of a word of that name ("Lisbon", "Heron"), when most of the anchored thread's records happened while
+       the burst did and most of the people on the smaller of the two are on the other.
   3. Complete-link merging: two clusters merge only when every judged pair across them says 'same' confidently and
      every thread shares a name word (or the course code most of its records name) with the other side. Each cluster
      keeps a pinned thread first, then its class (a thread one of whose own terms is the course code most of its
-     records name), then its biggest; the others fold into it (their links move there, their names become its aliases) and
+     records name), then one not anchored on a group chat or calendar series (the trip, not the chat it was planned
+     in: graph/threads.py adds such a facet's records only from while the thread happened), then its biggest; the
+     others fold into it (their links move there, their names become its aliases) and
      become its facets in the registry, so later runs build their records into it without judging the pair again. A
      class's project or demo day folded into it is its part (merged_by 'part'), not the class: a name you gave it
      doesn't name the class (graph/derived.py `merges`). A 'part_of' pair writes PART_OF child -> container
@@ -42,21 +48,29 @@ SAME = 0.8               # a 'same' this confident merges
 
 
 def _threads(s: Session) -> list[dict]:
+    """The threads stage's threads, each with its records, the people in it (as identity heads), when its records
+    happened, and how its registry row found it (`origin`: name, burst, profile; `anchor`: what a name seed is)."""
     rows = s.execute(text("""
         SELECT p.id, p.key, p.name, p.props->>'kind' AS kind, COALESCE((p.props->>'pinned')::bool, false) AS pinned,
                p.props->'terms' AS terms,
                (p.props->>'start')::timestamptz AS a,
                (p.props->>'end')::timestamptz AS b,
+               r.origin, r.anchor, r.anchor_name,
                array_remove(array_agg(DISTINCT n.source_item_id), NULL) AS items,
-               array_remove(array_agg(DISTINCT ip.src), NULL) AS people
+               array_remove(array_agg(DISTINCT si.occurred_at), NULL) AS dates,
+               array_remove(array_agg(DISTINCT COALESCE(c.canonical_id, ip.src)), NULL) AS people
         FROM nodes p
+        LEFT JOIN thread_registry r ON r.key = p.key
         LEFT JOIN edges e ON e.dst = p.id AND e.type = 'PART_OF' AND e.extractor = 'threads'
         LEFT JOIN nodes n ON n.id = e.src
+        LEFT JOIN source_items si ON si.id = n.source_item_id
         LEFT JOIN edges ip ON ip.dst = p.id AND ip.type = 'INVOLVED_IN'
+        LEFT JOIN canonical c ON c.node_id = ip.src
         WHERE p.type = 'Project' AND p.props->>'derived' = 'threads' AND NOT COALESCE((p.props->>'umbrella')::bool, false)
-        GROUP BY p.id ORDER BY p.key
+        GROUP BY p.id, r.origin, r.anchor, r.anchor_name ORDER BY p.key
     """)).mappings().all()
-    return [{**r, "items": set(r["items"] or []), "people": set(r["people"] or [])} for r in rows]
+    return [{**r, "items": set(r["items"] or []), "people": set(r["people"] or []), "dates": list(r["dates"] or [])}
+            for r in rows]
 
 
 def _tokens(name: str) -> set[str]:
@@ -149,6 +163,31 @@ def same_course(a: dict, b: dict, codes: dict[int, set[str]]) -> dict | None:
         return None
     return {"relation": "same", "label": "", "confidence": 0.95, "shared_identity": shared[0], "container": "",
             "reason": f"most records of both name {shared[0]}, in one term"}
+
+
+def same_anchor(a: dict, b: dict) -> dict | None:
+    """The verdict 'same', with no model call, for a thread anchored on a named group chat or calendar series and a
+    thread found from a burst of a word of its name, when most of the anchored thread's records happened while the
+    burst did (PAD around it) and most of the people on the smaller of the two are on the other; None otherwise. A
+    year-long club chat whose name a week's trip shares ("Portland climbing", "Portland") is neither."""
+    from igneous.graph.threads import NAMED_ANCHORS, PAD
+
+    for x, y in ((a, b), (b, a)):
+        if x.get("anchor") not in NAMED_ANCHORS or y.get("origin") != "burst" or not (y["a"] and y["b"]):
+            continue
+        word = _tokens((y.get("terms") or [""])[0])
+        if not word or not word <= _tokens(x.get("anchor_name") or x["name"]):
+            continue
+        inside = sum(1 for at in x["dates"] if y["a"] - PAD <= at <= y["b"] + PAD)
+        if not x["dates"] or 2 * inside <= len(x["dates"]):
+            continue
+        small, big = sorted((x["people"], y["people"]), key=len)
+        if small and 2 * len(small & big) < len(small):
+            continue
+        return {"relation": "same", "label": "", "confidence": 0.95, "shared_identity": y["terms"][0],
+                "container": "", "reason": f"the {x['anchor']} {x['anchor_name']!r} is about {y['terms'][0]}, "
+                                           "in the same weeks and with the same people"}
+    return None
 
 
 def _readable(s: Session, ts: list[dict]) -> tuple[set[int], dict[int, str]]:
@@ -263,17 +302,21 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
             x = root[x]
         return x
 
-    related, stats = [], {"pairs": 0, "same": 0, "related": 0, "distinct": 0, "same_not_merged": 0, "same_course": 0}
+    related, stats = [], {"pairs": 0, "same": 0, "related": 0, "distinct": 0, "same_not_merged": 0, "same_course": 0,
+                          "same_anchor": 0}
     verdicts: dict[tuple[int, int], dict] = {}
     can_see = _readable(s, ts)
     codes = _codes(s, ts)
     pairs = candidate_pairs(ts, _mentions(s, ts))
     judged = {(min(a["id"], b["id"]), max(a["id"], b["id"])) for a, b in pairs}
     pairs += [(a, b) for i, a in enumerate(ts) for b in ts[i + 1:]
-              if (min(a["id"], b["id"]), max(a["id"], b["id"])) not in judged and same_course(a, b, codes)]
+              if (min(a["id"], b["id"]), max(a["id"], b["id"])) not in judged
+              and (same_course(a, b, codes) or same_anchor(a, b))]
     for a, b in pairs:
         v = same_course(a, b, codes)
         stats["same_course"] += bool(v)
+        if not v and (v := same_anchor(a, b)):
+            stats["same_anchor"] += 1
         v = v or judge(s, a, b, can_see)
         verdicts[(min(a["id"], b["id"]), max(a["id"], b["id"]))] = v
         stats["pairs"] += 1
@@ -302,9 +345,10 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
             stats["same_not_merged"] += 1
             related.append((x, y, {**v, "label": v.get("label") or "closely related"}))
 
-    # Merge: each cluster keeps a pinned thread first, then its class (over the class's project), then its biggest; the
-    # others fold in and become its facets, a class's project or demo day as its part.
-    from igneous.graph.threads import PART
+    # Merge: each cluster keeps a pinned thread first, then its class (over the class's project), then one not anchored
+    # on a chat or series (the trip over its chat), then its biggest; the others fold in and become its facets, a
+    # class's project or demo day as its part.
+    from igneous.graph.threads import NAMED_ANCHORS, PART
 
     clusters: dict[int, list[dict]] = defaultdict(list)
     for t in ts:
@@ -314,8 +358,8 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
     for members in clusters.values():
         if len(members) < 2:
             continue
-        keep = min(members, key=lambda t: (not t["pinned"], not class_code(t, codes), -len(t["items"]),
-                                           -len(t["people"]), t["key"]))
+        keep = min(members, key=lambda t: (not t["pinned"], not class_code(t, codes), t["anchor"] in NAMED_ANCHORS,
+                                           -len(t["items"]), -len(t["people"]), t["key"]))
         survivors.add(keep["key"])
         whole = class_code(keep, codes)
         for t in sorted(members, key=lambda t: t["key"]):

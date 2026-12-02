@@ -310,3 +310,29 @@ def test_topic_merges_never_collide(db):
     assert rows(db, "SELECT key, name FROM nodes WHERE type = 'Topic' ORDER BY key") == [
         ("price-cap", "price cap"), ("price-cap-rule", "price cap rule")]
     assert db.execute(text("SELECT count(*) FROM edges WHERE type = 'ABOUT'")).scalar() == 2
+
+
+def chat_day(s, chat: str, name: str, people: list[str], when, body: str) -> None:
+    """A day of a named group chat in Messages, as its connector stores it."""
+    put(s, "imessage", f"{chat}/{when:%Y-%m-%d}", f"{name} — {when:%Y-%m-%d}",
+        {"chat": chat, "group": True, "participants": people, "senders": [people[0], "me"]}, when, body)
+
+
+def test_a_chat_the_threads_records_name_joins_it_though_its_name_carries_none_of_its_terms(db):
+    """The capstone team's chat "Harborline capstone" carries no term of the CS 481 thread, but the class's own mail and
+    design doc name Harborline, and the chat's days are inside its term: the chat joins the class instead of standing
+    beside it. A chat of the same people in the same weeks that no record of the class names stays a Project."""
+    thread(db, "thread:cs481", "CS 481", day(0), day(120))
+    for i in range(3):
+        mail(db, f"team{i}", "ana@x.test", [ME, "bo@x.test"], "CS 481 capstone team: Harborline", day(10 + 30 * i),
+             body="Harborline, our CS 481 capstone: a live map of the harbor shuttle.")
+    doc(db, "school/cs481/harborline-design.md", "CS 481 capstone: Harborline design.", day(40))
+    team = ["+15550000001", "+15550000002"]
+    for d in range(6):
+        chat_day(db, "chat-harbor", "Harborline capstone", team, day(12 + 15 * d), f"standup {d}: map matching done")
+        chat_day(db, "chat-games", "Gloomhaven crew", team, day(13 + 15 * d), f"game night {d}: we lost again")
+    build(db, WITH_THREADS)
+    assert [name for name, _people in projects(db)] == ["Gloomhaven crew"]
+    assert rows(db, "SELECT name, merged_into FROM thread_registry WHERE origin = 'entities'") == [
+        ("Harborline capstone", "thread:cs481")]
+    assert "Harborline capstone" in held(db, "thread:cs481")
