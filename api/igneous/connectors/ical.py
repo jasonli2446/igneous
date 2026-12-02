@@ -1,5 +1,5 @@
-"""Google Calendar's iCalendar export (Google Takeout's Calendar/*.ics, or a calendar file given on its own) read as
-Google Calendar events.
+"""Google Calendar's iCalendar export (Google Takeout's Calendar/*.ics, or a calendar file given on its own), and a
+calendar feed (connectors/calendar_feed.py: `feed`), read as Google Calendar events.
 
 Every occurrence of an event is one record, keyed and shaped as connectors/gcal.py stores it from the Calendar API:
 source `gcal`, external id `<account>/<calendar id>/<event id>`, where an occurrence of a repeating event is
@@ -23,6 +23,9 @@ What the export doesn't name, and how such an event is keyed instead:
 An event whose account, calendar id or event id isn't known is keyed `takeout/<calendar name>/<UID>` (or
 `<account>/<calendar id>/<UID>`), and the import's notes say which calendars and how many events.
 
+A feed is keyed by its own name instead: `feed/<feed name>/<UID>`, its records naming it (`product`: "Calendar feed",
+`feed`), and its events' own links kept (`url`: Canvas's link to an assignment).
+
 Repeating events are expanded as the API expands them: RRULE, RDATE and EXDATE, and the occurrences moved, changed or
 cancelled one by one (a VEVENT with RECURRENCE-ID). Times are UTC, a TZID (an IANA zone, as Google writes them) or
 floating times in the calendar's X-WR-TIMEZONE; all-day events are dates. An event whose dates or rule can't be read is
@@ -42,6 +45,7 @@ from igneous.connectors.contentlines import Component, Prop, address
 
 MAX_OCCURRENCES = 3660       # per event, the latest kept: ten years of a daily reminder
 GOOGLE_UID = "@google.com"
+EXPORT, FEED = "Calendar", "Calendar feed"  # the product a record names: Takeout's export, or a calendar feed
 # Calendars that belong to no account: groups, imported and subscribed calendars (holidays, birthdays).
 SHARED_CALENDAR = re.compile(r"@(group|import|group\.v)\.calendar\.google\.com$")
 # The block Google adds to a description with an event's Meet details ("Please do not edit this section"), which the
@@ -253,42 +257,66 @@ def listings(calendars: list[Calendar], owner: str | None, report: Report | None
             cal = replace(cal, id=known[cal.name])
         keyed = bool(owner and cal.id)
         scope = f"{owner}/{cal.id}" if keyed else f"takeout/{cal.name}"
-        masters: dict[str, Component] = {}
-        changed: dict[str, dict] = {}  # UID -> an occurrence's original start -> the VEVENT that replaces it
-        for e in cal.events:
-            uid = e.text("UID")
-            try:
-                rid = _moment(e.first("RECURRENCE-ID"), cal.zone)
-                original = _original(*rid) if rid else None
-            except UNREADABLE:
-                report.unreadable += 1
-                continue
-            if original is not None:
-                changed.setdefault(uid, {})[original] = e
-            else:
-                masters.setdefault(uid, e)
-        rows: list[tuple[datetime, str, SourceItem]] = []
-        for uid in sorted(set(masters) | set(changed)):
+
+        def key(uid: str, scope: str = scope) -> str:  # a Google event by its event id, as the API keys it
             google = uid.lower().endswith(GOOGLE_UID)
-            event = _Event(cal, uid, f"{scope}/{uid[:-len(GOOGLE_UID)] if google else uid}", scope, owner)
-            try:
-                found, cut = event.records(masters.get(uid), changed.get(uid, {}), exported)
-            except UNREADABLE:
-                report.unreadable += 1
-                continue
-            report.events += 1
-            if cut:
-                report.cut.append(event.title(masters.get(uid)))
-            if not keyed:
-                unkeyed = report.no_id if owner else report.no_account
-                unkeyed[cal.name] = unkeyed.get(cal.name, 0) + 1
-            elif not google:
-                report.foreign += 1
-            rows += found
-        items = [item for _start, _id, item in sorted(rows, key=lambda r: (r[0], r[1]))]
-        report.occurrences += len(items)
+            return f"{scope}/{uid[:-len(GOOGLE_UID)] if google else uid}"
+        items, uids = _records(cal, scope, owner, exported, report, key, {"product": EXPORT})
+        if uids and not keyed:
+            unkeyed = report.no_id if owner else report.no_account
+            unkeyed[cal.name] = unkeyed.get(cal.name, 0) + len(uids)
+        elif keyed:
+            report.foreign += sum(not uid.lower().endswith(GOOGLE_UID) for uid in uids)
         out.append(Listing(cal.name, scope, exported, items, cal.id if keyed else None))
     return out
+
+
+def feed(cal: Calendar, name: str, horizon: datetime, report: Report | None = None) -> list[SourceItem]:
+    """A calendar feed's records (connectors/calendar_feed.py), named `name`: every occurrence of every event up to
+    `horizon`, as Google Calendar records keyed `feed/<name>/<UID>`, in time order."""
+    scope = f"feed/{name}"
+    items, _uids = _records(cal, scope, None, horizon, report if report is not None else Report(),
+                            lambda uid: f"{scope}/{uid}", {"product": FEED, "feed": name})
+    return items
+
+
+def _records(cal: Calendar, scope: str, owner: str | None, horizon: datetime, report: Report, key, names: dict
+             ) -> tuple[list[SourceItem], list[str]]:
+    """`cal`'s records under `scope`, in time order: every occurrence of every event up to `horizon` (an event's
+    record, or the stem of its occurrences', is `key(uid)`), each carrying `names` (the product it came through, the
+    feed); and the UIDs of the events read. An event whose dates or rule can't be read is counted in `report` and
+    left out."""
+    masters: dict[str, Component] = {}
+    changed: dict[str, dict] = {}  # UID -> an occurrence's original start -> the VEVENT that replaces it
+    for e in cal.events:
+        uid = e.text("UID")
+        try:
+            rid = _moment(e.first("RECURRENCE-ID"), cal.zone)
+            original = _original(*rid) if rid else None
+        except UNREADABLE:
+            report.unreadable += 1
+            continue
+        if original is not None:
+            changed.setdefault(uid, {})[original] = e
+        else:
+            masters.setdefault(uid, e)
+    rows: list[tuple[datetime, str, SourceItem]] = []
+    uids = []
+    for uid in sorted(set(masters) | set(changed)):
+        event = _Event(cal, uid, key(uid), scope, owner, names)
+        try:
+            found, cut = event.records(masters.get(uid), changed.get(uid, {}), horizon)
+        except UNREADABLE:
+            report.unreadable += 1
+            continue
+        report.events += 1
+        uids.append(uid)
+        if cut:
+            report.cut.append(event.title(masters.get(uid)))
+        rows += found
+    items = [item for _start, _id, item in sorted(rows, key=lambda r: (r[0], r[1]))]
+    report.occurrences += len(items)
+    return items, uids
 
 
 @dataclass
@@ -300,6 +328,7 @@ class _Event:
     key: str
     scope: str
     owner: str | None
+    names: dict = field(default_factory=lambda: {"product": EXPORT})  # the product it came through; a feed's name
 
     def title(self, master: Component | None) -> str:
         return (master.text("SUMMARY") if master is not None else "") or "(no title)"
@@ -366,7 +395,8 @@ class _Event:
             raw_meta={"calendar": self.cal.name, "calendar_id": self.cal.id, "attendees": attendees,
                       "organizer": organizer, "start": when(start), "end": when(end), "account": self.owner,
                       "series_key": f"{self.scope}/{series or self.uid}", "recurring": recurring,
-                      "event_key": f"gcal:{self.uid}", "product": "Calendar",
+                      "event_key": f"gcal:{self.uid}", **self.names,
+                      **({"url": url} if (url := e.text("URL").strip()) else {}),
                       **({"date_only": True} if all_day else {})})
         return at, external_id, item
 

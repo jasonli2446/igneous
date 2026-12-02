@@ -129,7 +129,7 @@ network can reach them.
 ### 5. Open the Sources page and follow it
 
 Open <http://localhost:3000/settings> (**Sources** in the top bar). Every source is one entry, grouped as
-**Connected accounts** (Google, GitHub), **Exports you upload** (ChatGPT, Claude.ai, LinkedIn, Google Takeout, a
+**Connected accounts** (Google, GitHub, calendar feeds such as Canvas's), **Exports you upload** (ChatGPT, Claude.ai, LinkedIn, Google Takeout, a
 contacts export in vCard, with the upload or path box inline) and **On this computer** (Messages, Contacts, Claude Code
 and Codex chats, local files, Apple
 Notes). Each entry says what it reads, shows its status and last sync or import, and lists the steps to connect it.
@@ -220,6 +220,7 @@ scheduled sync or another command is refused: the command says so and exits with
 cd api
 uv run igneous connect google                       # sign in to a Google account (read-only); repeat to add more
 uv run igneous connect github < token.txt           # a read-only GitHub token (or type it at the hidden prompt)
+uv run igneous connect calendar-feed Canvas         # a calendar's feed link (Canvas: Calendar, Calendar Feed)
 uv run igneous disconnect google you@gmail.com      # forget an account's token (also github LOGIN); its items stay
 uv run igneous connect bedrock                      # save the model key (encrypted in data/); disconnect bedrock forgets it
 uv run igneous sync gmail                           # every connected account; `igneous sync --help` lists the sources
@@ -278,7 +279,7 @@ subject, a file's name, a conversation's name). When the chunk layout changes (`
 | Path | What |
 |---|---|
 | `api/igneous/connectors/` | `base.py` connector contract + resumable sync runner, which stores every item's title, text and metadata text with the credentials `redact.py` matches replaced by `[REDACTED:<kind>]` (and `redact_stored`, the pipeline's first step, which brings items stored under an older version of those rules up to date); one module per source (`gmail.py`, `gcal.py`, `drive.py`, `github.py`, `imessage.py`, `ai_chats.py`, `filesystem.py`, `takeout.py`, `linkedin.py`, ...) |
-| `api/igneous/graph/` | `spine.py` the graph read from record metadata, recording which records support each node and edge and what each says about it; `names.py` a person's name in the order it is read; `extract.py` model mentions with span provenance; `entities.py`, `threads.py`, `resolve_threads.py`, `profile.py`, `backbone.py` derived projects, life threads and your orgs; `resolve.py` entity resolution; `verify.py` checks every derived link; `corrections.py`, `overrides.py` your corrections as intents, applied last; `facts.py` facts you or an agent add (`POST /facts`, MCP `remember` / `link`); `traversal.py` what the explorer shows; `person_topics.py` what you talk about with someone (`GET /graph/node/{id}/topics`); `invariants.py` `igneous check-graph` |
+| `api/igneous/graph/` | `spine.py` the graph read from record metadata, recording which records support each node and edge and what each says about it; `names.py` a person's name in the order it is read; `extract.py` model mentions with span provenance; `entities.py`, `threads.py`, `resolve_threads.py`, `profile.py`, `backbone.py` derived projects, life threads and your orgs (your own panel's profile: `GET /graph/you`); `resolve.py` entity resolution; `verify.py` checks every derived link; `corrections.py`, `overrides.py` your corrections as intents, applied last; `facts.py` facts you or an agent add (`POST /facts`, MCP `remember` / `link`); `traversal.py` what the explorer shows; `person_topics.py` what you talk about with someone (`GET /graph/node/{id}/topics`); `invariants.py` `igneous check-graph` |
 | `api/igneous/rag/` | `chunking.py`, `embed.py` (local ONNX, 384-d), `search.py` hybrid lexical + exact dense with RRF (equal scores in chunk id order, so every build of the same data ranks alike), `constraints.py` the filters a question states, `rerank.py` optional local cross-encoder, `qa.py` graph-augmented answers with citations |
 | `api/igneous/llm.py` | structured model calls and the rule for what a model may read (`allowed_sources`, `visible_nodes`); `providers.py` talks to Bedrock |
 | `api/igneous/mcp_server.py` | the MCP tools; `disclosure.py` applies the model rule to what they return; `mcp_client.py` is `igneous mcp install` and `check` |
