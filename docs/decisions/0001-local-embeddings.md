@@ -1,7 +1,7 @@
 # 0001 — Embeddings: a local model, `bge-small-en-v1.5` (384-d)
 
-**Status:** decided 2026-10-19, with 0002. **Affects:** dense search, Ask's evidence, topic merges, criterion 5
-(issue #10).
+**Status:** decided 2026-10-19, with 0002. **Affects:** dense search, Ask's evidence, topic merges, commitment checks,
+and which engines can read the graph.
 
 ## What had to be decided
 
@@ -12,8 +12,8 @@ scale.
 
 The proposal assumed Bedrock Knowledge Bases would read our vectors as they are, which would have tied us to
 Bedrock's embedding model (Titan Text Embeddings v2, 1024-d). Decision 0002 found that Bedrock re-embeds whatever it
-ingests and was dropped from criterion 5, so no consuming engine constrains the model or its dimension. LightRAG
-takes any embedding function.
+ingests and chose engines that read the graph itself, so no consuming engine constrains the model or its dimension.
+LightRAG takes any embedding function.
 
 ## Options
 
@@ -36,7 +36,7 @@ takes any embedding function.
 - **Speed:** it embeds the six-mailbox Enron baseline (about 18,500 chunks) on a laptop CPU in under an hour, and new
   records as they arrive.
 - **Interop:** LightRAG answers from our exported graph with the same embedding function, and the MCP server reads
-  the graph directly, so criterion 5 holds without a shared vector space.
+  the graph directly, so other engines use the graph without a shared vector space.
 
 Answers are reranked by a local cross-encoder (`Xenova/ms-marco-MiniLM-L-6-v2`), also on this computer.
 

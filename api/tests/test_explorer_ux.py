@@ -1,4 +1,4 @@
-"""Explorer search ranking and node-summary grounding/fallback (#125). Synthetic data only."""
+"""Explorer search ranking and node-summary grounding/fallback. Synthetic data only."""
 from igneous.graph import summary
 from igneous.graph.find import match_quality
 

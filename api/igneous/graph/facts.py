@@ -11,7 +11,7 @@ which also defines the new things it names (key 'added:<name>', graph/overrides.
 with no mechanism of its own, applies now or with the rebuild that is running (the answer says which), and is undone
 by its override id (DELETE /overrides/{id}) or taken out by its link (DELETE /graph/link/{id}), which takes a new thing
 only it named with it. It is a statement, not an inference: the verifier never judges it and a pair you reject keeps
-it (graph/derived.py `stated`). Nothing is ever written to a source (CO-2).
+it (graph/derived.py `stated`). Nothing is ever written to a source: every source is read-only.
 
 An agent's fact is shown with its origin and shapes no stage: only a project you put under another is hierarchy the
 threads stage builds on. Two people become one only through "same person" (POST /graph/person/{id}/merge, which asks

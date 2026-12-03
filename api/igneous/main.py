@@ -51,7 +51,29 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Igneous", version="0.1.0", lifespan=lifespan)
+# The groups GET /docs lists the API's operations in (`_tag` puts each in one).
+TAGS = [
+    {"name": "Explorer", "description": "Reading the graph: the explorer's opening view, a node and its neighbourhood, "
+                                        "why two things are linked, a pair's dated history, the promises found in a "
+                                        "node's records, what you talk about with someone, your profile, and the links "
+                                        "to check."},
+    {"name": "Corrections", "description": "Your corrections and the facts you add: each is recorded at once, holds "
+                                           "through every rebuild, and can be undone."},
+    {"name": "Search and Ask", "description": "Hybrid search over every record, and cited answers from the hosted "
+                                              "model over the sources opted in to it."},
+    {"name": "Research", "description": "Cited briefings from the research agent, with the trace of each run."},
+    {"name": "Records", "description": "One record in full, and opening its original."},
+    {"name": "Sources", "description": "The Sources page: connecting accounts, syncing and importing, the jobs that "
+                                       "run them, and Rebuild."},
+    {"name": "Health", "description": "Whether the API is up and reaches its database (it starts only on a database "
+                                      "at the code's schema)."},
+]
+app = FastAPI(
+    title="Igneous", version="0.1.0", lifespan=lifespan, openapi_tags=TAGS,
+    description="The API behind the explorer, Ask, Search and the Sources page. It reads your sources, read-only, into "
+                "a graph in Postgres on this computer, and answers only this computer and the web app's origin. A "
+                "hosted model sees text only from the sources you opt in to it (`IGNEOUS_LLM_SOURCES`, none by "
+                "default) and names only of what those sources show; search and embedding run on this computer.")
 # Added last, LocalOnly runs first: a foreign Host or Origin is refused before CORS or any route sees it.
 app.add_middleware(WebAppCORS, allow_methods=["*"], allow_headers=["*"])
 app.add_middleware(LocalOnly)
@@ -611,3 +633,33 @@ def graph_node_topic_items(node_id: int = PathParam(ge=1), key: str = PathParam(
         raise HTTPException(404, str(e)) from e
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+
+
+
+def _tag(path: str, method: str) -> str:
+    """The group an operation falls in (TAGS), by its path: a change to the graph is a correction."""
+    if path == "/health":
+        return "Health"
+    if path.startswith("/research"):
+        return "Research"
+    if path.startswith(("/search", "/experts", "/ask")):
+        return "Search and Ask"
+    if path.startswith("/items"):
+        return "Records"
+    if path.startswith(("/sources", "/import", "/jobs", "/pipeline")):
+        return "Sources"
+    if path.startswith(("/facts", "/overrides")) or (path.startswith("/graph") and method not in ("get", "head")):
+        return "Corrections"
+    return "Explorer"
+
+
+def _openapi() -> dict:
+    """The schema GET /docs shows, each operation in its group."""
+    if app.openapi_schema is None:
+        for path, operations in FastAPI.openapi(app)["paths"].items():
+            for method, operation in operations.items():
+                operation["tags"] = [_tag(path, method)]
+    return app.openapi_schema
+
+
+app.openapi = _openapi

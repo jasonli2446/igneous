@@ -27,7 +27,7 @@ end was folded into since (a folder's Project that joined the thread it is about
 verifier dropped moves to `edges_dropped` (one row per natural key, deleted with its verdict), and every other verdict
 rides on its link (props.verdict, reason, confidence, verified_by), where the explorer reads it.
 
-The judge reads only what may reach a model (#179, igneous/llm.py): evidence from opted-in sources, and only edges
+The judge reads only what may reach a model (igneous/llm.py): evidence from opted-in sources, and only edges
 whose two ends a prompt may name. An edge it may see no evidence for is left as it is.
 """
 import hashlib

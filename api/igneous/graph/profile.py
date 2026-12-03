@@ -181,7 +181,7 @@ def cache_key(body: str) -> str:
 def extract(s: Session, doc) -> dict | None:
     """One cached structured read of a document. Uses the stronger model: this is the backbone, once per version.
     A version already read keeps counting with the model off; a new one is read only if its source is opted in
-    (#179)."""
+    (igneous/llm.py)."""
     from igneous.llm import LLMDisabled, allowed_sources, cache_lookup, cache_store, structured
 
     if doc.given:  # the LinkedIn export states it outright: no model call

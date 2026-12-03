@@ -1,4 +1,4 @@
-"""Open links per source, the safe-meta allow-list, path confinement and the Why view's pure parts (#141).
+"""Open links per source, the safe-meta allow-list, path confinement and the Why view's pure parts.
 Synthetic data only: no database."""
 from datetime import UTC, datetime
 from pathlib import Path

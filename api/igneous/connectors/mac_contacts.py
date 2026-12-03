@@ -1,4 +1,4 @@
-"""macOS Contacts connector (Contacts.app, which is where iPhone contacts sync). Read-only (CO-2).
+"""macOS Contacts connector (Contacts.app, which is where iPhone contacts sync). Read-only.
 
 Each card becomes a `gcontacts`-style item: one human, their name, and every phone number and email on the
 card. The spine turns that into SAME_AS ground truth and names the matching Person nodes, so a Messages

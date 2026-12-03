@@ -430,11 +430,13 @@ def resolve(undo: bool = typer.Option(False, help="instead, delete the merges en
 
 
 @app.command()
-def export(target: str = typer.Argument(..., help="lightrag"), out: Path = typer.Argument(...),
+def export(target: str = typer.Argument(..., help="lightrag"),
+           out: Path = typer.Argument(..., help="the JSON file to write"),
            limit: int = typer.Option(None, help="newest N messages only")):
-    """Export the graph for an external engine (criterion 5)."""
+    """Export the graph for an external engine: `lightrag` writes LightRAG's custom knowledge graph (its
+    insert_custom_kg format) from the opted-in sources."""
     if target != "lightrag":
-        raise typer.BadParameter("only 'lightrag' is a file export; Bedrock reads the bedrock_kb view directly")
+        raise typer.BadParameter("the one export is 'lightrag'")
     from igneous.interop.lightrag import write
     from igneous.llm import allowed_sources
 

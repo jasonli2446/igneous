@@ -1,4 +1,4 @@
-"""Calendar feeds (#131): a calendar's iCal link, saved encrypted under a name, read on every sync as Google Calendar
+"""Calendar feeds: a calendar's iCal link, saved encrypted under a name, read on every sync as Google Calendar
 records keyed by the feed (Canvas's assignments and course events, with no API token), shown on the Sources page,
 and a course code in an event's title seeding its class. Synthetic data only."""
 import io
