@@ -17,9 +17,9 @@ MODEL = {
     "kept": 810,        # §4: of those, kept
     "dropped": 96,     # §4: dropped
     "to_check": 13,    # §4: left unsure, for you to check
-    "e_instance": "names Scott Neal and Tom Martin and the time, citing the reply",  # §6: what Ask's answer to the drawn question did, e.g. "names both, citing the reply"
-    "e_full": 61,      # §6: answerable questions (of 70) whose answer cites the right email, Igneous
-    "e_base": 52,      # §6: the same with meaning search alone
+    "e_instance": "names Scott Neal, Tom Martin and the time, citing the reply; with meaning search alone it can't answer",  # §6: what Ask's answer to the drawn question did, e.g. "names both, citing the reply"
+    "e_full": 59,      # §6: answerable questions (of 70) whose answer cites the right email, Igneous
+    "e_base": 53,      # §6: the same with meaning search alone
     "e_declined": 12,  # §6: unanswerable questions (of 12) Ask declined
 }
 MODEL_OMIT = False

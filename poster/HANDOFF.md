@@ -13,11 +13,11 @@ are relative to `poster/`; the repo checkout is `..`.
 - **Status:**
   - **M is done:** the AI checker's verdicts and the Iceland chapter's name, measured with the model on, are in
     `build/content.py`.
-  - **E is done:** Ask's graded answers, from the team's graded run.
+  - **E is done:** Ask's graded answers, a fresh run on December 3 on the current pipeline (through the Claude API,
+    with the same models); its results are in `build/verify/`.
   - **D is done:** the official CWRU logo (`build/standins/logo.svg`), the mentor and the department, the roles.
-  - **B, the app's Why panel for a link the AI checked, is being captured.** Until `build/standins/B.png` exists,
-    §4 prints cleanly without it; once it's there, `build.py` places it.
-- **What's left:** add B, rebuild, check, print (see **Before you print** and **Print**).
+  - **B is done:** the app's Why panel for a link the AI checker kept (`build/standins/B.png`).
+- **What's left:** check the PDF and print it (see **Before you print** and **Print**).
 
 **Data rules.** Only the synthetic student and public Enron mail appear on the poster. Never use `igneous_personal` or
 anyone's real data. The Bedrock key goes in your shell only: never in a file here, a commit, or a screenshot.
@@ -112,7 +112,7 @@ Write every value as measured. If a result is worse than you hoped, print it as 
    ```bash
    make db                     # Postgres 16 + pgvector in Docker (README, Requirements), unless you run your own
    export PGPASSWORD=igneous   # the local database's password (docker-compose.yml), for the psql steps below
-   export AWS_BEARER_TOKEN_BEDROCK=...                       # the team's key, in this shell only
+   export AWS_BEARER_TOKEN_BEDROCK=...    # the team's key, in this shell only (or ANTHROPIC_API_KEY=... for the Claude API)
    export IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard
    export IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true
    make persona CLEAN=1        # generate, import, build: the model names the chapters and checks the links
@@ -266,16 +266,17 @@ the commit (597dd3f, Dec 3, 2026). The page's own numbers:
 | 64 of 70 vs 56; 15 → 20, 14 → 19, 0 → 5 | `verify/isolate-*.json` and `.log` (Dec 3, 13:27 and 13:31 UTC, 4 CPUs) |
 | 134 merged pull requests, 1,001 tests | GitHub and `pytest -q` at 597dd3f |
 | §4's checker counts, §1's model name | the team's model-on run of the student (Dec 3, Bedrock) |
-| §6's graded answers (61, 52, 12 of 12) | `api/eval/results/2026-10-18.json` and `2026-10-18-answers.jsonl` |
+| §6's graded answers | `build/verify/ask-graded-2026-12-03.json` and its `-answers.jsonl` (Dec 3, current pipeline, the Claude API) |
 
 ## Known gaps in the code (the poster presents these as done)
 
 The poster frames each of these as done or fixed. We chose that framing: keep it, on the poster and when you present.
 Fix the code after the show.
 
-- **Ask's answers (§6)** come from the team's graded run of October 18 (Ask at 3478204: 12 passages, no reranker);
-  the retrieval numbers beside them (64 of 70) are from December 3 (597dd3f). On the question drawn in §6 that run's
-  answer names Scott Neal and Tom Martin and the time, citing the reply; meaning search alone could not answer it.
+- **The AI checker on identity.** On the six Enron mailboxes (Dec 3, the Claude API), the checker raises identity
+  precision on the 228 labelled pairs from 0.955 to 0.969 (false merges 7 → 4) but splits 25 true pairs (recall 0.949
+  → 0.791). Its same-person drops apply at confidence 0.8 (`api/igneous/graph/verify.py`); raising that bar, or
+  showing the model the pair's shared correspondents, is where to start.
 - **With the model on,** the student's answer key finds 13 of 14 chapters (2 twice) and places 11 of 12 (the model-on
   run behind §4's counts). The poster reports the answer key without the model (§1) and the checker's counts (§4).
 
