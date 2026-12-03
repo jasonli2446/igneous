@@ -231,13 +231,51 @@ def drawn(src: int, dst: int, edge_type: str, weight: float = 1, provenance: tup
             "origin": provenance[0], "stated": provenance[1]}
 
 
+def relation(edge_type: str, extractor: str, props: dict | None) -> str | None:
+    """What a link says, read from its source to its destination, when its type alone would say it wrong; None when
+    the type says it. A link to where someone worked or studied (WORKED_AT) says which, by what it records: the roles
+    your resume or LinkedIn lists there ("studied at" for a degree, "worked and studied at" for a degree and a job),
+    "was at" for an address at a school's domain (a student's and a teacher's alike), and "worked or studied at" as you
+    or an agent stated it. The two ends of an introduction were introduced to each other; who introduced them is its
+    `introducer` (graph/history.py)."""
+    from igneous.graph.derived import AGENT
+
+    p = props or {}
+    if edge_type == "INTRODUCED":
+        return "was introduced to"
+    if edge_type != "WORKED_AT":
+        return None
+    roles = p.get("roles") or ([{"school": p.get("school")}] if extractor == "profile" else [])
+    if roles:
+        studied = {bool(r.get("school")) for r in roles}
+        return "worked and studied at" if len(studied) > 1 else "studied at" if True in studied else "worked at"
+    if extractor == "user" or (extractor or "").startswith(AGENT):
+        return "worked or studied at"
+    return "was at" if p.get("school") else "worked at"
+
+
+def introducers(s: Session, rows: Iterable[dict], named: dict[str, str]) -> dict[int, dict]:
+    """{edge id: who introduced its two ends, {id: their identity head, name}} for the introductions among `rows`
+    (edges with id, type and props)."""
+    by = {r["id"]: int(p["introducer"]) for r in rows
+          if r["type"] == "INTRODUCED" and (p := r.get("props") or {}).get("introducer") is not None}
+    if not by:
+        return {}
+    head = identity.heads(s, by.values())
+    about = {i: (n, t) for i, n, t in s.execute(text("SELECT id, name, type FROM nodes WHERE id = ANY(:i)"),
+                                                 {"i": sorted(set(head.values()))})}
+    return {e: {"id": head[i], "name": label(*about[head[i]], named)} for e, i in by.items() if head[i] in about}
+
+
 def edge_view(row: dict, evidence: list[dict]) -> dict:
-    """One edge as the Why view shows it: where it came from (`origin`, `stated`, and `how` in plain words), its
+    """One edge as the Why view shows it: what it says (`relation`, when its type alone would say it wrong, and an
+    introduction's `introducer` {id, name}), where it came from (`origin`, `stated`, and `how` in plain words), its
     verdict, reason and confidence once it is checked, who checked it (`checked_by`: 'evidence' for its own records,
     'model' for the AI checker, 'user' for you), and the items it was derived from."""
     p = row.get("props") or {}
     o, stated = origin(row["extractor"])
     return {"id": row["id"], "type": row["type"], "extractor": row["extractor"], "origin": o, "stated": stated,
+            "relation": relation(row["type"], row["extractor"], p), "introducer": row.get("introducer"),
             "how": _how(row["extractor"], p.get("verdict")),
             "src": row["src"], "dst": row["dst"], "src_name": row.get("src_name"), "dst_name": row.get("dst_name"),
             "verdict": p.get("verdict"), "reason": p.get("reason"),
@@ -384,23 +422,31 @@ def _as_drawn(s: Session, node: dict) -> tuple[list[int], dict[int, int]]:
 
 
 def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | None = None) -> dict:
-    """Why two nodes are connected: the conversations they share (message counts, dates, the latest excerpt), the
-    events they both attended, their latest shared messages, the links between them (each with where it came from, its
-    reason and evidence), or the shortest path when there are none, and the corrections you made to the pair. A person
-    is all of their identities, and an organization that stands for a thread is that thread too (a thread the backbone
-    placed under it is linked to its thread); a phone number reads as its contact (`named`, `names` by default).
-    Raises identity.NotFound, and ValueError when a and b are one identity."""
+    """Why two nodes are connected: every visible message they share (`messages`) and how many conversations those
+    are in (`conversation_count`), the busiest `limit` of those conversations (message counts, dates, the latest
+    excerpt), the events they both attended, their latest shared messages, the links between them (each with what it
+    says, where it came from, its reason and evidence), or the shortest path when there are none, and the corrections
+    you made to the pair. A person is all of their identities, and an organization that stands for a thread is that
+    thread too (a thread the backbone placed under it is linked to its thread); a phone number reads as its contact
+    (`named`, `names` by default). Raises identity.NotFound, and ValueError when a and b are one identity."""
     na, nb = identity.node(s, a), identity.node(s, b)
     (ids_a, alias_a), (ids_b, alias_b) = _as_drawn(s, na), _as_drawn(s, nb)
     if na["id"] == nb["id"] or set(ids_a) & set(ids_b):
         raise ValueError("Those are the same node: pick two different things.")
     named = names(s) if named is None else named
-    convo = s.execute(text(f"""
+    shared = f"""
         WITH a AS (SELECT e.dst AS m FROM edges e WHERE e.src = ANY(:a) AND e.type = 'SENT'
                    UNION SELECT e.src FROM edges e WHERE e.dst = ANY(:a) AND e.type = 'RECEIVED'),
         b AS (SELECT e.dst AS m FROM edges e WHERE e.src = ANY(:b) AND e.type = 'SENT'
               UNION SELECT e.src FROM edges e WHERE e.dst = ANY(:b) AND e.type = 'RECEIVED'),
-        shared AS (SELECT a.m FROM a JOIN b USING (m) JOIN nodes msg ON msg.id = a.m AND {visible('msg')})
+        shared AS MATERIALIZED (SELECT a.m FROM a JOIN b USING (m) JOIN nodes msg ON msg.id = a.m AND {visible('msg')})
+    """
+    # Every message they share, as a person's panel counts them (graph/summary.py), however many conversations hold it.
+    total, threads = s.execute(text(shared + """
+        SELECT count(DISTINCT shared.m), count(DISTINCT it.dst) FROM shared
+        LEFT JOIN edges it ON it.src = shared.m AND it.type = 'IN_THREAD'
+    """), {"a": ids_a, "b": ids_b}).one()
+    convo = s.execute(text(shared + f"""
         SELECT t.id AS thread_id, t.name AS thread, {visible('t')} AS shown, count(*) AS messages,
                min(si.occurred_at) AS first, max(si.occurred_at) AS last,
                (array_agg(si.source ORDER BY si.occurred_at DESC))[1] AS source,
@@ -427,7 +473,6 @@ def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | 
         WHERE x.src = ANY(:a) AND y.src = ANY(:b) GROUP BY e.id, e.name, si.occurred_at
         ORDER BY si.occurred_at DESC NULLS LAST, e.id LIMIT :lim
     """), {"a": ids_a, "b": ids_b, "lim": limit}).mappings().all()
-    total = sum(c["messages"] for c in convo)
     conversations = [{
         # A conversation that isn't a group (a one-on-one thread) is the relationship itself, not a node to open.
         "thread_id": c["thread_id"] if c["shown"] else None, "thread": label(c["thread"], "Thread", named),
@@ -447,7 +492,7 @@ def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | 
                 c[f"{end}_name"] = shown[c[end]]
     return {"a": {"id": na["id"], "name": label(na["name"], na["type"], named)},
             "b": {"id": nb["id"], "name": label(nb["name"], nb["type"], named)},
-            "messages": total, "conversations": conversations,
+            "messages": total, "conversation_count": threads, "conversations": conversations,
             "events": [{"id": e["id"], "name": e["name"], "at": answered(e["at"], e["date_only"])} for e in events],
             "shared": shared_items(s, ids_a, ids_b, named) if total else [],
             "corrections": corrected, **links}
@@ -529,11 +574,12 @@ def connection(s: Session, ids_a: list[int], ids_b: list[int], named: dict[str, 
         about = {i: (n, t) for i, n, t in s.execute(text("SELECT id, name, type FROM nodes WHERE id = ANY(:i)"),
                                                      {"i": sorted(set(ends.values()))})}
         ev = _evidence(s, [r["id"] for r in rows], named)
+        by = introducers(s, rows, named)
         out = []
         for i, r in enumerate(rows):
             a, b = ends[r["src"]], ends[r["dst"]]
             v = edge_view({**r, "src": a, "dst": b, "src_name": label(*about[a], named),
-                           "dst_name": label(*about[b], named)}, ev.get(r["id"], []))
+                           "dst_name": label(*about[b], named), "introducer": by.get(r["id"])}, ev.get(r["id"], []))
             if hops is not None:
                 f, t = hops[i]
                 v.update({"from": ends[f], "to": ends[t]})

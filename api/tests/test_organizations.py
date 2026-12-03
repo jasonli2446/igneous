@@ -95,6 +95,36 @@ def test_your_own_address_at_a_domain_where_you_wrote_with_someone(db):
     assert (start.date(), end.date()) == (day(0).date(), day(30).date())
 
 
+def test_only_conversations_say_where_you_work_and_only_they_are_cited(db):
+    """A transit alert and an airline's deals reached your work address too: neither is evidence of where you work,
+    nor stretches your dates there, and check-graph finds no link that cites one."""
+    from igneous.graph import derived_invariants
+
+    mail(db, "w1", "me@employer.test", ["boss@employer.test"], "Report", day(0), sent=True)
+    mail(db, "w2", "boss@employer.test", ["me@employer.test"], "Re: Report", day(30))
+    mail(db, "n1", "alerts@transit.test", ["me@employer.test"], "Service alert: Route 4 detour", day(40))
+    mail(db, "m1", "deals@air.test", ["me@employer.test"], "Fares from $99", day(50),
+         body="This month's deals. Unsubscribe from these emails.")
+    build(db)
+    assert rows(db, "SELECT external_id, item_class FROM source_items WHERE external_id IN ('n1', 'm1') ORDER BY 1") == [
+        ("m1", "marketing"), ("n1", "notification")]
+    assert worked_at(db) == {("me", "employer.test"), ("boss@employer.test", "employer.test")}
+    cited = rows(db, """SELECT DISTINCT si.external_id FROM edges e JOIN edge_evidence ev ON ev.edge_id = e.id
+                        JOIN source_items si ON si.id IN (ev.source_item_id, e.source_item_id)
+                        WHERE e.extractor = 'organizations' ORDER BY 1""")
+    assert cited == [("w1",), ("w2",)]
+    end = db.execute(text("""SELECT valid_to FROM edges e JOIN nodes p ON p.id = e.src
+                             WHERE e.extractor = 'organizations' AND p.key = 'me'""")).scalar()
+    assert end.date() == day(30).date()
+    assert [v for v in derived_invariants.check(db) if v.code == "affiliation_from_notice"] == []
+    # A link that cites the alert is what check-graph reports.
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind)
+                       SELECT e.id, si.id, 'test' FROM edges e, source_items si
+                       WHERE e.extractor = 'organizations' AND si.external_id = 'n1' LIMIT 1"""))
+    assert [v.code for v in derived_invariants.check(db) if v.code == "affiliation_from_notice"] == [
+        "affiliation_from_notice"]
+
+
 def test_a_phone_only_card_names_the_employer_of_whoever_texts_from_that_number(db):
     card(db, "acct/people/2", "Lee Wong", phones=["(614) 555-0199"], orgs=["Initech"])
     put(db, "imessage", "c2/2025-03-05", "Lee Wong", {"chat": "c2", "participants": ["+16145550199"],

@@ -90,3 +90,22 @@ def test_canonical_identities_merge_and_earliest_message_wins(s):
     _send(s, 10, 3, 2)
     assert derive_introductions(s) == 1
     assert _introduced(s) == [(2, 3, 1)]
+
+
+def test_an_introduction_says_who_introduced_whom(s):
+    """Ruth wrote to Owen and Mira together, who then wrote to each other: the Why view and the timeline say Ruth
+    introduced them, whichever way the link between the two points."""
+    from igneous.graph.traversal import explain
+    from igneous.timeline import timeline
+
+    _people(s, 1, 2, 3)
+    s.execute(text("UPDATE nodes SET name = CASE id WHEN 1 THEN 'Ruth Adeyemi' WHEN 2 THEN 'Owen Brandt' "
+                   "ELSE 'Mira Castellanos' END WHERE id IN (1, 2, 3)"))
+    _send(s, 0, 1, 2, 3)
+    _send(s, 10, 2, 3)
+    assert derive_introductions(s) == 1
+    for a, b in ((3, 2), (2, 3)):
+        (link,) = [e for e in explain(s, a, b)["direct"] if e["type"] == "INTRODUCED"]
+        assert (link["relation"], link["introducer"]) == ("was introduced to", {"id": 1, "name": "Ruth Adeyemi"})
+        (dated,) = [e for e in timeline(s, a, b)["edges"] if e["type"] == "INTRODUCED"]
+        assert dated["introducer"] == {"id": 1, "name": "Ruth Adeyemi"}

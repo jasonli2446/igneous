@@ -528,8 +528,8 @@ The exception is `research`, which also keeps its run.
 | `me()` | Who you are: where you worked and studied, each role with its own dates (your resume, LinkedIn and corrections), and the explorer's first ring: your organizations, sustained projects and trips, closest people. Start here. |
 | `find(name)` | A name to node ids: people (every address and number they use), projects, trips, classes, organizations, group chats, events, places, files |
 | `open_node(node_id)` | What a node is made of, as the explorer opens it, what it is part of, and its activity (message counts and dates) |
-| `why_connected(a, b)` | Each link between two nodes (its kind, the rule, AI check or person that made it, who checked it: its own records, the AI checker or you, its reason and records), the conversations and events they share, your corrections to the pair; else the shortest path |
-| `timeline(node_id, other_node_id, limit)` | Dated activity, or a pair's relationship history: each link's kind, direction, dates and record id, no record text |
+| `why_connected(a, b)` | Each link between two nodes (its kind; what it says where its kind alone would say it wrong, such as a degree "studied at" a school, and who introduced two people; the rule, AI check or person that made it; who checked it: its own records, the AI checker or you; its reason and records), every message they share and how many conversations hold them, the busiest of those and the events they share, your corrections to the pair; else the shortest path |
+| `timeline(node_id, other_node_id, limit)` | Dated activity, or a pair's relationship history: each link's kind, direction, dates and record id, and who made an introduction; no record text |
 | `commitments(node_id, status, limit)` | Promises the model found in a node's records (`open`, `resolved` or `all`), each with the span it was read from |
 | `sources(node_id, limit, offset)` | The records a node is made of, newest first, with item ids and snippets |
 | `read_item(item_id, offset, max_chars)` | One record in full, in pages |

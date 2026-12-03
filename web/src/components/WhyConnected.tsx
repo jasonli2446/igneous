@@ -6,7 +6,7 @@ import { InlineError, Skeleton } from "@/components/ui";
 import { api, type WhyEdge } from "@/lib/api";
 import { type Corrected, linkKey } from "@/lib/corrections";
 import { formatDay, formatDayRange } from "@/lib/dates";
-import { addedBy, relationLabel } from "@/lib/graph-style";
+import { addedBy, linkSentence } from "@/lib/graph-style";
 import { useRequest } from "@/lib/hooks";
 import { useSourceLabel } from "@/lib/sources";
 
@@ -20,11 +20,12 @@ const CHECKED_BY = { evidence: "Settled by its records", model: "Checked by AI",
  *  also right, and one you or an agent added (marked with who) removed. */
 function EdgeCard({ e, terms, onAnswer, busy }: { e: WhyEdge; terms: string[]; onAnswer: (e: WhyEdge, a: Answer) => void; busy: boolean }) {
   const by = addedBy(e.origin);
+  const [subject, verb, object] = linkSentence(e);
   return (
     <li className="rounded-md border border-line p-2.5">
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1 text-sm font-medium break-words">
-          {e.src_name} <span className="font-normal text-muted">{relationLabel(e.type)}</span> {e.dst_name}
+          {subject} <span className="font-normal text-muted">{verb}</span> {object}
         </span>
         {e.verdict === "unsure" && <span className="shrink-0 rounded bg-hover px-1.5 py-px text-[10px] text-muted">To check</span>}
         {e.verdict === "keep" && e.checked_by && !by && (
@@ -127,7 +128,7 @@ export default function WhyConnected({ a, b, revision, onCloseAction, onOpenActi
         <>
           <p className="text-muted">
             {r.messages > 0 && <>{r.messages} message{r.messages === 1 ? "" : "s"} together
-              across {r.conversations.length} conversation{r.conversations.length === 1 ? "" : "s"}</>}
+              across {r.conversation_count} conversation{r.conversation_count === 1 ? "" : "s"}</>}
             {r.messages > 0 && r.events.length > 0 && ", and "}
             {r.events.length > 0 && <>{r.events.length} shared event{r.events.length === 1 ? "" : "s"}</>}
             {r.messages === 0 && r.events.length === 0 && !r.direct.length && !r.path && !r.corrections.length && "No connection found within three steps."}
@@ -180,7 +181,11 @@ export default function WhyConnected({ a, b, revision, onCloseAction, onOpenActi
 
           {r.conversations.length > 0 && (
             <section aria-label="Conversations">
-              <h3 className="mb-2 text-xs font-medium text-muted">Conversations</h3>
+              <h3 className="mb-2 text-xs font-medium text-muted">
+                {r.conversation_count > r.conversations.length
+                  ? `Conversations: the ${r.conversations.length} busiest of ${r.conversation_count}`
+                  : "Conversations"}
+              </h3>
               <ul className="space-y-2">
                 {r.conversations.map((c) => (
                   <li key={c.thread_id ?? `${c.thread}-${c.first}`} className="rounded-md border border-line p-2.5">

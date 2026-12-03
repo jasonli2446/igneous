@@ -230,14 +230,29 @@ def _record(card: dict) -> dict:
             "snippet": card.get("snippet")}
 
 
+def _introducer(d: "Disclosure", node_id: int, named: dict[int, str], key: str = "node_id") -> dict:
+    """Who introduced two people, by name when it may be named; else by id alone (the name counted). `key` names the
+    id as the answer names its other nodes' ids."""
+    if node_id in named:
+        return {key: node_id, "name": named[node_id]}
+    d.withhold_nodes("Person")
+    return {key: node_id}
+
+
 def _link(d: "Disclosure", e: dict) -> dict | None:
-    """A link between two nodes, both of which may be named; else None (counted)."""
+    """A link between two nodes, both of which may be named; else None (counted). `says` is what it says from `from` to
+    `to` when its type alone would say it wrong ("studied at" for a degree, "was introduced to" for an introduction,
+    whose `introducer` is who introduced them)."""
     a, b = e.get("from", e["src"]), e.get("to", e["dst"])
-    named = d.names([a, b])
+    by = (e.get("introducer") or {}).get("id")
+    named = d.names([a, b, by])
     if a not in named or b not in named:
         d.withhold_nodes("link")
         return None
+    says = e.get("relation") if (a, b) == (e["src"], e["dst"]) else None  # a path may walk a link backwards
     return {"type": e["type"], "from": {"node_id": a, "name": named[a]}, "to": {"node_id": b, "name": named[b]},
+            **({"says": says} if says else {}),
+            **({"introducer": _introducer(d, by, named)} if by else {}),
             "made_by": e["extractor"], "origin": e.get("origin"), "stated": e.get("stated"), "how": e.get("how"),
             "checked": e.get("verdict"), "checked_by": CHECKED_BY.get(e.get("checked_by")), "reason": e.get("reason"),
             "evidence": [_record(c) for c in d.records(e.get("evidence") or [])]}
@@ -245,9 +260,10 @@ def _link(d: "Disclosure", e: dict) -> dict | None:
 
 @server.tool()
 def why_connected(a: NodeId, b: NodeId) -> dict:
-    """Why two nodes are linked: each direct link (what kind, the rule, AI check or person that made it, whether and by
-    whom it was checked, its reason, the records behind it), the conversations and events they share, their latest shared records, and the
-    corrections the user made to the pair. When they aren't directly linked, the shortest path between them."""
+    """Why two nodes are linked: each direct link (what kind and what it says, the rule, AI check or person that made
+    it, whether and by whom it was checked, its reason, the records behind it), every message they share and how many
+    conversations hold them, the busiest of those conversations, the events they share, their latest shared records,
+    and the corrections the user made to the pair. When they aren't directly linked, the shortest path between them."""
     from igneous.graph.traversal import explain
 
     with _reading() as (s, d):
@@ -274,7 +290,8 @@ def why_connected(a: NodeId, b: NodeId) -> dict:
             path = []  # a path with a hop that can't be named would be a gap, not a route
         return d.report({"a": {"node_id": r["a"]["id"], "name": d.name(r["a"]["id"])},
                          "b": {"node_id": r["b"]["id"], "name": d.name(r["b"]["id"])},
-                         "messages_shared": r["messages"], "conversations": conversations, "events": events,
+                         "messages_shared": r["messages"], "conversations_shared": r["conversation_count"],
+                         "conversations": conversations, "events": events,
                          "shared": [_record(c) for c in d.records(r.get("shared") or [])],
                          "direct_links": direct, "path": path or None, "corrections": corrections})
 
@@ -284,19 +301,24 @@ def timeline(node_id: NodeId, other_node_id: NodeId | None = None,
              limit: Annotated[int, Field(ge=1, le=200)] = 50) -> dict:
     """Dated activity for a node, or the direct relationship history between `node_id` and `other_node_id`, newest
     first: each link's kind, direction, dates and the record it came from (an item_id for `read_item`), no record
-    text. Merged identities count as one."""
+    text. An introduction (INTRODUCED) joins two people who were introduced to each other, whichever its direction:
+    its `introducer` is who introduced them. Merged identities count as one."""
     from igneous.timeline import timeline as dated_links
 
     with _reading() as (s, d):
         r = dated_links(s, a=node_id, b=other_node_id, limit=limit)
-        named = d.names(e["counterpart"]["id"] for e in r["edges"])
+        named = d.names([e["counterpart"]["id"] for e in r["edges"]]
+                        + [e["introducer"]["id"] for e in r["edges"] if e.get("introducer")])
         edges = []
         for e in r["edges"]:
             other = e["counterpart"]
-            if other["id"] in named:
-                edges.append({**e, "counterpart": {**other, "name": named[other["id"]]}})
-            else:
+            if other["id"] not in named:
                 d.withhold_nodes(other["type"])
+                continue
+            link = {**e, "counterpart": {**other, "name": named[other["id"]]}}
+            if by := e.get("introducer"):
+                link["introducer"] = _introducer(d, by["id"], named, key="id")
+            edges.append(link)
         return d.report({**r, "a": {**r["a"], "name": d.name(r["a"]["id"])},
                          "b": {**r["b"], "name": d.name(r["b"]["id"])} if r["b"] else None, "edges": edges})
 
