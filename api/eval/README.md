@@ -6,7 +6,8 @@ The gold records and the labeled pairs are keyed by stable ids, never by databas
 any build. `runs/2026-12-03/` keeps the scripts that took the 2026-12-03 measurements on a shared machine: the paid
 Ask and grading runs, the rebuild and explorer timings with their load gate, the passage comparison between two
 commits, and the list of gold questions to check by hand. Each sets `ROOT` to this checkout and needs `SCRATCH`, a
-folder for logs and the key file.
+folder for logs; the paid ones read the model key as Igneous does (`igneous connect claude-api`, or
+`ANTHROPIC_API_KEY`).
 
 ## The corpus
 
