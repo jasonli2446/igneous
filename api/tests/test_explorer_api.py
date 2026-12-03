@@ -738,3 +738,15 @@ def test_find_tells_namesakes_apart(world, client, db):
     assert (by[mail][0], by[lab][0]) == (None, "lab.example.org")
     you = client.get("/graph/find", params={"q": "me myself"}).json()["results"]
     assert [(r["detail"], r["context"]) for r in you if r["id"] == w.me] == [(None, "You")]
+
+
+def test_a_message_you_got_reads_as_received_by_you(world, client, db):
+    """A message runs to whoever got it (RECEIVED, from the message to the person): read from its source, the link says
+    the message "was received by" you, never that it received you."""
+    w = world
+    club = _node(db, "Thread", "thread:club", "Book club", conversational=True, hidden=False)
+    _message(db, w, "club1", w.ana, [w.me], "Book club: next title", 60, thread=club)
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    path = client.get("/graph/explain", params={"a": w.me, "b": club}).json()["path"]
+    got = [(e["src_name"], e["relation"], e["dst_name"]) for e in path if e["type"] == "RECEIVED"]
+    assert got == [("Book club: next title", "was received by", "Me Myself")]

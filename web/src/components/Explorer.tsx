@@ -455,7 +455,10 @@ export default function Explorer() {
       if (results.length) go(results[0].id, "push", true);
     },
   });
-  const matches: Thing[] = search.results ?? [];
+  // Each section heads its matches once, in the order its best match ranks; within it, the matches keep their rank.
+  const found: Thing[] = search.results ?? [];
+  const sectionOrder = [...new Set(found.map((m) => sectionOf(m) ?? m.type))];
+  const matches = sectionOrder.flatMap((section) => found.filter((m) => (sectionOf(m) ?? m.type) === section));
   const searching = search.active && search.results === null;
   const listOpen = search.active;
   const optionCount = matches.length + 1;
@@ -522,7 +525,7 @@ export default function Explorer() {
       <TopProgress active={loading} />
 
       {seed !== undefined && data.nodes.length > 0 && (
-        <Graph3D data={data} seed={seed} selected={selected}
+        <Graph3D data={data} seed={seed} selected={selected} panelOpen={panelOpen}
           onSelectAction={(id) => { setSelected(id); setWhy(null); setChecking(false); }}
           onExpandAction={toggle}
           onLinkAction={(a, b) => { setChecking(false); setWhy({ a: a.id, b: b.id }); }} />
