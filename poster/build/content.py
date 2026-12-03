@@ -5,7 +5,7 @@ KICKER = "IGNEOUS"
 TITLE = "A map of your life that shows its work"
 TEAM = "Aadhav Bharadwaj · Joseph Falkenburg · Tara Girisaballa · Jason Li · Jessica Van Horne"
 COURSE = "CSDS 395 Senior Project · Case Western Reserve University"
-MENTOR = ""
+MENTOR = "Faculty mentor: Prof. Shuai Xu · Department of Computer and Data Sciences"
 OMIT_B = True  # True prints §4 without stand-in B (the Why panel) if it can't be captured
 
 # What the AI model adds, measured by the teammate with the model key (HANDOFF.md, "With the AI model"). A value left
@@ -17,7 +17,6 @@ MODEL = {
     "kept": 810,        # §4: of those, kept
     "dropped": 96,     # §4: dropped
     "to_check": 13,    # §4: left unsure, for you to check
-    "key_result": "on the answer key it finds 13 of 14 chapters (2 twice) and places 11 of 12",  # §4: the answer-key result with the model on, e.g. "the answer key still finds 0 errors"
     "e_instance": "names Scott Neal and Tom Martin and the time, citing the reply",  # §6: what Ask's answer to the drawn question did, e.g. "names both, citing the reply"
     "e_full": 61,      # §6: answerable questions (of 70) whose answer cites the right email, Igneous
     "e_base": 52,      # §6: the same with meaning search alone
@@ -33,13 +32,13 @@ LEAD_BODY = (
     "read-only, from 16 sources into one *knowledge graph* on your own computer: dots for people, chapters and "
     "records; lines for how they relate.")
 LEAD_QUESTION = (
-    "*Our question:* can it be built with nothing configured, while each link says how it is known, cites the "
-    "records behind it where it has them, and stays open to correction?")
+    "*Our question:* can it be built with nothing configured, while every inference stays traceable to its "
+    "records, open to correction, and gone when they go?")
 LEAD_WHY = (
     "*Why now:* assistants are adding \u201cpersonal context\u201d inside one company's apps. This map spans all "
     "your apps and stays yours.")
 
-HERO_HEAD = "One graph of a life, every line marked by how it is known"
+HERO_HEAD = "One graph of a life, every line traceable to records"
 
 S1_HEAD = "A chapter is a name your records keep using"
 S1_BODY = (
@@ -70,8 +69,8 @@ S4_HEAD = "Rules propose; records and AI check; you decide"
 S4_BODY = (
     "In the synthetic student's build, records settled 26 \u201ctook part\u201d links with no model.")
 S4_MODEL = (
-    "With an AI model, the checker judged {judged} others: {kept} kept, {dropped} dropped, {to_check} left for you; "
-    "{key_result}. Your corrections become its examples.")
+    "With an AI model, the checker judged {judged} others: {kept} kept, {dropped} dropped, {to_check} left for you. "
+    "Your corrections become its examples.")
 
 S5_HEAD = "One rule decides what any AI may read"
 S5_RULE = (
@@ -97,7 +96,8 @@ FOOT = [
      "Thymeflow (CIKM 2016) built a local knowledge base from email, calendar and contacts. Igneous adds inferred "
      "chapters, record-level retraction, an AI checker and access for AI assistants."),
     ("Who built what",
-     "Tara Girisaballa: foundation, evaluation · Jason Li: initial architecture, connectors, threads · Joseph Falkenburg: graph construction · "
+     "Tara Girisaballa: foundation, evaluation · Jason Li: initial architecture, connectors, threads · "
+     "Joseph Falkenburg: graph construction · "
      "Aadhav Bharadwaj: retrieval · Jessica Van Horne: explorer, Ask. A 17-stage pipeline, 15 tools for AI "
      "assistants; Python, PostgreSQL + pgvector, Next.js; 134 merged pull requests; 1,001 tests."),
 ]

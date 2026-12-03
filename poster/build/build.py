@@ -125,15 +125,17 @@ def title_band() -> str:
     qr = FIG / "qr.svg"
     qr_body = (f'image("{qr}", width: 3.0in, height: 3.0in)' if qr.exists()
                else 'missing("QR to the repository", 3.0in, 3.0in)')
-    url = (f'block(width: 7.4in, align(right, stack(dir: ttb, spacing: 0.22in, '
+    url = (f'block(width: 9.0in, align(right, stack(dir: ttb, spacing: 0.22in, '
            f'text(size: 26pt, fill: muted)[{esc(C.QR_LABEL)}], '
            f'text(size: 28pt, weight: "semibold")[{esc(C.QR_URL)}])))')
+    # The university's wordmark sits above the link, both right-aligned against the QR code; the official CWRU logo is a
+    # wide two-line lockup, so it gets the column's width rather than a box of its own.
     logo_file = standin_file("logo")
-    logo = (f'block(width: 5.6in, height: 2.4in, align(right + horizon, image("{logo_file}", width: 5.6in, '
-            f'height: 2.4in, fit: "contain")))' if logo_file
-            else 'block(width: 0.01in, height: 0.01in)')
-    right = (f'stack(dir: ltr, spacing: 0.5in, {logo}, '
-             f'block(height: 3.0in, align(horizon, {url})), {qr_body})')
+    logo = (f'block(width: 9.0in, height: 1.05in, align(right + top, image("{logo_file}", width: 9.0in, '
+            f'height: 1.05in, fit: "contain")))' if logo_file
+            else 'standin(9.0in, 1.05in)[D: the CWRU logo (official artwork)]')
+    right = (f'stack(dir: ltr, spacing: 0.5in, '
+             f'block(width: 9.0in, height: 3.0in, stack(dir: ttb, {logo}, v(1fr), {url})), {qr_body})')
     rule = f'#place(top + left, dx: {M}in, dy: {Y_TITLE + TITLE_H + 0.2:.3f}in, line(length: {W}in, ' \
            f'stroke: 2pt + rgb("{S.RULE}")))\n'
     return (place(M, Y_TITLE, 36.0, TITLE_H, left)

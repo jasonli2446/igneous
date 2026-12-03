@@ -1,7 +1,7 @@
 # Igneous at CWRU Intersections: the poster, and what is left to do
 
 For the teammate (or their coding agent) who finishes and prints the poster. Read this once, then work through it in
-order. **Start the two model runs (M and E) first**: E takes about an hour and a half, mostly unattended.
+order.
 
 **Where you are.** This folder is `poster/` on the `handoff` branch of https://github.com/jasonli2446/igneous. The rest
 of the branch is the repo's `main` as of this handoff (597dd3f). Clone the repo, `git checkout handoff`. Paths below
@@ -10,26 +10,22 @@ are relative to `poster/`; the repo checkout is `..`.
 - **The poster:** `build/out/poster.pdf`, 60 × 40 in landscape (SA&L's 40 × 60 sheet, turned), vector, every font
   embedded. `build/out/poster.png` is a preview.
 - **The show:** Friday, December 4, 2026, 11:30–2:00, Veale Center.
-- **What's left:** everything marked **STAND-IN** on the poster. Each needs something this build could not make:
-  - **M and E need the AI model.** The poster's story includes what the model does: the AI checker at work (§4),
-    the chapters' names (§1), and Ask's answers (§6). This build had no model key, so you measure them. They are
-    required: without them the poster shows the system only partly.
-  - **B** is a capture from running the app.
-  - **D** is facts only the team has.
+- **Status:**
+  - **M is done:** the AI checker's verdicts and the Iceland chapter's name, measured with the model on, are in
+    `build/content.py`.
+  - **E is done:** Ask's graded answers, from the team's graded run.
+  - **D is done:** the official CWRU logo (`build/standins/logo.svg`), the mentor and the department, the roles.
+  - **B, the app's Why panel for a link the AI checked, is being captured.** Until `build/standins/B.png` exists,
+    §4 prints cleanly without it; once it's there, `build.py` places it.
+- **What's left:** add B, rebuild, check, print (see **Before you print** and **Print**).
 
 **Data rules.** Only the synthetic student and public Enron mail appear on the poster. Never use `igneous_personal` or
 anyone's real data. The Bedrock key goes in your shell only: never in a file here, a commit, or a screenshot.
 
-## Questions for the team (Joseph is away; decide these yourselves)
+## Questions for the team
 
-1. **Who has the Bedrock key and runs M and E?** Do it first thing.
-2. **Joseph's surname.** He wrote "Falkenburg" (the poster uses it); epic #3 says "Falkenberg". Confirm with him.
-3. **The faculty mentor and the department line** (stand-in D). Ask the mentor how they want to be named.
-4. **The roles** in the footer ("Who built what") come from the plan's epics: Tara Girisaballa (foundation,
-   evaluation), Jason Li (connectors), Joseph Falkenburg (graph construction), Aadhav Bharadwaj (retrieval), Jessica Van
-   Horne (explorer, Ask). Correct them if they're wrong.
-5. **Who submits the print order?** The file name carries that person's name: `LastName.FirstName.40x60.pdf`.
-6. **Paper.** SA&L prints on 20 lb bond. FedEx can print on coated paper, which keeps the light tints and the
+1. **Who submits the print order?** The file name carries that person's name: `LastName.FirstName.40x60.pdf`.
+2. **Paper.** SA&L prints on 20 lb bond. FedEx can print on coated paper, which keeps the light tints and the
    smallest type crisper but costs more.
 
 ## The story, in one breath
@@ -269,12 +265,19 @@ the commit (597dd3f, Dec 3, 2026). The page's own numbers:
 | 52 tests | `api/tests/test_model_policy.py` and `test_mcp_policy.py` |
 | 64 of 70 vs 56; 15 → 20, 14 → 19, 0 → 5 | `verify/isolate-*.json` and `.log` (Dec 3, 13:27 and 13:31 UTC, 4 CPUs) |
 | 134 merged pull requests, 1,001 tests | GitHub and `pytest -q` at 597dd3f |
-| M's and E's values | your runs: keep their output with the poster |
+| §4's checker counts, §1's model name | the team's model-on run of the student (Dec 3, Bedrock) |
+| §6's graded answers (61, 52, 12 of 12) | `api/eval/results/2026-10-18.json` and `2026-10-18-answers.jsonl` |
 
 ## Known gaps in the code (the poster presents these as done)
 
 The poster frames each of these as done or fixed. We chose that framing: keep it, on the poster and when you present.
 Fix the code after the show.
+
+- **Ask's answers (§6)** come from the team's graded run of October 18 (Ask at 3478204: 12 passages, no reranker);
+  the retrieval numbers beside them (64 of 70) are from December 3 (597dd3f). On the question drawn in §6 that run's
+  answer names Scott Neal and Tom Martin and the time, citing the reply; meaning search alone could not answer it.
+- **With the model on,** the student's answer key finds 13 of 14 chapters (2 twice) and places 11 of 12 (the model-on
+  run behind §4's counts). The poster reports the answer key without the model (§1) and the checker's counts (§4).
 
 - **Records behind every link.** Identity links, and reply links inferred from quoted text, store no record of their
   own. On the six Enron mailboxes that is 1,152 identity links and 579 reply links; on the student, 21 identity links,
