@@ -256,16 +256,27 @@ def test_a_cached_resume_still_counts_with_the_model_off(graph, monkeypatch):
 
 
 def test_lightrag_export_holds_only_opted_in_records(graph, monkeypatch):
+    """LightRAG sends what it loads to its model: the export cites only opted-in records and names only what they
+    name. Sam's part in the Atlas platform is cited by his mail; Pat's, known from texts, is left out, and so is
+    Sam's part in Atlas, which you rejected."""
     from igneous.interop.lightrag import export
 
+    g = graph
     monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
     with SessionLocal() as s:
+        for person, thread, message in (("sam", "platform", "g5"), ("pat", "platform", "i5"), ("sam", "atlas", "g1")):
+            s.execute(text("""
+                INSERT INTO edge_evidence (edge_id, source_item_id, kind)
+                SELECT e.id, m.source_item_id, 'member' FROM edges e, nodes m
+                WHERE e.src = :p AND e.dst = :t AND e.type = 'INVOLVED_IN' AND m.id = :m"""),
+                {"p": g[person], "t": g[thread], "m": g["items"][message]})
         kg = export(s)
-    assert kg["chunks"] and all(c["file_path"].startswith("gmail/") for c in kg["chunks"])
-    assert "PRIVATEMARKER" not in json.dumps(kg) and "Pat Private" not in json.dumps(kg)
-    monkeypatch.setattr(llm.settings, "llm_sources", "")
-    with SessionLocal() as s:
+        monkeypatch.setattr(llm.settings, "llm_sources", "")
         assert export(s)["chunks"] == []
+        s.rollback()
+    assert kg["chunks"] and all(c["file_path"].startswith("gmail/") for c in kg["chunks"])
+    assert [r["description"] for r in kg["relationships"]] == ["Sam Shared took part in Atlas platform."]
+    assert "PRIVATEMARKER" not in json.dumps(kg) and "Pat Private" not in json.dumps(kg)
 
 
 def test_whole_corpus_tools_refuse_unless_every_source_is_opted_in(graph, monkeypatch):
