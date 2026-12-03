@@ -216,7 +216,9 @@ subjects and how it signs, and what the two have in common. A drop at confidence
 (`resolve.DROP_CONFIDENCE`), so the model is told to drop only on records that show two people.
 
 To measure it, copy the model-off build of the six mailboxes above (`make baseline EXTRACT=0`; here the database
-`igneous_eval_poster`). Run the stage on the copy until a run judges nothing new, then score it:
+`igneous_eval_poster`). Bring the copy to the code you measure (`alembic upgrade head`, then `igneous pipeline` with
+the model off) and score it for rules only. Then run the stage on the copy until a run judges nothing new, and score
+it again:
 
 ```bash
 export IGNEOUS_LLM_ENABLED=true IGNEOUS_LLM_SOURCES=email   # and a model key
@@ -224,10 +226,9 @@ uv run igneous pipeline --stage verify                     # again until it judg
 uv run python eval/er_labels.py score
 ```
 
-Measured 2026-12-03 at `473407f` through the Claude API. It took three runs and 104 calls:
-- **100 to the main model (Claude Sonnet 5.5).** 99 judged the same-person links: all 1,150 in the first run, and 25
-  again in the second, because the first run's drops changed who their correspondents are. The other asked again
-  about an introduction the cheap model was unsure of.
+Measured 2026-12-03 at `f269ce6` through the Claude API. It took three runs and 103 calls:
+- **99 to the main model (Claude Sonnet 5.5),** for the same-person links: all 1,150 in the first run, and 25 again in
+  the second, because the first run's drops changed who their correspondents are.
 - **4 to the cheap model (Claude Haiku 4.5),** for the 38 introductions.
 - **None in the third run,** which judged nothing new.
 
@@ -239,14 +240,21 @@ On the 228 AI-reviewed pairs present:
 | With the checker | **0.974** | **0.949** | **0.962** | 4 | 8 |
 
 What the checker did:
-- **Kept 936 links and was unsure of 159.** Neither removes a link.
-- **Dropped 55, 42 of them at 0.8 or more.** Those 42 split no labeled true pair, and undid three labeled false
-  merges: Michael Brown from Michael R Brown (his own mail signs "Michael L. Brown"), Richard J. V. Johnson from
-  Richard C. Johnson, and Joann from Joan Collins.
-- **Left four false merges.** Michelle and Michel Nelson sign as two people, but the drop was at 0.7. Carmen Perez at
-  FedEx and at Enron, Joe Allen and Joseph H. Allen, and the two Office of the Chairman mailboxes were each judged
-  unsure.
+- **Kept 956 links and was unsure of 140.** Neither removes a link.
+- **Dropped 54, 45 of them at 0.8 or more.** Those 45 split no labeled true pair, and undid three labeled false
+  merges:
+  - Michael Brown from Michael R Brown: his own mail signs "Michael L. Brown".
+  - Richard J. V. Johnson from Richard C. Johnson.
+  - The two Office of the Chairman mailboxes: a role, not a person.
+- **Left four false merges.**
+  - Michelle and Michel Nelson sign as two people, and Joann and Joan Collins have different first names, but both
+    drops were at 0.7.
+  - Carmen Perez at FedEx and at Enron, and Joe Allen and Joseph H. Allen, were judged unsure.
 - **Can't fix the 8 missed pairs.** The checker only removes links, and the resolver never proposed those.
+
+The model's answers vary from run to run. Measured earlier the same day at `473407f`, before this branch took in
+main's changes, the same 1,150 links scored the same 0.974 / 0.949. That run undid Joann and Joan Collins instead of
+the Office of the Chairman.
 
 On every labeled pair the clusters score 0.974 / 0.932 / 0.952 (precision / recall / F1). On the reviewer-confident
 pairs they score 0.985 / 0.964 / 0.975, the same as rules only: all three false merges it undid are pairs the reviewer
