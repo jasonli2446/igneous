@@ -350,48 +350,54 @@ def _projects(anchors: list[tuple[int, str, str]], people: dict[int, set[int]]) 
     return [[anchor for anchor in anchors if anchor[0] in group] for group in ordered]
 
 
-def _screen(names: list[str]) -> set[str] | None:
-    """Ask the model which names are a specific thing (a project, game, club, course, org, product) rather than a
-    generic activity. None when the model can't answer."""
-    from igneous.llm import LLMDisabled, structured
+SCREEN_BATCH = 40  # names one model call screens
+SCREEN_SYSTEM = (
+    "You classify short names taken from someone's calendar, group chats and folders. Keep a name if it refers to a "
+    "specific thing that other records could mention by name: a project, game, campaign, club, team, course, company, "
+    "product, event series with a proper name. Drop generic activities and placeholders (lunch, 1:1, gym, class, "
+    "focus, office hours, team sync).")
+SCREEN_SCHEMA = {"type": "object", "properties": {"keep": {"type": "array", "items": {"type": "string"}}},
+                 "required": ["keep"], "additionalProperties": False}
 
-    if not names:
-        return set()
-    try:
-        out, _ = structured(
-            "You classify short names taken from someone's calendar, group chats and folders. Keep a name if it "
-            "refers to a specific thing that other records could mention by name: a project, game, campaign, "
-            "club, team, course, company, product, event series with a proper name. Drop generic activities "
-            "and placeholders (lunch, 1:1, gym, class, focus, office hours, team sync).",
-            "Names:\n" + "\n".join(f"- {n}" for n in names),
-            {"type": "object", "properties": {"keep": {"type": "array", "items": {"type": "string"}}},
-             "required": ["keep"], "additionalProperties": False}, max_tokens=2000)
-        return {k.strip().lower() for k in out["keep"]} & set(names)
-    except LLMDisabled:
-        return None
+
+def _screen(names: list[str]) -> set[str]:
+    """Ask the model which names are a specific thing (a project, game, club, course, org, product) rather than a
+    generic activity. Raises the providers' errors."""
+    from igneous.llm import structured
+
+    out, _ = structured(SCREEN_SYSTEM, "Names:\n" + "\n".join(f"- {n}" for n in names), SCREEN_SCHEMA,
+                        max_tokens=2000)
+    return {k.strip().lower() for k in out.get("keep") or [] if isinstance(k, str)} & set(names)
 
 
 def _screened(names: list[str], shown: set[str]) -> set[str]:
     """The names that are specific things: one model verdict per name, cached in llm_cache. Only names in `shown`
-    (an anchor appears in opted-in records) go to the model; the rest are kept, since the stop-list already
-    dropped the generic ones. Only model verdicts are cached (`by: model`); a cached keep without that mark is
-    asked again once the name may be shown."""
-    from igneous.llm import cache_lookup, cache_store
+    (an anchor appears in opted-in records) go to the model, SCREEN_BATCH to a call, IGNEOUS_LLM_WORKERS calls at a
+    time; the rest are kept, since the stop-list already dropped the generic ones. A name the model doesn't answer for
+    (it is off or has no key, or the call failed) is kept and asked again next run. Only model verdicts are cached
+    (`by: model`); a cached keep without that mark is asked again once the name may be shown."""
+    from igneous.llm import LLMDisabled, cache_lookup_many, cache_store_many, concurrently
 
-    kept = set()
+    keys = {name: "entities-screen:v1:" + hashlib.sha256(name.encode()).hexdigest() for name in names}
+    cached = cache_lookup_many(keys.values())
+    verdicts: dict[str, bool] = {}
+    asked = []
     for name in names:
-        key = "entities-screen:v1:" + hashlib.sha256(name.encode()).hexdigest()
-        cached = cache_lookup(key)
-        if cached is not None and (cached.get("by") == "model" or not cached.get("keep")):
-            verdict = bool(cached.get("keep"))
-        else:
-            answer = _screen([name]) if name in shown and settings.llm_enabled else None
-            verdict = answer is None or name in answer
-            if answer is not None:
-                cache_store(key, {"keep": verdict, "name": name, "by": "model"}, replace=True)
-        if verdict:
-            kept.add(name)
-    return kept
+        known = cached.get(keys[name])
+        if known is not None and (known.get("by") == "model" or not known.get("keep")):
+            verdicts[name] = bool(known.get("keep"))
+        elif name in shown and settings.llm_enabled:
+            asked.append(name)
+    batches = [asked[i:i + SCREEN_BATCH] for i in range(0, len(asked), SCREEN_BATCH)]
+    for batch, kept in zip(batches, concurrently((lambda b=b: _screen(b)) for b in batches), strict=True):
+        if isinstance(kept, LLMDisabled):
+            break
+        if isinstance(kept, Exception):
+            continue
+        verdicts |= {name: name in kept for name in batch}
+        cache_store_many({keys[name]: {"keep": name in kept, "name": name, "by": "model"} for name in batch},
+                         replace=True)
+    return {name for name in names if verdicts.get(name, True)}
 
 
 @dataclass

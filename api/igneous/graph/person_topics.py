@@ -38,7 +38,6 @@ import math
 import re
 from collections import Counter
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -69,7 +68,6 @@ ITEMS = 5               # record cards per topic, and per page of a topic's reco
 ITEM_IDS = 20           # record ids per topic an MCP answer gives, the newest
 TERMS = 3               # terms in a name made from them
 NAME_BUDGET = 12        # model calls per request
-NAME_WORKERS = 4
 EXCERPTS = 8            # records a naming prompt quotes
 EXCERPT_CHARS = 220
 PROMPT_VERSION = "v1"
@@ -489,10 +487,10 @@ def clean_name(name: str) -> str:
 def model_names(prompts: dict[int, str], model: Callable[[str, str], str] = _model_name, may_call: bool = True,
                 budget: int | None = None) -> dict[int, str]:
     """{topic: name} for the topics whose prompt (`prompts`, topic -> user message) has a cached name, or gets one
-    from `model` within `budget` calls (NAME_BUDGET by default; in parallel, NAME_WORKERS at a time) when `may_call`.
+    from `model` within `budget` calls (NAME_BUDGET by default; IGNEOUS_LLM_WORKERS at a time) when `may_call`.
     A name the model gives is cached as it arrives; a call that fails leaves its topic out. Cache reads and writes
     happen on this thread."""
-    from igneous.llm import LLMDisabled, cache_lookup, cache_store
+    from igneous.llm import LLMDisabled, cache_lookup, cache_store, concurrently
 
     budget = NAME_BUDGET if budget is None else budget
     named: dict[int, str] = {}
@@ -507,24 +505,19 @@ def model_names(prompts: dict[int, str], model: Callable[[str, str], str] = _mod
             named[topic] = hit["name"]
         elif may_call and len(todo) < budget:
             todo.append((topic, user))
-    if not todo:
-        return named
-    with ThreadPoolExecutor(min(NAME_WORKERS, len(todo))) as pool:
-        futures = [(topic, user, pool.submit(model, SYSTEM, user)) for topic, user in todo]
-        for topic, user, future in futures:
+    for (topic, user), answer in zip(todo, concurrently((lambda u=user: model(SYSTEM, u)) for _t, user in todo),
+                                     strict=True):
+        if isinstance(answer, LLMDisabled):
+            break  # off or not configured: every other call would fail the same way
+        if isinstance(answer, Exception):  # unavailable, or no usable answer: this topic keeps its terms
+            log.info("topic %s not named: %s: %s", topic, type(answer).__name__, str(answer)[:120])
+            continue
+        if name := clean_name(answer):
+            named[topic] = name
             try:
-                name = clean_name(future.result())
-            except LLMDisabled:
-                break  # off or not configured: every other call would fail the same way
-            except Exception as e:  # unavailable, or no usable answer: this topic keeps its terms
-                log.info("topic %s not named: %s: %s", topic, type(e).__name__, str(e)[:120])
-                continue
-            if name:
-                named[topic] = name
-                try:
-                    cache_store(cache_key(user), {"name": name})
-                except Exception as e:  # a name we can't cache is still its name
-                    log.info("topic name not cached: %s", type(e).__name__)
+                cache_store(cache_key(user), {"name": name})
+            except Exception as e:  # a name we can't cache is still its name
+                log.info("topic name not cached: %s", type(e).__name__)
     return named
 
 

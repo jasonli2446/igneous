@@ -11,10 +11,11 @@ extractor) so they survive stages that rebuild their edges every run, and by a d
 (its instructions with the claim, the edge's description and its evidence), so an edge is judged again when its
 evidence or the prompt changes and never otherwise. They are read as the graph is keyed now (`_verdicts`): a verdict
 on a link to an organization by a key another organization has now is that organization's link's (graph/derived.py
-`rekeyed`), and of two verdicts on one link, yours wins. Each batch is stored the moment the model answers, in a
-transaction of its own, so a rebuild that fails later loses its graph write but never a paid judgment. Only the
-verdicts the model returned are stored; an edge it left out is asked again next run. An 'unsure' from the cheap model
-is asked once more of the strong model, once per evidence change.
+`rekeyed`), and of two verdicts on one link, yours wins. Edges of one claim go to the model BATCH to a call,
+IGNEOUS_LLM_WORKERS calls at a time, the links people see first, within BUDGET calls a run. Each batch is stored the
+moment the model answers, in a transaction of its own, so a rebuild that fails later loses its graph write but never a
+paid judgment. Only the verdicts the model returned are stored; an edge it left out is asked again next run. An
+'unsure' from the cheap model is asked once more of the strong model, once per evidence change.
 
 Some links need no model: a person in a thread's own group chat, at its events, or working on its shared files took
 part in it (the record lists them), so those links (props.direct) get a settled 'keep' (source 'evidence') whether or
@@ -282,28 +283,42 @@ def digest(claim: tuple, desc: str) -> str:
     return hashlib.sha256((system(claim) + "\n" + desc).encode()).hexdigest()
 
 
-def _judge_batch(s: Session, claim: tuple, batch: list[tuple[dict, str, str]], sources: frozenset[str],
-                 model: str | None) -> dict[int, dict]:
-    """One model call for a batch of edges of one claim: {index in batch: verdict} for every edge the model answered.
-    An answer that numbers edges outside the batch, or one edge twice, is discarded whole (its verdicts can't be
-    matched to their edges); a failed call answers nothing. Unanswered edges are asked again next run."""
-    from igneous.llm import LLMDisabled, structured
-
+def _prompt(s: Session, claim: tuple, batch: list[tuple[dict, str, str]], sources: frozenset[str]) -> str:
+    """A batch of edges of one claim as the judge reads them, after your corrections of the claim most like them."""
     examples = _examples(s, claim, [e for e, _d, _g in batch], sources)
     ex = ("The person has corrected these before (follow the same judgment):\n" + "\n".join(examples) + "\n\n"
           if examples else "")
-    prompt = ex + "\n\n".join(f"### Edge {i}\n{desc}" for i, (_e, desc, _d) in enumerate(batch))
-    try:
-        out, _ = structured(system(claim), prompt, SCHEMA, max_tokens=400 + 160 * len(batch), model=model)
-    except LLMDisabled:
-        return {}
-    except Exception:  # leave this batch unjudged; it's asked again next run
-        return {}
+    return ex + "\n\n".join(f"### Edge {i}\n{desc}" for i, (_e, desc, _d) in enumerate(batch))
+
+
+def _answers(out: dict, n: int) -> dict[int, dict]:
+    """The verdicts in the model's answer to a batch of `n` edges, by number, for every edge it answered: none at all
+    when it numbers an edge outside the batch, or one twice (its verdicts can't be matched to their edges)."""
     answers = out.get("edges") or []
     numbers = [a.get("edge") for a in answers]
-    if len(set(numbers)) != len(numbers) or any(not isinstance(i, int) or not 0 <= i < len(batch) for i in numbers):
+    if len(set(numbers)) != len(numbers) or any(not isinstance(i, int) or not 0 <= i < n for i in numbers):
         return {}
     return {a["edge"]: a for a in answers if a.get("verdict") in ("keep", "drop", "unsure")}
+
+
+def _judged(s: Session, planned: list[tuple], sources: frozenset[str]):
+    """Each planned call ((claim, batch, model): None for the strong model) with its verdicts (`_answers`), in order,
+    IGNEOUS_LLM_WORKERS calls at a time. A failed call answers nothing, and its edges are asked again next run; once
+    the model can't be used at all (off, or no key), no more calls are made."""
+    from igneous.llm import LLMDisabled, concurrently, structured
+
+    def ask(claim: tuple, batch: list, model: str | None):
+        prompt = _prompt(s, claim, batch, sources)  # read here, on the caller's thread
+        return lambda: structured(system(claim), prompt, SCHEMA, max_tokens=400 + 160 * len(batch), model=model)[0]
+
+    for call, out in zip(planned, concurrently(ask(*call) for call in planned), strict=True):
+        if isinstance(out, LLMDisabled):
+            return
+        yield call, {} if isinstance(out, Exception) else _answers(out, len(call[1]))
+
+
+def _batches(edges: list) -> list[list]:
+    return [edges[i:i + BATCH] for i in range(0, len(edges), BATCH)]
 
 
 UPSERT_VERDICT = text("""
@@ -447,43 +462,46 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
     # then the many item links, and last the records that are only a Project's evidence, which are never drawn. A run
     # that hits its budget never leaves the people lists unchecked.
     order = {"INVOLVED_IN": 0, "SAME_AS": 1, "RELATED_TO": 2, "WORKED_AT": 3, "PART_OF": 4, "INTRODUCED": 5}
-    planned = sum(-(-len(v) // BATCH) for v in todo.values()) + sum(-(-len(v) // BATCH) for v in strong.values())
-    total = min(budget, planned)
+    claims = sorted(set(todo) | set(strong),
+                    key=lambda c: (c[2:] == ("evidence",), order.get(c[0], 9), c[1] != "hierarchy", c))
+    # The calls, in that order: each claim's edges for the cheap model, then those it was unsure of before for the
+    # strong one; then the strong model again for what the cheap one is unsure of now. All within the budget.
+    first = [(claim, batch, model) for claim in claims
+             for edges, model in ((todo.get(claim, []), settings.llm_cheap_model), (strong.get(claim, []), None))
+             for batch in _batches(edges)][:budget]
+    total = len(first)
+    unsure: dict[tuple, list] = {}
 
-    def call(claim, batch, model) -> dict[int, dict]:
-        stats["calls"] += 1
-        if progress:
-            progress(stats["calls"], total)
-        return _judge_batch(s, claim, batch, sources, model)
+    def judged(planned: list[tuple]):
+        for (claim, batch, model), answers in _judged(s, planned, sources):
+            stats["calls"] += 1
+            if progress:
+                progress(stats["calls"], total)
+            yield claim, batch, model, answers
 
-    for claim in sorted(set(todo) | set(strong),
-                        key=lambda c: (c[2:] == ("evidence",), order.get(c[0], 9), c[1] != "hierarchy", c)):
-        items, again = todo.get(claim, []), list(strong.get(claim, []))
-        for i in range(0, len(items), BATCH):
-            if stats["calls"] >= budget:
-                break
-            batch = items[i:i + BATCH]
-            answers = call(claim, batch, settings.llm_cheap_model)
-            rows = []
-            for j, (edge, desc, d) in enumerate(batch):
-                if j not in answers:
-                    continue  # not answered: asked again next run
-                rows.append(_row(edge, d, answers[j]))
-                stats["judged"] += 1
-                stats[answers[j]["verdict"]] += 1
-                if answers[j]["verdict"] == "unsure":
-                    again.append((edge, desc, d))
-            if rows:
-                _store(rows)
-        for i in range(0, len(again), BATCH):
-            if stats["calls"] >= budget:
-                break
-            batch = again[i:i + BATCH]
-            answers = call(claim, batch, None)  # the strong model
-            rows = [_row(edge, f"strong:{d}", answers[j]) for j, (edge, _desc, d) in enumerate(batch) if j in answers]
-            stats["strong"] += len(rows)
-            if rows:
-                _store(rows)
+    for claim, batch, model, answers in judged(first):
+        rows = []
+        for j, (edge, desc, d) in enumerate(batch):
+            if j not in answers:
+                continue  # not answered: asked again next run
+            if model is None:
+                rows.append(_row(edge, f"strong:{d}", answers[j]))
+                stats["strong"] += 1
+                continue
+            rows.append(_row(edge, d, answers[j]))
+            stats["judged"] += 1
+            stats[answers[j]["verdict"]] += 1
+            if answers[j]["verdict"] == "unsure":
+                unsure.setdefault(claim, []).append((edge, desc, d))
+        if rows:
+            _store(rows)
+    again = [(claim, batch, None) for claim in claims for batch in _batches(unsure.get(claim, []))][:budget - total]
+    total += len(again)
+    for _claim, batch, _model, answers in judged(again):
+        rows = [_row(edge, f"strong:{d}", answers[j]) for j, (edge, _desc, d) in enumerate(batch) if j in answers]
+        stats["strong"] += len(rows)
+        if rows:
+            _store(rows)
     stats["applied"] = apply_verdicts(s)
     if log:
         log(json.dumps(stats))

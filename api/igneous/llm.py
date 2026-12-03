@@ -7,6 +7,10 @@ Every hosted call follows the same policy: a prompt carries text only from recor
 reused whatever the policy says now: it discloses nothing new.
 """
 import json
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from itertools import islice
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -28,8 +32,8 @@ from igneous.providers import (
 )
 
 __all__ = ["LLMDisabled", "ProviderError", "ProviderTimeout", "ProviderUnavailable", "TurnResult", "agent_turn", "allowed_sources",
-           "cache_lookup", "cache_store", "complete", "model_status", "nameable", "require_whole_corpus", "structured",
-           "unavailable", "visible_nodes"]
+           "cache_lookup", "cache_lookup_many", "cache_store", "cache_store_many", "complete", "concurrently",
+           "model_status", "nameable", "require_whole_corpus", "structured", "unavailable", "visible_nodes"]
 
 LOCAL_SOURCES = source_catalog.LOCAL_TEXT  # also need IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED
 
@@ -76,24 +80,72 @@ def agent_turn(system: str, history: list[dict], tools: list[dict], max_tokens: 
     return tool_turn(system, history, tools, max_tokens=max_tokens, effort=effort, model=model, **options)
 
 
+def concurrently[T](calls: Iterable[Callable[[], T]]) -> Iterator[T | Exception]:
+    """Make hosted calls IGNEOUS_LLM_WORKERS at a time, and yield what each returns, or the exception it raises, in
+    the order given. Each runs on a worker thread, so it only calls the model: the caller reads what its prompt needs
+    before, and stores each answer as it is yielded, on its own thread (a database session belongs to one thread).
+    Calls start as earlier ones are taken, a few ahead; leaving the loop starts no more, and closing it (the loop's
+    end does) cancels those not yet under way."""
+    calls = iter(calls)
+    workers = settings.llm_workers
+    if workers <= 1:
+        for call in calls:
+            try:
+                result: T | Exception = call()
+            except Exception as e:  # the caller decides what a failed call means
+                result = e
+            yield result
+        return
+    pool = ThreadPoolExecutor(workers, thread_name_prefix="llm")
+    try:
+        ahead = deque(pool.submit(call) for call in islice(calls, 2 * workers))
+        while ahead:
+            future = ahead.popleft()
+            try:
+                result = future.result()
+            except Exception as e:
+                result = e
+            ahead.extend(pool.submit(call) for call in islice(calls, 1))
+            yield result
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)
+
+
 def cache_lookup(key: str) -> dict | None:
     """The model result stored under `key` (llm_cache), or None."""
+    return cache_lookup_many([key]).get(key)
+
+
+def cache_lookup_many(keys: Iterable[str]) -> dict[str, dict]:
+    """The model results stored under any of `keys` (llm_cache), by key."""
     from igneous.db import SessionLocal
 
+    keys = sorted(set(keys))
+    if not keys:
+        return {}
     with SessionLocal() as cs:
-        return cs.execute(text("SELECT response FROM llm_cache WHERE cache_key = :k"), {"k": key}).scalar()
+        return dict(cs.execute(text("SELECT cache_key, response FROM llm_cache WHERE cache_key = ANY(:k)"),
+                               {"k": keys}).all())
 
 
 def cache_store(key: str, value: dict, replace: bool = False) -> None:
     """Store a model result under `key` in a transaction of its own, committed now: a paid result outlives the
     caller's rollback or a killed run, and never waits for the caller's transaction. `replace` overwrites an older
     entry; otherwise the first stored result stays."""
+    cache_store_many({key: value}, replace=replace)
+
+
+def cache_store_many(values: dict[str, dict], replace: bool = False) -> None:
+    """Store model results, each under its key, as `cache_store` stores one: in one transaction of their own."""
     from igneous.db import SessionLocal
 
+    if not values:
+        return
     conflict = "DO UPDATE SET response = EXCLUDED.response, created_at = now()" if replace else "DO NOTHING"
     with SessionLocal() as cs:
         cs.execute(text(f"INSERT INTO llm_cache (cache_key, response) VALUES (:k, CAST(:r AS jsonb)) "
-                        f"ON CONFLICT (cache_key) {conflict}"), {"k": key, "r": json.dumps(value)})
+                        f"ON CONFLICT (cache_key) {conflict}"),
+                   [{"k": k, "r": json.dumps(values[k])} for k in sorted(values)])
         cs.commit()
 
 
