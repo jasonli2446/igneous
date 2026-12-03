@@ -1,444 +1,523 @@
 # Igneous
 
-A creation layer for personal knowledge graphs: ingest files, email, documents, and calendar into a typed,
-provenance-tracked graph in Postgres + pgvector, then search and explore it. Backlog: GitHub Issues.
+Igneous reads your email, calendar, documents, chats and contacts into one knowledge graph on your own computer. Its
+nodes are the people you know; the trips, classes, jobs and projects your life is made of; the schools and companies
+behind them; and the messages, events and files they come from. Every link cites the records it was read from. You
+explore the graph in 3D, search it, ask it questions that are answered with citations, get a cited briefing on a
+person or a project, and correct it. A correction holds through every rebuild. Other tools can read the graph too:
+Claude Code or any other MCP client through its MCP server, and LightRAG through an export.
 
-## Setup
+It runs on your computer. Postgres with pgvector holds everything, search and embeddings run locally, and every
+source is read-only. A hosted model (Claude on Amazon Bedrock) is optional. It answers Ask, writes research briefings
+and sharpens the graph, and it reads only the sources you opt in to it.
 
-### 1. Prerequisites
+You can try it without your own data. Two demo datasets build graphs of their own: the public Enron email corpus,
+and a synthetic persona, an invented student's two years across every kind of source.
 
-- **Docker**: runs Postgres 16 with pgvector (`pgvector/pgvector:pg16`, see `docker-compose.yml`). If you bring your
-  own Postgres it must be 16+ with the `vector` and `pg_trgm` extensions available; the migrations create both.
-- **[uv](https://docs.astral.sh/uv/)**: installs the API dependencies and Python 3.12, the version `api/.python-version`
-  names and CI and the API image run (any Python from 3.12 on works).
-- **Node 22** and npm for the web app (CI and the web image run 22; Next 16 needs at least 20.9).
-- Optional: an AWS Bedrock API key for Ask and AI extraction (step 3). Search and the graph work without it.
+**Contents:**
+[Architecture](#architecture) ·
+[Requirements](#requirements) ·
+[Quick start: the Enron demo](#quick-start-the-enron-demo) ·
+[Quick start: your own data](#quick-start-your-own-data) ·
+[Hosted models and privacy](#hosted-models-and-privacy) ·
+[Configuration](#configuration) ·
+[Command line](#command-line) ·
+[MCP server](#mcp-server) ·
+[Evaluation](#evaluation) ·
+[Troubleshooting](#troubleshooting) ·
+[Known limits](#known-limits) ·
+[Layout](#layout) ·
+[Contributing](#contributing)
+
+## Architecture
+
+```text
+your sources ──▶ connectors ──▶ records ──▶ pipeline ──▶ graph: nodes, links and the records each cites
+ (read-only)     (redacting)   (Postgres)       │          search index: chunks and their vectors
+                                                │                          │
+            hosted model, optional ◀────────────┘                          ▼
+            (opted-in sources only)          API ──▶ web app: Graph, Ask, Search, Sources
+                                              ├───▶ CLI
+                                              └───▶ MCP server and LightRAG export
+```
+
+### Storage
+
+One Postgres database holds everything. Its tables come only from the migrations in `api/migrations/versions/`.
+
+| Tables | What they hold |
+|---|---|
+| `source_items` | Every record a source gave: its title, text, metadata, date and content hash, with credentials redacted |
+| `sync_state`, `oauth_tokens` | Each connector's cursor per account, so a sync continues where it stopped; account tokens, encrypted |
+| `chunks` | Each record's text in pieces, each with its 384-dimensional vector and the model that made it |
+| `nodes`, `edges` | The graph: people, projects, organizations, threads, messages, events, files, places and topics, and the typed links between them, each with the stage that made it, its dates and its record |
+| `spine_node_support`, `spine_edge_support`, `spine_quotes`, `spine_gc_nodes`, `spine_gc_edges` | Which records support each node and link the spine built, so that a deleted record takes away only what it gave |
+| `edge_evidence` | The records each derived link cites |
+| `canonical` | Which identities (addresses, numbers, profiles) are one person |
+| `thread_registry`, `organization_keys` | Stable keys for life threads and organizations, so each keeps its identity (and your corrections to it) through rebuilds |
+| `overrides`, `edge_verdicts`, `edges_dropped` | Your corrections and facts, as intents applied on every rebuild; the verifier's verdicts and yours; the links it dropped |
+| `jobs`, `pipeline_changes`, `graph_version` | Syncs, imports and builds with their progress; source changes a build hasn't covered yet; the published graph's version |
+| `llm_cache`, `research` | Every model result, so a rebuild never pays for one twice; research runs with their traces and briefings |
+
+### Connectors and redaction
+
+A connector reads one source, read-only, and yields its records. The sync runner (`api/igneous/connectors/base.py`)
+stores what is new or changed, by content hash. It commits a checkpoint as it goes, so a sync that stops continues
+where it stopped. Before anything is stored, credentials in a record's title, text and metadata are replaced with
+`[REDACTED:<kind>]`: tokens, API keys, private keys, connection strings, and passwords written out in text
+(`connectors/redact.py`). The first pipeline stage applies the current rules to records stored under older ones. A
+record its source no longer has is removed, along with whatever only that record supported.
+
+Each source is one entry in `api/igneous/sources.py`, which says what it reads and how to connect it, and builds its
+connector. The Sources page, `igneous sync` and the scheduled sync all read a source through that entry.
+
+### The pipeline
+
+`igneous pipeline` and the Sources page's **Rebuild** run these stages in order (`STAGES` in
+`api/igneous/pipeline.py`). Rebuild leaves out extract.
+
+The five source stages read only what is new and commit as they go. Spine and chunk keep a marker per record (the
+content hash they last read), so a record is read again only when it changes. The derived stages recompute what they
+own (their own rows) and publish together in one transaction: readers see the previous graph until the new one is
+complete, and a build killed partway leaves nothing half-written.
+
+| Stage | What it does |
+|---|---|
+| redact | Removes credentials from records stored under older rules |
+| spine | Reads records into people, conversations, messages, events, files and places, noting which records support each |
+| chunk | Splits text into searchable pieces, each opening with its record's title |
+| embed | Embeds each piece on this computer (`BAAI/bge-small-en-v1.5`, 384 dimensions) |
+| extract | Only with `--extract N`: reads the N newest messages with the model for the people, topics and promises they mention, each with the span it was read from |
+| self | Works out which person is you |
+| resolve | Merges the identities that are one person (it runs only when a source changed) |
+| thread_flags | Finds your group conversations |
+| introductions | Finds who introduced whom |
+| topics | Merges duplicate topics |
+| profile | Reads your resume and LinkedIn: where you worked and studied, and when |
+| organizations | Finds where people work: one organization per company, holding its email domains |
+| threads | Finds your trips, classes, jobs and projects in bursts of activity |
+| entities | Folds the folders, group chats and event series you return to into the thread they are about |
+| backbone | Places threads under your schools and workplaces |
+| verify | Checks each derived link against its records: direct evidence settles a link, and the model judges the rest |
+| corrections | Applies your corrections, last, so they always win |
+
+### Retrieval
+
+- **Search** fuses lexical search (Postgres full text) with exact dense search (every vector the filters let through),
+  using reciprocal rank fusion. Equal scores go in chunk id order, so every build of the same records ranks alike.
+- **Filters** read from a question ("from Jeff Skilling", "in my calendar", "in May 2001") narrow both Search and Ask.
+- **Ask** retrieves a pool of passages and adds each hit's neighbours in the graph: its replies, and the messages
+  nearest it in its thread. A local cross-encoder keeps the best 8, and the model answers from them with citations,
+  or says it can't answer.
+- **Research** is an agent: the model reads the graph through the MCP server's tools, then writes a cited briefing.
+
+### The model boundary
+
+Every hosted model call goes through `api/igneous/llm.py`. A prompt carries:
+
+- text only from records in the sources opted in to it (`IGNEOUS_LLM_SOURCES`);
+- names only of the people and things those records name;
+- counts for everything else.
+
+An MCP tool's answer reaches the client's model, so it follows the same rule (`api/igneous/disclosure.py`). Every
+model result is cached, so a rebuild of unchanged data asks nothing again. [Hosted models and
+privacy](#hosted-models-and-privacy) covers what this means in practice.
+
+### Interfaces
+
+- **The web app** (`web/`): **Graph**, the 3D explorer, with each node's panel, why two things are linked, Brief me
+  and every correction; **Ask**; **Search**; and **Sources**, where you connect, sync, import and Rebuild.
+- **The API** (`api/igneous/main.py`): <http://localhost:8000/docs> lists every route by group. It answers only this
+  computer and the web app's origin (`access.py`).
+- **The CLI** (`igneous`): everything the Sources page does, plus search, research, checks and exports.
+- **The MCP server** (`igneous mcp`): the graph as tools for Claude Code, Claude Desktop, Cursor or any MCP client.
+- **The LightRAG export** (`igneous export lightrag DIR`): the graph as LightRAG's custom knowledge graph
+  (`api/eval/README.md` measures it).
+
+## Requirements
+
+- **Postgres 16 with pgvector.** `make db` runs it in Docker (`pgvector/pgvector:pg16`, as CI does). Your own
+  Postgres works too: version 16, as tested, or later, with the `vector` and `pg_trgm` extensions installed. The
+  migrations create both extensions; `vector` needs a superuser to create, so the steps below make the `igneous` role
+  one. The tests also create and drop databases of their own.
+- **[uv](https://docs.astral.sh/uv/)**: it installs the API's dependencies and Python 3.12, the version
+  `api/.python-version` names (CI and the API image run it; 3.12 or later works).
+- **Node 22** and npm, for the web app (CI and the web image run 22; Next.js 16 needs at least 20.9).
+- **macOS or Linux.** Everything runs on both, except the sources that read this Mac's apps: Messages, Contacts and
+  Apple Notes. The scheduled sync and opening a local file from the record reader are also macOS only.
+- **Optional:** an Amazon Bedrock API key, for Ask, research and the model's judgments in a build
+  ([Hosted models and privacy](#hosted-models-and-privacy)). Everything else works without it.
+
+## Quick start: the Enron demo
+
+This needs no keys and no accounts.
+
+**1. Postgres.** With Docker:
 
 ```bash
 git clone https://github.com/jasonli2446/igneous.git && cd igneous
+make db    # Postgres 16 with pgvector on localhost:5432; user, password and database: igneous
 ```
 
-### 2. Database and migrations
+Without Docker, on Ubuntu or Debian (`postgresql-16-pgvector` is in Ubuntu 24.04's universe repository):
 
 ```bash
-make db                                  # docker compose up -d --wait db  (Postgres on localhost:5432, user/password/db: igneous)
-cd api && uv sync                        # create api/.venv
-uv run alembic upgrade head              # create the schema (or `make migrate` from the repo root)
+sudo apt-get install -y postgresql-16 postgresql-16-pgvector
+sudo -u postgres psql -c "CREATE ROLE igneous LOGIN SUPERUSER PASSWORD 'igneous'"
+sudo -u postgres createdb -O igneous igneous
 ```
 
-The default connection is `postgresql+psycopg://igneous:igneous@localhost:5432/igneous` (`api/igneous/config.py`).
-
-Every table comes from a migration. After pulling, run `uv run alembic upgrade head` again (once per database). The
-API, the CLI and the MCP server check the schema first and refuse to run on any other, with the reason and the fix:
-a database behind the code, one migrated by newer code, no schema yet, or Postgres not reachable.
-
-Upgrading to migration 0012 from an earlier one (0012 tracks which records each node and edge come from): the next
-Rebuild or `igneous pipeline` reads every record into the graph once more, about a minute for the six Enron baseline
-mailboxes (26k records), and then deletes what no record supports. Chunks and embeddings are kept.
-
-Upgrading to migration 0014 (people's names in the order they are read, "Ina Rangel" for Outlook's "Rangel, Ina"): the
-next Rebuild or `igneous pipeline` reads again the records that gave someone a name with a comma (3.9k of the baseline's
-26k records, about 15 seconds), and everything that shows a person's name follows.
-
-Upgrading to migration 0016 (people named by the display names in Enron's X-From and X-To, quoted ones too: "Mark
-Skilling" for `"Mark Skilling" <markskilling@hotmail.com>`, not "Markskilling"): the next Rebuild or `igneous pipeline`
-reads again every mail record with an X-From (all 26k of the baseline's records, about two minutes). A mailbox
-synced before this migration has no X-To, X-cc or X-bcc stored, so someone only those headers name (a correspondent who
-never wrote back) keeps the name their address spells until the mailbox is synced into a new database.
-
-Upgrading to migration 0019 (any name a mail header gives an address outranks what the address spells, unless it only
-shortens it: "Clifts" for coachcfb@, not "Coachcfb", but jennifer.white@'s "Jennifer White" over "J. White"): the next
-Rebuild or `igneous pipeline` reads every mail record again (the baseline's 26k in about a minute).
-
-Tests (`make test`) never use that database or your personal one, nor your `api/.env` or model credentials: each
-run creates, migrates and finally drops its own `igneous_test_<pid>_<key>` database on the same server
-(`api/tests/conftest.py`), so two runs can share a server, from any process namespace (a container, a sandbox).
-`make check` runs the checks every pull request must pass: ruff and the tests for the API, then `next typegen`, `tsc`,
-ESLint and the production build for the web app. CI runs them too, and audits the locked dependencies (`make audit`).
-`web/README.md` covers the two browser checks: the explorer walkthrough (`npm run walkthrough`) and the corrections
-check (`npm run corrections`: every kind of correction, one made while a rebuild runs among them, then Ask, Search and
-Sources), each run against the demo database or the persona.
-
-### 3. Configuration (`api/.env`)
-
-Every API setting is an environment variable with the prefix `IGNEOUS_`; you can put them in `api/.env`
-(git-ignored; read wherever a command starts, and an environment variable overrides it). `api/.env.example` lists
-every setting with its default and what it means, all commented out: `cp api/.env.example api/.env`, then
-uncomment what you change. The ones most setups touch:
+Without Docker, on macOS with Homebrew. Homebrew builds pgvector for Postgres 18 and later, which these steps
+haven't been tested on:
 
 ```bash
-# Which database to use. Omit for the Enron demo DB "igneous". Use a separate DB for your own data (see below).
-# IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_personal
-
-# Sources a hosted model may read (Ask, AI extraction, the checks on each link). Empty, the default, sends
-# nothing, and Ask stays off. Comma-separated ids from the Sources page: email (the Enron demo) or gmail,ai_chats,takeout
-IGNEOUS_LLM_SOURCES=
-
-# Optional
-# IGNEOUS_LLM_ENABLED=false             # turn off every hosted model call
-# IGNEOUS_FILESYSTEM_ROOTS=~/Documents/notes,~/Desktop   # "Local files" folders (default: Documents, Desktop, Downloads, iCloud Drive)
-# IGNEOUS_WEB_URL=http://localhost:3000 # where Google sign-in sends you back
-# IGNEOUS_DATA_DIR=../data              # OAuth client, token encryption key, Enron mailboxes (relative to api/)
-# IGNEOUS_MCP_WRITE=true                # let an MCP agent add facts (remember, link), each undone in one click
-# IGNEOUS_TIMEZONE=America/Los_Angeles  # the zone your days are in (default: this computer's)
+brew install postgresql@18 pgvector
+brew services start postgresql@18
+export PATH="$(brew --prefix postgresql@18)/bin:$PATH"   # postgresql@18 isn't linked into your PATH
+psql -d postgres -c "CREATE ROLE igneous LOGIN SUPERUSER PASSWORD 'igneous'"
+createdb -O igneous igneous
 ```
 
-**Your days are in your zone.** Messages, AI chats and Takeout's Chat, activity, Chrome history and visits keep one
-record per conversation per day: the day in `IGNEOUS_TIMEZONE`, or this computer's zone, with each line's local time. A
-conversation from 5 pm to 1 am is one evening, and Ask and the explorer read and show your days. Name your zone if this
-computer moves between zones (a laptop that sets its zone where it is). When the zone changes, the next sync of
-Messages and AI chats moves their days stored in another zone into the new zone's days, without duplicates, and
-importing an export again does the same for its days. An all-day event and a LinkedIn connection's day are dates: the
-same day in every zone.
-
-The Bedrock key is not a setting in `api/.env`. Save it once, and every process finds it (the API, the CLI, and the MCP
-server its client starts):
+**2. Build the demo graph** from one Enron mailbox (allen-p, 3,034 emails):
 
 ```bash
-cd api && uv run igneous connect bedrock   # type the key at the hidden prompt; it is kept encrypted in data/
+make enron            # download the corpus into data/ (about 450 MB, once) and extract the mailboxes used here
+make demo EXTRACT=0   # migrate the database, sync the mailbox, run the pipeline
 ```
 
-or export it in the shell that starts the API and the CLI, which wins over the saved one:
+On a 4-core machine `make demo EXTRACT=0` took 107 seconds: 1,622 chunks embedded, and a graph of 3,938 nodes and
+7,387 links. The first run also downloads the embedding and reranking models (152 MB) into `data/models`.
+
+**3. Start the API and the web app**, each in its own terminal:
 
 ```bash
-export AWS_BEARER_TOKEN_BEDROCK=...   # your Bedrock API key
-export AWS_REGION=us-east-1           # default if unset
+make api    # the API on http://localhost:8000, with --reload
+make web    # npm install, then the web app on http://localhost:3000
 ```
 
-Without the key, Ask says the hosted model isn't set up, research is refused with the reason (503), and extraction is
-skipped; everything else works. The default chat model is `us.anthropic.claude-sonnet-5-5` (`IGNEOUS_LLM_MODEL`), with
-`IGNEOUS_LLM_CHEAP_MODEL` for high-volume yes/no judgments. Embeddings and the reranker run locally (FastEmbed) for
-every source, so the first search or pipeline run downloads small model files into `data/models`
-(`IGNEOUS_MODEL_CACHE_DIR` moves them). A hosted model reads only the sources in `IGNEOUS_LLM_SOURCES`
-([Model calls](#model-calls)); local documents and Apple Notes also need
-`IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true` for that, while search indexes them on this computer either way.
+Or run both in containers with `docker compose up`. That stack serves the `igneous` database and reads `api/.env`
+for its other settings. Every port it publishes is on 127.0.0.1, so no other device on your network can reach it.
 
-### 4. Start the API and the web app
+**What you'll see** at <http://localhost:3000>:
+
+- **Graph** opens on Phillip Allen. The mailbox's sent folders name its owner, so he is "you" in this graph, and the
+  addresses he sent and received mail at (k..allen@enron.com, pallen@enron.com) are one person. Click a node for its
+  panel: what it connects to, its records, and what you talk about with someone. **Why?** on a link shows the
+  records behind it.
+- **Search** finds passages by words and by meaning, and reads filters from the query ("from John Arnold in 2001").
+- **Ask** answers only with a hosted model. Without one, it says what to set up.
+- **Sources** shows the demo mailbox's records and the last build.
+
+`make baseline` builds six mailboxes (26,259 emails; embedding takes about 45 minutes on CPU, and search falls back to
+lexical for chunks not embedded yet). `make scale` builds ten (120,139 emails) into a database of their own for the
+scale test. Both are described in `api/eval/README.md`. Six mailboxes are six people's mail, so nobody is "you" in
+those graphs: search for `jeff.skilling` or `phillip.allen` to start.
+
+## Quick start: your own data
+
+**1. A database of its own.** Your own data never goes in the demo database:
 
 ```bash
-make api    # terminal 1: cd api && uv run uvicorn igneous.main:app --reload   (API on :8000, docs at /docs)
-make web    # terminal 2: cd web && npm install && npm run dev                 (app on :3000)
+docker compose exec db createdb -U igneous igneous_personal   # without Docker: createdb -h localhost -U igneous igneous_personal
+cd api && IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_personal uv run alembic upgrade head
 ```
 
-Always run the API with `--reload`; otherwise you test stale code. Both Make targets already do. The web app talks to
-`http://localhost:8000` unless `NEXT_PUBLIC_API_URL` is set (`web/.env.example`). `docker compose up` runs the API and
-web in containers instead, against the `igneous` database; the API container reads `api/.env` for its other settings.
-The stack publishes Postgres, the API and the web app on this computer only (127.0.0.1): no other device on your
-network can reach them.
+Then select it in `api/.env` ([Configuration](#configuration)), and restart the API:
 
-### 5. Open the Sources page and follow it
+```bash
+IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_personal
+```
 
-Open <http://localhost:3000/settings> (**Sources** in the top bar). Every source is one entry, grouped as
-**Connected accounts** (Google, GitHub, calendar feeds such as Canvas's), **Exports you upload** (ChatGPT, Claude.ai, LinkedIn, Google Takeout, a
-contacts export in vCard, with the upload or path box inline) and **On this computer** (Messages, Contacts, Claude Code
-and Codex chats, local files, Apple
-Notes). Each entry says what it reads, shows its status and last sync or import, and lists the steps to connect it.
-Local files keeps absolute folder paths out of record ids and shows each root by its folder name. A repository
-contains its own checkout folder. Sync Local files and then Rebuild to refresh the folder hierarchy; a reader
-version change reads unchanged files once so their metadata stays current.
-Messages, Contacts and Apple Notes, the scheduled sync, and opening a local file from the reader work on macOS only.
-The page shows `GET /sources`, the registry in `api/igneous/sources.py`. That registry also builds each source's
-connector, so **Sync now**, `igneous sync` and the scheduled sync read a source the same way, each as the same job: the
-page shows a source syncing whichever of them started it, and a second sync of it is refused until the first ends.
-Everything is read-only.
-
-Connect or import at least one source, then press **Rebuild** under "Build the graph". Rebuild runs the same pipeline as
-`igneous pipeline` (without model extraction): it reads what is new in your sources into people, conversations and
-events, chunks and embeds text, then works out which person is you, merges duplicate people, and finds your projects,
-life threads and organizations again, publishing them all at once when it finishes. It is safe to press again after
-each sync or import; the first run takes a few minutes (embedding is the slow part). Then open **Graph**, **Ask** and
-**Search**.
-
-### Demo data (Enron, the synthetic persona) or your own data
-
-Separate databases keep shareable and private data apart:
-
-| Database | Holds | Select with |
+| Database | Holds | Share it? |
 |---|---|---|
-| `igneous` | The public Enron email corpus. Safe for demos, evaluation and screenshots. | the default; no setting needed |
-| `igneous_persona` | The synthetic persona: one invented life in every export format. Safe for demos, evaluation and screenshots. | `IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_persona` |
-| `igneous_personal` | Your real data (Gmail, Calendar, Messages, Contacts, exports). **Never commit, export or demo it.** | `IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_personal` |
+| `igneous` | The public Enron corpus | Yes: demos, evaluation, screenshots |
+| `igneous_persona` | The synthetic persona | Yes: demos, evaluation, screenshots |
+| `igneous_personal` | Your real data | **Never**: don't commit, export or demo it |
 
-Enron demo (one mailbox, about 3k emails, end to end in a few minutes):
+**2. Open the Sources page** (<http://localhost:3000/settings>) and follow it. Each source is one entry. It says what
+it reads, lists the steps to connect it, and shows its status and last sync or import. The entries are grouped:
+
+- **Connected accounts:** Google (Gmail, Calendar, Contacts, Drive), GitHub, and calendar feeds such as Canvas's.
+- **Exports you upload:** ChatGPT, Claude.ai, LinkedIn, Google Takeout, and a contacts export in vCard. Each has its
+  upload or path box inline.
+- **On this computer:** Messages, Contacts, Claude Code and Codex chats, Local files and Apple Notes.
+
+Connect or import at least one source, then press **Rebuild** under "Build the graph". It reads what is new into
+people, conversations and events, chunks and embeds the text, then works out who you are, merges duplicate people,
+finds your projects, threads and organizations, and publishes them all at once. Press it again after each sync or
+import. The first build of a large mailbox takes a while, mostly embedding.
+
+**3. Google** needs an OAuth client of your own, once. Google calls it the Google Auth platform:
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project. Under **APIs & Services >
+   Library**, enable the Gmail API, Google Drive API, Google Calendar API and People API.
+2. Open **Google Auth platform > Branding** and click **Get started**. Give the app a name and your email, choose
+   **External** as its audience, and create it. Leave it in **Testing**.
+3. Under **Audience > Test users**, add each Google account you will connect.
+4. Under **Clients**, click **Create client**, choose **Desktop app**, and create it. Choose **Download JSON** in the
+   dialog that shows the new client: Google may not show its secret again.
+5. Save the file as `data/google/client_secret.json` (git-ignored). The Sources page says when it finds the file.
+
+Then connect each account: **Connect a Google account** on the Sources page, or `cd api && uv run igneous connect
+google`. The Sources page's sign-in sends the browser back to the API at
+`http://localhost:8000/sources/google/callback`; the CLI listens on a free local port, and `--no-browser` prints the
+URL instead of opening it. Igneous asks only for read-only access to Gmail, Drive, Calendar and Contacts, plus your
+email address (`SCOPES` in `connectors/google_auth.py`). Click **Continue** past "Google hasn't verified this app".
+
+In Testing mode, Google expires the tokens after 7 days: connect the account again when a sync says its token
+expired. Disconnecting an account (on the Sources page, or `igneous disconnect google you@gmail.com`) forgets its
+token; what it synced stays.
+
+- **Gmail's** first sync reads the last 90 days (`--since-days` sets another window). It skips spam, drafts,
+  Promotions, Social and Forums; `igneous sync gmail --all-mail` keeps the last three for that account. Mail moved to
+  Spam or Trash, or deleted, goes at the next sync. A Google Cloud project in Testing mode is cut off near 730 Gmail
+  quota units a minute (about 120 messages), far below Google's published 15,000. The connector paces itself to
+  `IGNEOUS_GMAIL_UNITS_PER_MIN` (600 by default), so a large inbox takes a while but won't fail.
+- **Drive** lists your files once, continuing an interrupted listing where it stopped, then follows Google's change
+  feed. Docs and Slides export as text and Sheets as a workbook, every sheet. Other files are downloaded only when they
+  are a readable format of 20 MB or less. Who owns, edits or shared each file with you is kept too.
+
+**4. Messages, Contacts and Notes (macOS).** These read this Mac's own databases, read-only. The app that runs the API
+or the CLI (Terminal, iTerm, your editor) needs Full Disk Access: System Settings, Privacy & Security. Messages keeps
+one record per conversation per day; its first sync reads the last 90 days. `igneous schedule install` syncs
+everything you set up and rebuilds every 30 minutes.
+
+**The synthetic persona** shows what mail alone can't: life threads, the backbone of schools and workplaces, the
+profile, and evidence across sources. Mira Castellanos is an invented computer science student, from August 2024 to
+October 2026. She has a mailbox, Google Takeout (chat, tasks, Meet, Maps, My Activity, Chrome, Calendar), LinkedIn,
+ChatGPT and contacts exports, and a documents folder with resumes, notes and a git checkout (`api/igneous/persona`).
+It is generated on this computer from a seed, with no network or model calls, and imported through the real
+importers into a database of its own:
 
 ```bash
-make enron      # download and extract the mailboxes into data/ (~450 MB, once)
-make demo       # make migrate, igneous sync email (the allen-p demo mailbox), igneous pipeline --extract 100
-```
-
-`make demo` calls the model for up to 100 messages (`EXTRACT=100`); that needs `AWS_BEARER_TOKEN_BEDROCK` and
-`IGNEOUS_LLM_SOURCES=email`, which Ask and the evaluation need too. Run `make demo EXTRACT=0` to skip model calls.
-`make baseline` ingests six mailboxes (about 26k emails; embedding takes about 45 minutes on CPU, and search falls
-back to lexical for unembedded chunks meanwhile). `make scale` ingests ten (about 120k emails) into a database of
-their own, `igneous_scale`, for the scale test (`api/eval/README.md`); its embedding takes hours. The demo's Graph
-page opens on Phillip Allen: one mailbox's sent folders name its owner, and the addresses he sent and received his
-mail at (k..allen@enron.com, pallen@enron.com) are him too. Six mailboxes are six people's mail, so nobody is "you"
-there: search for `jeff.skilling` or `phillip.allen` to start.
-
-Enron is mail only. The synthetic persona has every kind of source, so it shows what mail alone can't: life
-threads, the backbone of schools and workplaces, the profile, and evidence across sources. It is Mira Castellanos,
-an invented computer science student, from August 2024 to October 2026: a mailbox, a Google Takeout export (chat,
-tasks, Meet, Maps, My Activity, Chrome, and her calendar), LinkedIn, ChatGPT and contacts (vCard) exports, and a
-documents folder with resumes, notes and a git checkout (`api/igneous/persona`). Generated from a seed on this
-computer, with no network or model calls:
-
-```bash
-make persona          # generate data/persona, create igneous_persona, import every export, build the graph
+make persona          # generate data/persona, create igneous_persona, import every export, build the graph (88 s on 4 cores)
 make persona CLEAN=1  # the same, replacing an igneous_persona that exists
 ```
 
-Each export goes through its own source on the Sources page (the "Synthetic persona" entry in the Demo group says
-how), never with raw inserts. The persona and other records never share a database: the persona's sync refuses any
-database other than `igneous_persona` that already holds records, and a persona database takes no other source's sync
-or import and stores no account, from the page, a command or the scheduled sync. The build places the classes under
-Lakeshore University and the job's threads under Northwind Robotics, the Heron field trials under the internship, and
-leaves the trips with classmates and her side project on their own. Without a model, threads are named by their term
-and month ("Lisbon · Jan-Mar 2025"); with `AWS_BEARER_TOKEN_BEDROCK` set and its sources opted in
+Point the API at it with `IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_persona`.
+The persona database takes no other source and stores no account. The build places her classes under Lakeshore
+University, her job's threads under Northwind Robotics and the Heron field trials under her internship, and leaves
+her trips and her side project on their own. Without a model, threads are named by their term and months ("Lisbon ·
+Jan-Mar 2025"). With a key and the persona's sources opted in
 (`IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard`, `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`), a
-Rebuild also names them and checks where each was placed. Its gold set (threads, the identities that are one person,
-Ask questions) makes it an eval too: `api/eval/README.md`. `docs/final-demo.md` runs on it.
+build also names them and checks each placement. Its gold set makes it an evaluation too (`api/eval/README.md`), and
+`docs/final-demo.md` is the demo that runs on it.
 
-Your own data goes in a separate database. Create it, migrate it, and point the API and CLI at it:
+## Hosted models and privacy
+
+### What needs a key
+
+| | Without a key | With a key and an opted-in source |
+|---|---|---|
+| Graph, Search, Sources, corrections, the MCP server's read tools | Work | Work |
+| Ask | Says what to set up | A cited answer: one call to the main model, and at most one cheap call to read filters from the question |
+| Research (Brief me) | Refused, with the reason | A cited briefing: up to 12 turns, then one call that writes it |
+| A build (Rebuild, `igneous pipeline`) | Rules only; threads keep their term-and-month names | The model also checks derived links, names threads and organizations, and reads your resume |
+| `igneous pipeline --extract N` | Skipped | One call per message, for the N newest |
+| A node's summary, topic names | Written from the graph's facts and a topic's distinctive words | Written by the cheap model, cached |
+
+How many calls a build makes depends on the data, and every answer is cached: a rebuild of unchanged data makes none.
+On a first build with every source opted in, the persona made 82 (30 batches of link checks, 31 for its threads, 19
+for its folders and series, 2 reading the resume). The Enron demo made 7 (6 batches of link checks, 1 naming an
+organization), plus one per message `--extract` reads. These were counted with a stand-in for the model. A real
+model's "unsure" verdicts are asked once more of the main model, which adds a few calls.
+
+### The key
+
+Save the Bedrock key once, and every process finds it: the API, the CLI, and the MCP server its client starts.
 
 ```bash
-docker compose exec db createdb -U igneous igneous_personal
-cd api
-IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_personal uv run alembic upgrade head
+cd api && uv run igneous connect bedrock   # type the key at the hidden prompt
 ```
 
-Then uncomment `IGNEOUS_DATABASE_URL` in `api/.env` (step 3) and restart the API. The Sources page now shows your own data.
+The key is stored encrypted in `data/secrets/`, under the key in `data/google/token.key`, which also encrypts
+account tokens in the database. `igneous disconnect bedrock` forgets it. A key exported in the shell wins over the
+saved one:
 
-### Command line
+```bash
+export AWS_BEARER_TOKEN_BEDROCK=...   # your Bedrock API key
+export AWS_REGION=us-east-1           # the default when unset
+```
 
-Everything on the Sources page has a CLI equivalent (run from `api/`; `uv run igneous --help` lists all commands).
-The CLI uses the same `IGNEOUS_DATABASE_URL`, so `igneous sync ...` fills whichever database `api/.env` selects.
-A command that syncs, imports or builds runs as the job its button on the Sources page starts (`igneous pipeline`,
-`extract` and `resolve` as Rebuild's), so the page shows it, and while one runs, the same job from the page, the
-scheduled sync or another command is refused: the command says so and exits with 1.
+The main model is `IGNEOUS_LLM_MODEL` (`us.anthropic.claude-sonnet-5-5`), for Ask, research, extraction and the
+nuanced judgments. `IGNEOUS_LLM_CHEAP_MODEL` handles the high-volume ones. The Anthropic SDK retries a failed call
+`IGNEOUS_HOSTED_RETRIES` times (2), except the research agent's turns, which stay within its time.
+`IGNEOUS_LLM_ENABLED=false` turns off every hosted call.
+
+To check the providers, run `cd api && uv run python scripts/provider_smoke.py`. Without flags it exercises the local
+embedding and reranking models only. With `--hosted` and a real key, it sends one paid request to each hosted model,
+plus the research agent's two kinds of turn, so a model that rejects the request fails there first.
+
+### What a model may read
+
+Only the sources listed in `IGNEOUS_LLM_SOURCES`, by the ids the Sources page shows (`gmail,ai_chats`). It is empty
+by default, which means no model call at all; Ask then says to opt a source in (`reason: no_opted_in_sources`).
+
+- `takeout` covers every Takeout product except its Gemini chats, calendar and contacts. Those count as `ai_chats`,
+  `gcal` and `vcard`, like those sources' own records.
+- `ai_chats` covers every AI chat import.
+- Local files and Apple Notes also need `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`; search indexes them on this
+  computer either way.
+- Search and Ask may send the question itself (never a record) to the cheap model, to read who, where and when from
+  it.
+- Results the model gave earlier stay cached and keep counting.
+- The Sources page shows, per source, whether a model may read it.
+
+### What leaves this computer
+
+| What | Where to | When |
+|---|---|---|
+| Prompts: text from the opted-in sources only, names only of what those records name, counts for the rest | Amazon Bedrock | Ask, research, `--extract`, and a build's judgments, with a key and an opted-in source |
+| MCP tool answers, under the same rule | The model your MCP client runs | When an agent calls a tool |
+| Read-only requests, with your token | Google, GitHub, and a calendar feed's host | When you sync that source |
+| Downloads | Hugging Face (the embedding and reranking models, once); Carnegie Mellon (the Enron corpus, `make enron`); the npm registry (Next.js checking for a newer version of itself) | Once, or when the web app starts |
+
+Nothing else leaves. The web app's scripts turn off Next.js's usage telemetry (`NEXT_TELEMETRY_DISABLED`). The
+reason for this boundary: the graph holds your whole life, and a hosted model is the only part that can't run here.
+So it reads only what you choose. An MCP client's model is another hosted model, so the same rule applies to it.
+
+### How Ask picks its evidence
+
+Hybrid search retrieves a pool of `IGNEOUS_RERANKER_POOL_SIZE` passages (16). Graph expansion then adds neighbours
+of each hit: its direct replies, the messages nearest it in its thread, and the mail its sender and recipients sent
+each other within 14 days. The local cross-encoder scores hits and neighbours together and keeps the best 8.
+
+With `IGNEOUS_RERANKER_ENABLED=false`, or when its model can't load (Ask logs a warning), the 8 follow retrieval
+order, but 3 places go to graph neighbours of the top hits. That way a reply that answers without the question's
+words still reaches the model.
+
+An answer cites its evidence (chunk, record and node ids). When the model can't answer from it, Ask says so and cites
+nothing. Without a key, or with hosted calls off, `/ask` answers `reason: model_not_set_up` and how to set it up. A
+failed model call is a 502, and a model that can't be used right now (unreachable, rate-limited) is a 503, each with
+a message.
+
+### Filters in a question
+
+Search and Ask read filters out of the question (`api/igneous/rag/constraints.py`):
+
+- "from", "to", "with" or "by" a person means messages they sent or received, from any of their merged addresses.
+- "regarding", "involving", "mentioning" or "concerning" a person means records that name them.
+- "in my calendar", "my texts", "in my email" or "my files" limits the sources. A source word counts only when it
+  says where to look, so "the events that led to the crisis" limits nothing.
+- "in May 2001", "since 2000" or "on May 3, 2001" limits the dates.
+
+When the rules find nothing and a source is opted in, the cheap model reads the question once (cached). Filters a
+request sets itself win. Both pages show the filters they applied and mark the ones read from the question. Search
+also takes `-word` or `-"a phrase"` to leave matches out.
+
+### Research agent
+
+"Brief me on the Tidepool project": the research agent (`api/igneous/agent/`) answers with a cited briefing. It says
+who is involved and the part each plays, what happened when, and what is still open. There are four ways to ask:
+
+- **Brief me** on a person's, project's or organization's panel, which shows the research live and opens each
+  citation's record;
+- `uv run igneous research "Brief me on the Tidepool project"`;
+- `POST /research` with a `question` or a `node_id`, then `GET /research/{id}`;
+- `research` from an MCP client.
+
+Brief me asks about a node by its name only when a record the model may read names it; otherwise it says so and sends
+nothing.
+
+- **How it researches.** The model works in turns. Each turn it calls the MCP server's read tools (`find`,
+  `open_node`, `why_connected`, `sources`, `read_item`, `search`, `commitments`, `timeline`, `correspondents`,
+  `topics`, `me`), until it has what it needs.
+  - Its budget is 12 turns, 30 tool calls, 200,000 tokens and 120 seconds.
+  - It stops after two turns in a row that turn up nothing new.
+  - The clock is checked before each turn and each tool call. A turn gets the time left (at least 30 seconds) and no
+    retry, so the research ends within about two and a half minutes.
+  - One more call then writes the briefing (up to 90 seconds, tried twice). A run takes five and a half minutes at
+    the very worst, and usually one or two.
+- **Citations.** Every statement cites records the agent saw the text of: a search excerpt, a snippet, or a record
+  read in full. A citation of any other record is removed, and a statement left without one is dropped. `checked`
+  counts what was kept and what was dropped.
+- **Live and cached.** A run's trace is stored as it happens. The same question on an unchanged graph (the same graph
+  version and opted-in sources) is answered from the stored briefing, with no model call.
+- **Cut short.** When the model fails partway, declines to go on, or runs a turn past its time, the briefing is still
+  written from what was read. The run is then `incomplete`, and its `error` says why. A failure on the first turn, or
+  of the call that writes the briefing, fails the run.
+
+## Configuration
+
+Every API setting is an environment variable named `IGNEOUS_<NAME>`. You can put them in `api/.env`, which is
+git-ignored and read wherever a command starts; an environment variable overrides it. `api/.env.example` lists every
+setting with its default and what it does, all commented out: `cp api/.env.example api/.env`, then uncomment what you
+change. The ones most setups touch:
+
+| Setting | What it does |
+|---|---|
+| `IGNEOUS_DATABASE_URL` | The database; omit it for the Enron demo's `igneous` |
+| `IGNEOUS_LLM_SOURCES` | The sources a hosted model may read; empty sends nothing |
+| `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED` | Local files and Apple Notes may also reach a model when listed above |
+| `IGNEOUS_LLM_ENABLED` | `false` turns off every hosted model call |
+| `IGNEOUS_FILESYSTEM_ROOTS` | Local files' folders; by default Documents, Desktop, Downloads and iCloud Drive |
+| `IGNEOUS_TIMEZONE` | The zone your days are in; by default this computer's |
+| `IGNEOUS_WEB_URL` | Where the web app runs: the only site whose pages may call the API, and where Google sign-in returns |
+| `IGNEOUS_MCP_WRITE` | Lets an MCP agent add facts (`remember`, `link`), each undone in one click |
+| `IGNEOUS_DATA_DIR` | The data folder: the OAuth client, the encryption key, the saved model key, the Enron mailboxes, the persona and the local models |
+
+**Your days are in your zone.** Messages, AI chats, and Takeout's Chat, activity, Chrome history and visits keep one
+record per conversation per day: the day in `IGNEOUS_TIMEZONE`, or in this computer's zone, with each line's local
+time. A conversation from 5 pm to 1 am is one evening. Name your zone if this computer moves between zones. When the
+zone changes, the next sync of Messages and AI chats moves their days into the new zone's, without duplicates, and
+importing an export again does the same. An all-day event and a LinkedIn connection's day are dates: the same day in
+every zone.
+
+The web app talks to `http://localhost:8000` unless `NEXT_PUBLIC_API_URL` says otherwise (`web/.env.example`).
+
+## Command line
+
+Everything on the Sources page has a CLI equivalent. Run it from `api/`; `uv run igneous --help` lists every command,
+and `uv run igneous COMMAND --help` explains one. The CLI uses the same `IGNEOUS_DATABASE_URL`, so a sync fills
+whichever database `api/.env` selects.
+
+A command that syncs, imports or builds runs as the same job its button on the Sources page starts, so the page shows
+it. While one runs, the same job from the page, the scheduled sync or another command is refused: the command says so
+and exits with 1.
 
 ```bash
 cd api
 uv run igneous connect google                       # sign in to a Google account (read-only); repeat to add more
 uv run igneous connect github < token.txt           # a read-only GitHub token (or type it at the hidden prompt)
-uv run igneous connect calendar-feed Canvas         # a calendar's feed link (Canvas: Calendar, Calendar Feed)
-uv run igneous disconnect google you@gmail.com      # forget an account's token (also github LOGIN); its items stay
-uv run igneous connect bedrock                      # save the model key (encrypted in data/); disconnect bedrock forgets it
-uv run igneous sync gmail                           # every connected account; `igneous sync --help` lists the sources
-uv run igneous sync fs                              # local files: the IGNEOUS_FILESYSTEM_ROOTS folders
-uv run igneous sync fs --path ~/Documents/notes     # just this folder; other folders' files are left alone
-uv run igneous sync email                           # Enron demo mailbox allen-p (--mailbox to pick others)
-uv run igneous persona generate ../data/persona     # the synthetic persona's exports; make persona does it all
-uv run igneous sync persona                         # import them, only into igneous_persona or an empty database
+uv run igneous connect calendar-feed Canvas         # a calendar's feed link (in Canvas: Calendar, Calendar Feed)
+uv run igneous connect bedrock                      # save the model key, encrypted
+uv run igneous disconnect google you@gmail.com      # forget an account's token (also github LOGIN, calendar-feed NAME, bedrock)
 
-uv run igneous import takeout ~/Downloads/takeout-*.zip     # or --downloads to use ~/Downloads/takeout-*.zip
+uv run igneous sync gmail                           # every connected account; `igneous sync --help` lists the sources
+uv run igneous sync fs --path ~/Documents/notes     # local files: just this folder (without --path, every root)
+uv run igneous sync email                           # the Enron demo mailbox allen-p (--mailbox picks others)
+
+uv run igneous import takeout ~/Downloads/takeout-*.zip                   # or --downloads for ~/Downloads/takeout-*.zip
 uv run igneous import linkedin ~/Downloads/Basic_LinkedInDataExport.zip   # a zip or an extracted folder
 uv run igneous import ai-export ~/Downloads/chatgpt-export.zip            # ChatGPT or Claude.ai, zip or JSON
-uv run igneous import vcard ~/Downloads/contacts.vcf                       # Google Contacts' or Apple's export
+uv run igneous import vcard ~/Downloads/contacts.vcf                      # Google Contacts' or Apple's export
 
-uv run igneous pipeline                             # read what is new and rebuild the graph (same as Rebuild)
-uv run igneous pipeline --extract 200               # also LLM-extract up to 200 newest messages (costs money)
-uv run igneous pipeline --stage resolve             # only some stages (in pipeline order); --help lists them
-uv run igneous schedule install                     # macOS: incremental sync every 30 minutes
-uv run igneous research "Brief me on Tidepool"      # a cited briefing from the research agent (calls the model)
+uv run igneous pipeline                             # read what is new and rebuild the graph (as Rebuild does)
+uv run igneous pipeline --extract 200               # also read the 200 newest messages with the model (paid)
+uv run igneous pipeline --stage resolve             # only some stages, in pipeline order; --help lists them
+uv run igneous check-graph                          # check the graph's invariants, changing nothing
+uv run igneous schedule install                     # macOS: sync and rebuild every 30 minutes
+
+uv run igneous search "from John Arnold in 2001"   # as the Search page does, with the filters it reads
+uv run igneous research "Brief me on Tidepool"      # a cited briefing from the research agent (paid)
+uv run igneous export lightrag ../data/kg.json     # the graph for LightRAG, from the opted-in sources
+
+uv run igneous persona generate ../data/persona     # the synthetic persona's exports (make persona does it all)
+uv run igneous sync persona                         # import them: only into igneous_persona or an empty database
 ```
 
-The Google steps (the OAuth client file) are under [Google](#google-gmail-drive-calendar-contacts) below.
+`make synthetic-corpus` writes a small, deterministic fixture to `data/synthetic-cross-source/`. It holds five
+invented documents and two calendar events, reusing the Enron demo's addresses so that they link to its graph (the
+persona is a separate, whole life). It makes no network or model calls and imports nothing. Local files reads the
+documents (`igneous sync fs --path ../data/synthetic-cross-source`), and the Takeout import reads the calendar file
+(`igneous import takeout ../data/synthetic-cross-source/calendar.ics`).
+`igneous verify-synthetic-corpus ../data/synthetic-cross-source` checks an existing copy.
 
-`make synthetic-corpus` writes a small, deterministic fixture corpus to `data/synthetic-cross-source/`: five
-invented document-style files plus two ICS calendar events that reuse the public Enron demo persona addresses, so
-they link to the Enron graph (the synthetic persona above is a separate, whole life with its own people).
-It makes no network or model calls and **does not import** the data. The Local files source reads the documents
-(`igneous sync fs --path ../data/synthetic-cross-source`), and the Google Takeout import reads the calendar, as it reads
-any calendar file given on its own (`igneous import takeout ../data/synthetic-cross-source/calendar.ics`). Every output
-is labeled synthetic and excludes real email text, credentials, and personal data.
-Re-run it safely to restore the exact fixture, or validate an existing output with:
+## MCP server
 
-```bash
-cd api && uv run igneous verify-synthetic-corpus ../data/synthetic-cross-source
-```
-
-`igneous pipeline` runs redact -> spine -> chunk -> embed -> extract -> self -> resolve -> thread_flags -> introductions
--> topics -> profile -> organizations -> threads -> entities -> backbone -> verify -> corrections
-(`api/igneous/pipeline.py`, the same list Rebuild runs, without extract). The order is what each stage reads: redact
-applies the current credential rules to items stored under older ones before anything reads them, who you are and
-which identities are one person come before everything that counts people, your resume and the organizations your mail
-shows you at before the threads placed under them, the threads before the folders, series and group chats that join the
-thread they are about (one real thing is one Project), the verifier after every link it checks, and your corrections
-last, so they always win. The source stages
-(redact through extract) only read what is new; the stages after them recompute what is derived. The topics stage
-lowercases and conservatively lemmatizes keys, merges only high-similarity local-embedding duplicates, and adds
-`RELATED_TO` after three shared messages; moved `ABOUT` edges keep their original provenance. Extraction, like every
-model call, reads only sources listed in `IGNEOUS_LLM_SOURCES`; set it to `email` before `make demo`, then use
-`EXTRACT=0` to skip calls or `EXTRACT=500` to process more. Every chunk opens with its record's title (an email's
-subject, a file's name, a conversation's name). When the chunk layout changes (`LAYOUT` in
-`api/igneous/rag/chunking.py`), each item is chunked again once and only chunks whose text changed are embedded again.
-`docker compose up` also runs the api and web in containers.
-
-## Layout
-
-| Path | What |
-|---|---|
-| `api/igneous/connectors/` | `base.py` connector contract + resumable sync runner, which stores every item's title, text and metadata text with the credentials `redact.py` matches replaced by `[REDACTED:<kind>]` (and `redact_stored`, the pipeline's first step, which brings items stored under an older version of those rules up to date); one module per source (`gmail.py`, `gcal.py`, `drive.py`, `github.py`, `imessage.py`, `ai_chats.py`, `filesystem.py`, `takeout.py`, `linkedin.py`, ...) |
-| `api/igneous/graph/` | `spine.py` the graph read from record metadata, recording which records support each node and edge and what each says about it; `names.py` a person's name in the order it is read; `extract.py` model mentions with span provenance; `entities.py`, `threads.py`, `resolve_threads.py`, `profile.py`, `backbone.py` derived projects, life threads and your orgs (your own panel's profile: `GET /graph/you`); `resolve.py` entity resolution; `verify.py` checks every derived link; `corrections.py`, `overrides.py` your corrections as intents, applied last; `facts.py` facts you or an agent add (`POST /facts`, MCP `remember` / `link`); `traversal.py` what the explorer shows; `person_topics.py` what you talk about with someone (`GET /graph/node/{id}/topics`); `invariants.py` `igneous check-graph` |
-| `api/igneous/rag/` | `chunking.py`, `embed.py` (local ONNX, 384-d), `search.py` hybrid lexical + exact dense with RRF (equal scores in chunk id order, so every build of the same data ranks alike), `constraints.py` the filters a question states, `rerank.py` optional local cross-encoder, `qa.py` graph-augmented answers with citations |
-| `api/igneous/llm.py` | structured model calls and the rule for what a model may read (`allowed_sources`, `visible_nodes`); `providers.py` talks to Bedrock |
-| `api/igneous/mcp_server.py` | the MCP tools; `disclosure.py` applies the model rule to what they return; `mcp_client.py` is `igneous mcp install` and `check` |
-| `api/igneous/agent/` | the research agent: `research.py` its loop, budget and runs; `tools.py` the MCP tools it reads through and the ledger of what it read; `report.py` the cited briefing |
-| `api/igneous/persona/` | the synthetic persona: the cast and its storylines (`school.py`, `work.py`, `trips.py`, `project.py`, `everyday.py`, `routine.py`), the export formats (`formats.py`), loading it into its own database (`load.py`), and its gold set (`gold/`) |
-| `api/eval/` | gold questions, ER labels, harnesses, results (see `api/eval/README.md`); `persona_eval.py` scores the persona's gold set; `scale_eval.py` measures a build's size and API latencies |
-| `api/igneous/pipeline.py` | the stage list in dependency order and the one runner `igneous pipeline` and Rebuild share; spine and chunk read only the records whose content changed since they read them, so every stage is safe to re-run |
-| `api/igneous/main.py` | FastAPI app: search, ask, research, the explorer's `/graph/*` routes, sources, sync and import jobs (the full list at <http://localhost:8000/docs>) |
-| `api/migrations/` | the whole schema, as plain SQL migrations (`0001_core_schema.py` onward); app code never creates tables |
-| `web/` | Next.js: the 3D explorer (`Graph3D.tsx`, 3d-force-graph) with the inspector and why-view, Ask, Search, and the Sources page |
-
-## Your own Messages (iMessage / SMS)
-
-Use the personal database (see Setup). Reads `~/Library/Messages/chat.db` read-only; each conversation-day becomes one
-item. The app that runs the API or CLI (Terminal, iTerm, your editor) needs Full Disk Access (System Settings,
-Privacy & Security). Press Sync now on the Messages entry, or run the same sync from the command line (the first sync
-reads the last 90 days; `--since-days` changes that):
-
-```bash
-cd api && uv run igneous sync imessage && uv run igneous pipeline
-```
-
-**Never commit or demo personal data** (proposal CO-5): use the Enron DB for anything shared.
-
-## Adding a stage or connector
-
-- **Connector:** a class whose `sync(cursor)` yields `SourceItem`s, a `Checkpoint` whenever what came before may be
-  committed, and a `Tombstone` for each item a change feed reports removed, a `CompletedWindow` for a scope it listed
-  completely from a date on (a calendar's first listing), or a final `CompletedScan` (with the scopes it listed) when it
-  listed everything (`connectors/base.py`; `run_sync` redacts and stores what it yields).
-  Then add its entry to `SOURCES` in `api/igneous/sources.py`, with the `build` that makes it (the CLI, the Sources
-  page and the scheduler all use that one) and the steps to set it up; each value it stores in
-  `source_items.source` to `source_catalog.py`; and how the spine turns its items into nodes (`graph/spine.py`'s
-  `BUILDERS`; a builder that builds nothing is fine). `igneous check-graph` reports a stored value the catalog
-  doesn't know.
-- **Pipeline stage:** add it to `STAGES` in `api/igneous/pipeline.py`, after every stage whose output it reads, with
-  the label the Sources page shows while it runs. A source stage (redact, spine, chunk, embed, extract) reads only what
-  is new and commits as it goes: it finds its own work and marks it done at the version it read, in the transaction
-  that writes the result, never by a timestamp (a sync can commit records stamped before the last run). See
-  `rag/chunking.py`: it reads records whose `chunked_hash` differs from `content_hash` and writes back the hash it read.
-  That hash covers the title, text, metadata, date and MIME type, so a date-only sync reaches the graph and search
-  on the next Rebuild. Unchanged chunk text keeps its embedding.
-  A derived stage runs inside the publishing transaction: it never commits, rolls back or bumps the graph version,
-  rebuilds only the rows it owns (its extractor) and writes them through the Writer in `api/igneous/graph/derived.py`
-  (which never links a pair you said is wrong and keeps a name you gave a Project), stores paid model results with
-  `llm.cache_store` as they arrive, and leaves corrections to the last step. `igneous pipeline --stage NAME` runs it
-  alone, then publishes. The spine's edges (`spine`, `contacts`, `github`, `linkedin`) list their records in
-  `spine_edge_support`. One rule says what keeps a node (`node_held`, migrations 0012 and 0013): the owner, a record
-  that supports it, and, for anything but a message, thread, event, file, folder or place, an edge of yours or an edge
-  with a record behind it (its `source_item_id`, its `edge_evidence`, or the spine's support). So set `source_item_id`
-  or `edge_evidence` on what your stage writes from a record: when the record is deleted, its edges that no other
-  record backs go, and so do the nodes that pointed at it or that only those edges held (a commitment it states, a
-  topic only it is about). On a node the spine built, write only props it doesn't own (`SPINE_PROPS` in
-  `graph/spine.py`): it recomputes its own from the records that remain.
-
-## Known gaps in the baseline
-
-- Enron has no `In-Reply-To`/`References` headers. Threads are keyed on subject + participants; `REPLIES_TO` comes from
-  quoted "Original Message" headers that name exactly one message, else is inferred within the thread. Mail that has
-  them (the persona, any other mail archive) is threaded by its reply chain: a reply is in the thread of the message it
-  answers or, when that one isn't stored, of the message that began its conversation, and that first message is in
-  the thread too. Gmail threads are Gmail's conversations.
-- Enron stores one email in several folders with different Message-IDs. Messages dedupe on a content fingerprint
-  (`raw_meta.fingerprint`); the message stays while any copy remains.
-- In a mailbox, assistants send some of the owner's mail. The owner is whoever sent most of its sent folders, so an
-  executive's mailbox that an assistant ran (lay-k, skilling-j) would name the assistant if imported alone.
-- The owner's other addresses join them only on what the mail shows (`graph/self_identity.py`): an address that sends
-  from their sent folders under their name, one their mail came to under their exact first name and surname, or one
-  nothing names but their initial and surname at the domain of an address of theirs. Enron gives recipients' names
-  only in X-To, which a mailbox keeps when synced since migration 0016: there, Phillip Allen's pallen@ect.enron.com,
-  which his mail came to as "Phillip K Allen", is his. In a mailbox synced before, nothing names it, and at another
-  domain the same local part can be someone else's (Enron filed mail for Jennifer Arnold at jarnold@ees.enron.com in
-  John Arnold's mailbox), so it stays a person of its own.
-- Embeddings are made on this computer (`bge-small-en-v1.5`, 384-d, FastEmbed; `docs/decisions/0001-local-embeddings.md`);
-  Bedrock as a second index was dropped (`docs/decisions/0002-bedrock-interop.md`). Each chunk records the model behind its vector: setting
-  `IGNEOUS_EMBEDDING_MODEL` to another 384-dimensional model re-embeds every chunk on the next pipeline run, and search
-  compares only vectors from the configured model meanwhile; another dimension needs a migration.
-
-## Model calls
-
-Q&A uses Claude Sonnet 5.5 on Amazon Bedrock: save the key with `igneous connect bedrock`, or set
-`AWS_BEARER_TOKEN_BEDROCK` (and `AWS_REGION`, `us-east-1` by default).
-All model access goes through `api/igneous/providers.py`: local FastEmbed embeddings and a local FastEmbed
-cross-encoder reranker, which send nothing anywhere, and Claude on Bedrock for chat (`IGNEOUS_LLM_MODEL`, and
-`IGNEOUS_LLM_CHEAP_MODEL` for high-volume checks). The Anthropic SDK retries a failed call `IGNEOUS_HOSTED_RETRIES`
-times (2 by default), except the research agent's turns, which take no retry to stay within its time. `IGNEOUS_LLM_ENABLED=false` turns off hosted model calls (search and the graph keep working;
-Ask says the hosted model isn't set up, and research is refused with the reason).
-
-**What a model may read.** Only the sources listed in `IGNEOUS_LLM_SOURCES`: the comma-separated ids the Sources
-page shows (`gmail,ai_chats`; `takeout` covers every Takeout product but its Gemini chats, calendar and contacts,
-which count as `ai_chats`, `gcal` and `vcard` like those sources' own records; `ai_chats` covers every AI chat import).
-Every hosted call follows one rule (`api/igneous/llm.py`): a prompt carries text only from records in those sources,
-names only of people and things that appear in them, and counts for everything else. Local files and Apple Notes also need
-`IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`. Search and Ask may also send the question itself (never a record) to the
-cheap model to pick out who, where and when (below). Empty, the default, means no model call at all; Ask then says to
-opt a source in. Results the model gave earlier stay cached and keep counting. The Sources page shows, per source,
-whether a model may read it.
-
-**Filters in a question.** Search and Ask read filters out of the question (`api/igneous/rag/constraints.py`):
-"from", "to", "with" or "by" a person means messages they sent or received (any of their merged addresses);
-"regarding", "involving", "mentioning" or "concerning" a person means records that name them; "in my calendar", "my
-texts", "in my email" or "my files" limits the sources (a source word only counts when it says where to look, so
-"the events that led to the crisis" limits nothing); and "in May 2001", "since 2000" or "on May 3, 2001" limits the
-dates. When the rules find none and a source is opted in, the cheap model reads the question once (cached). Filters a
-request sets itself win. Both pages show the filters they applied and mark the ones read from the question. Search
-also takes `-word` or `-"a phrase"` to leave matches out.
-
-**How Ask picks its evidence** (`api/igneous/rag/qa.py`). Hybrid search retrieves a pool of
-`IGNEOUS_RERANKER_POOL_SIZE` passages (32 by default), graph expansion adds each hit's direct replies and the
-messages nearest to it in time in its thread, and the local cross-encoder scores hits and neighbours together and
-keeps the best 8. With `IGNEOUS_RERANKER_ENABLED=false`, or when its model files can't load (Q&A logs a warning),
-the 8 follow retrieval order but 3 places go to graph neighbours of the top hits, so a reply that answers without
-the question's words still reaches the model. An answer cites its evidence (chunk, source item and node ids); when
-the model can't answer from it, Ask says so and cites nothing. With hosted calls off or no key saved, `/ask` answers
-`reason: model_not_set_up` and how to set it up, as it answers `no_opted_in_sources` when nothing is opted in; a
-failed model call is a 502 and a model that can't be used now (unreachable, rate-limited) a 503, each with a message.
-
-To verify providers without credentials, run `cd api && uv run python scripts/provider_smoke.py`. It exercises the
-local embedding and reranking models only. Add `--hosted` only with an explicit real `AWS_BEARER_TOKEN_BEDROCK`: it
-then sends one paid, schema-constrained request to each hosted model (`IGNEOUS_LLM_MODEL` and
-`IGNEOUS_LLM_CHEAP_MODEL`), the way every model call goes, and the research agent's two kinds of turn to
-`IGNEOUS_LLM_MODEL` (one that calls a tool, one that gets its result back), so a model that rejects the request fails
-there first. The test suite never runs it.
-
-## Research agent
-
-"Brief me on the Tidepool project": the research agent (`api/igneous/agent/`) answers with a cited briefing, who is
-involved and the part each plays, what happened when, and what is still open. Ask for one with **Brief me** on a
-person's, project's or organization's panel in the explorer, which shows the research live and opens each citation's
-record; from the command line (`uv run igneous research "Brief me on the Tidepool project"`); through the API
-(`POST /research` with a `question` or a `node_id`, then `GET /research/{id}`); or from an MCP client (`research`). It
-calls the hosted model, so it needs the key and an opted-in source. Brief me asks about the node by its name only when
-a record the model may read names it; otherwise it says so and sends nothing.
-
-- **How it researches.** The model works in turns. Each turn it calls the MCP server's read tools (`find`,
-  `open_node`, `why_connected`, `sources`, `read_item`, `search`, `commitments`, `timeline`, `correspondents`,
-  `topics`, `me`), and the conversation only grows (append-only), until it has what it needs. Its budget is 12 turns,
-  30 tool calls, 200,000 tokens and 120 seconds, and it stops after two turns in a row that turn up nothing new. The
-  clock is checked before each turn and each tool call, and a turn gets the time left (at least 30 seconds) with no
-  retry, so the research ends within about two and a half minutes. One more call then writes the briefing from the
-  records it read (up to 90 seconds, tried twice), so a run takes five and a half minutes at the very worst and
-  usually one or two.
-- **Citations.** Every statement cites records the agent saw text of: a search excerpt, a snippet, a record read in
-  full. A citation of any other record is removed, and a statement left without one is dropped, so every citation in
-  a briefing is valid. `checked` counts what was kept and dropped.
-- **What it reads.** Its tools are the MCP tools, so its prompts follow the same rule as every model call: text only
-  from the opted-in sources, names only of what those records name. With nothing opted in it doesn't run.
-- **Live and cached.** A run's trace is stored as it happens: each turn, each tool call with what it found, and why it
-  stopped. `GET /research/{id}` shows it live. The same question on an unchanged graph (the same graph version and
-  opted-in sources) is answered from the stored briefing, with no model call. A rebuild or a correction makes the
-  next one new.
-- **Cut short.** When the model fails partway, declines to go on, or runs a turn past its length, the briefing is still
-  written from what was read, and the run is `incomplete`: its `error` says why, and asking again starts over rather
-  than answering from it. A failure on the first turn, or of the briefing's call, fails the run.
-
-## MCP server (use the graph from Claude Code, Claude Desktop, Cursor)
-
-Thirteen tools, each calling the readers the explorer and the API use, through a read-only database session
-(`research` also keeps its run), and two that add facts, served only with writes on (below):
+The MCP server gives an agent the graph as tools: thirteen that read it, and two that add facts, served only with
+writes on. Each read tool calls the same readers the explorer and the API use, through a read-only database session.
+The exception is `research`, which also keeps its run.
 
 | Tool | What it returns |
 |---|---|
@@ -458,23 +537,6 @@ Thirteen tools, each calling the readers the explorer and the API use, through a
 | `remember(subject, relation, object, note)` | With writes on: records a fact, such as a person took part in a project (`INVOLVED_IN`), a record or project is part of a project (`PART_OF`), someone worked at or belongs to an organization (`WORKED_AT`, `MEMBER_OF`), or two things are related (`RELATED_TO`). Each side is a node id, or a new project or organization by name |
 | `link(a, b, why)` | With writes on: records that two nodes are connected (`RELATED_TO`), and why |
 
-**What leaves through MCP.** A tool's answer goes to the model the client runs, so it follows the rule a hosted model's
-prompt follows (`api/igneous/disclosure.py`, [Model calls](#model-calls)): text only from the sources in
-`IGNEOUS_LLM_SOURCES`, names only of the people and things those records name, and counts (`withheld`) for the rest.
-With nothing opted in, the default, the tools return the graph's structure and counts only. Only `ask` and `research`
-call a model: `ask` keeps the model's reading of the question in the model cache, like every model call, and
-`research` keeps its run (its trace and its briefing) to answer the same question again on an unchanged graph.
-
-**Writes, off by default.** With `IGNEOUS_MCP_WRITE=true` in `api/.env` (or `igneous mcp install --write` for one
-server), the agent can add to your graph what you tell it or what it finds, with `remember` and `link`. Each fact goes
-through the same path as one you add in the explorer (`POST /facts`, `api/igneous/graph/facts.py`): it is a correction
-like your others, so it holds through every rebuild and applies now (or when the rebuild that is running publishes),
-and nothing is ever written to a source. It is tagged with the agent's name as its client gives it when it connects
-(Claude Code's: `agent:claude-code`): the explorer shows the link with that origin ("Added by claude-code."), and
-**Remove** on it takes it out, with Undo. An agent can state facts only about what it can see (what the opted-in
-records name) and about you, never that two people are one, and its answer names things by the rule above. Without
-writes on, the two tools don't exist.
-
 Register it with Claude Code, at user scope so every session has it:
 
 ```bash
@@ -484,44 +546,116 @@ uv run igneous mcp install --name igneous-enron --database igneous --sources ema
 uv run igneous mcp install --write         # one whose agent may add facts (remember, link)
 uv run igneous mcp check                   # start it as a client does and call each tool once; --paid also calls
                                            # ask and research
-uv run igneous connect bedrock             # for ask and research: save the model key where the server finds it
 ```
 
-`install` registers this checkout's `api/.venv/bin/igneous mcp` (it starts in about two seconds) and puts no credential
-in Claude Code's configuration: the server reads the database password from `api/.env`, and the model key from
-`AWS_BEARER_TOKEN_BEDROCK` or what `igneous connect bedrock` saved. For another client (Claude Desktop, Cursor),
-register the command `install` prints. Postgres must be running (`make db`). A tool given the id of nothing fails with
-a message, and arguments out of range are refused before the database is read. `check` lists the write tools a server
-serves and never calls them.
+`install` registers this checkout's `api/.venv/bin/igneous mcp`, which starts in about two seconds. It puts no
+credential in Claude Code's configuration: the server reads the database password from `api/.env`, and the model key
+(only `ask` and `research` need it) from `AWS_BEARER_TOKEN_BEDROCK` or what `igneous connect bedrock` saved. For
+another client (Claude Desktop, Cursor), register the command `install` prints. Postgres must be running. A tool given
+the id of nothing fails with a message, and arguments out of range are refused before the database is read. `check`
+lists the write tools a server serves and never calls them.
 
-## Google (Gmail, Drive, Calendar, Contacts)
+**What leaves through MCP.** A tool's answer goes to the model the client runs, so it follows the rule a hosted
+model's prompt follows (`api/igneous/disclosure.py`): text only from the sources in `IGNEOUS_LLM_SOURCES`, names only
+of the people and things those records name, and counts (`withheld`) for the rest. With nothing opted in, the
+default, the tools return the graph's structure and counts only. Only `ask` and `research` call a model.
 
-Igneous signs in to Google through an OAuth client in a Google Cloud project of your own. Create it once:
+**Writes, off by default.** With `IGNEOUS_MCP_WRITE=true` (or `igneous mcp install --write` for one server), the agent
+can add to your graph what you tell it or what it finds, with `remember` and `link`. Each fact takes the same path as
+one you add in the explorer (`POST /facts`, `api/igneous/graph/facts.py`): it is a correction like your others, so it
+holds through every rebuild, and nothing is ever written to a source. It is tagged with the agent's name, as its
+client gives it when it connects (Claude Code's: `agent:claude-code`). The explorer shows the link with that origin
+("Added by claude-code."), and **Remove** on it takes it out, with Undo. An agent can state facts only about you and
+about what it can see (what the opted-in records name), and never that two people are one.
 
-1. In the [Google Cloud console](https://console.cloud.google.com/) create a project.
-2. Under **APIs & Services > Library** enable the Gmail API, Google Drive API, Google Calendar API and People API.
-3. Under **APIs & Services > OAuth consent screen** choose **External**, give the app a name and your email, and add
-   each Google account you will connect as a **test user**. Leave the app in Testing.
-4. Under **APIs & Services > Credentials** create an **OAuth client ID** of type **Desktop app** and download its JSON.
-5. Save it as `data/google/client_secret.json` (git-ignored). The Sources page says when it finds the file.
+## Evaluation
 
-Then connect each account: **Connect a Google account** on the Sources page (Google sends the browser back to the API at
-`http://localhost:8000/sources/google/callback`, which a Desktop client allows), or `cd api && uv run igneous connect
-google` (it listens on a free local port; `--no-browser` prints the URL instead). Igneous asks only for read-only access
-to Gmail, Drive, Calendar and Contacts, plus your email address. Click **Continue** past "Google hasn't verified this
-app". In Testing mode Google expires the tokens after 7 days: connect again when a sync says the token expired.
-Disconnecting an account (under Gmail on the Sources page, or `igneous disconnect google you@gmail.com`) forgets its
-token; what it synced stays.
+`api/eval/README.md` has every measurement, how to reproduce it, and the conditions it was taken under.
 
-Sync with **Sync now** on each entry, or `uv run igneous sync gmail` (and `gcal`, `gcontacts`, `drive`), then
-`uv run igneous pipeline`. Drive lists your files once (an interrupted listing continues where it stopped), then
-follows the Changes API. Google Docs and Slides export as text and Sheets as a workbook, every sheet; other files are
-downloaded only when they are a readable format of 20 MB or less (`MAX_DOCUMENT_BYTES` in `parsers.py`).
+| What | Result | Measured |
+|---|---|---|
+| Ask's evidence: the share of 70 answerable gold questions (on six Enron mailboxes) with a gold email among the passages Ask shows the model | **0.886** with hybrid search, the graph and the cross-encoder; 0.771 with dense search alone | 2026-11-23, commit `877e045` |
+| Ask's answers citing a gold email, same questions | 0.871 against 0.743 for dense search alone; hard multi-hop questions 5 of 5 against 0 of 5. This was an earlier Ask: 12 passages, no cross-encoder | 2026-10-18, commit `3478204` |
+| Entity resolution: 228 pairs labeled by a model, not by hand | Precision 0.955, recall 0.949, F1 **0.952** | 2026-12-02, commit `e3d426d` |
+| The persona's life threads and identities | 14 of 14 threads found, none twice, 12 of 12 placed; identities: precision 1.00, recall 0.96 | 2026-12-02, commit `e3d426d` |
+| Scale: ten Enron mailboxes, 120,139 emails | Built end to end, killed and resumed with the same graph; hybrid search p50 0.46 s; Ask's evidence 0.843 | 2026-12-02 (`api/eval/results/2026-12-02-scale*.json`) |
 
-Gmail's first sync reads the last 90 days (`--since-days` sets another window). It skips spam, drafts, Promotions,
-Social and Forums; `igneous sync gmail --all-mail` keeps the last three for that account, which remembers the choice
-(`--no-all-mail` switches back and removes them). Mail moved to Spam or Trash, or deleted, goes at the next sync.
-**Quota:** a Google Cloud project in Testing mode is cut off near 730 Gmail units/min (about 120 messages/min), far
-below Google's published 15,000. The connector paces itself to `IGNEOUS_GMAIL_UNITS_PER_MIN` (default 600; raise it in
-`api/.env` if your project's quota page allows more), so a large inbox takes a while but won't error out. Resuming
-continues mid-page.
+Ask's answers as it ships now haven't been graded: that needs the model key.
+
+## Troubleshooting
+
+- **The API, the CLI or the MCP server won't start and names the schema.** Each refuses to run on a database that
+  isn't at the code's schema, and says why: the database is behind the code, has no schema yet, or was migrated by
+  newer code. After pulling, run `cd api && uv run alembic upgrade head` once per database (`make migrate` for the one
+  `api/.env` names). A migration that changes how records are read makes the next Rebuild read the affected records
+  again.
+- **"cannot reach database".** Start Postgres (`make db`), or fix `IGNEOUS_DATABASE_URL`.
+- **The Graph page is empty.** Connect or import a source on the Sources page, then press Rebuild.
+- **Ask says the model isn't set up, or to opt a source in.** Save the key (`igneous connect bedrock`) and list a
+  source in `IGNEOUS_LLM_SOURCES` ([Hosted models and privacy](#hosted-models-and-privacy)), then restart the API.
+- **Search finds only exact words right after a sync.** New text is embedded by the next Rebuild; until then, search
+  is lexical for it.
+- **A Google sync says the token expired.** In Testing mode Google expires tokens after 7 days: connect the account
+  again.
+- **A sync or import is refused because another is running.** One job per source runs at a time, from the page, the
+  CLI or the schedule. The Sources page shows the one running.
+- **Messages, Contacts or Notes find nothing.** Give the app that runs the API Full Disk Access (System Settings,
+  Privacy & Security), restart it and the API, then sync again.
+- **The API answers 400 or 403 to a page.** It answers only this computer by a local host name (`localhost`,
+  `127.0.0.1`), and only the web app's origin, `IGNEOUS_WEB_URL`. Set that if the web app runs anywhere else.
+- **Code changes don't show.** Run the API with `--reload` (`make api` does). After changing a route or a `@theme`
+  block in `web/src/app/globals.css`, stop the web app, `rm -rf web/.next`, and start it again.
+- **The web app can't reach the API.** Check `NEXT_PUBLIC_API_URL` (`web/.env.local`), and restart `npm run dev` after
+  changing it: Next.js inlines it when it compiles.
+
+## Known limits
+
+- **Enron has no `In-Reply-To` or `References` headers.** Its threads are keyed on subject and participants.
+  `REPLIES_TO` comes from quoted "Original Message" headers that name exactly one message; otherwise it is inferred
+  within the thread. Mail that has those headers (the persona, any other archive) is threaded by its reply chain, and
+  Gmail threads are Gmail's own conversations.
+- **Enron stores one email in several folders, with different Message-IDs.** Messages dedupe on a content fingerprint,
+  and the message stays while any copy remains.
+- **Assistants send some of a mailbox owner's mail.** The owner is whoever sent most of its sent folders, so an
+  executive's mailbox that an assistant ran (lay-k, skilling-j) names the assistant if imported alone.
+- **An owner's other addresses join them only on what the mail shows** (`graph/self_identity.py`): an address that
+  sends from their sent folders under their name; one their mail came to under their exact first name and surname;
+  or one nothing names except their initial and surname at the domain of an address of theirs. Phillip Allen's
+  pallen@ect.enron.com, which his mail came to as "Phillip K Allen", is his. At another domain the same local part can
+  be someone else's (Enron filed mail for Jennifer Arnold at jarnold@ees.enron.com in John Arnold's mailbox), so it
+  stays a person of its own.
+- **Embeddings are made on this computer** (`docs/decisions/0001-local-embeddings.md`). Each chunk records the model
+  behind its vector. Setting `IGNEOUS_EMBEDDING_MODEL` to another 384-dimensional model re-embeds every chunk on the
+  next build, and search compares only vectors from the configured model meanwhile. Another dimension needs a
+  migration.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `api/igneous/connectors/` | `base.py`, the connector contract and the resumable sync runner; `redact.py`, the credential rules; one module per source (`gmail.py`, `gcal.py`, `drive.py`, `github.py`, `calendar_feed.py`, `imessage.py`, `ai_chats.py`, `filesystem.py`, `takeout.py`, `linkedin.py`, ...); `secrets.py`, the encrypted store |
+| `api/igneous/sources.py` | The Sources page's registry: each source's entry, steps, status and connector |
+| `api/igneous/pipeline.py` | The stages in order, and the one runner `igneous pipeline` and Rebuild share |
+| `api/igneous/graph/` | The stages and readers: `spine.py`, the graph read from record metadata; `resolve.py`, identity resolution; `threads.py`, `entities.py`, `profile.py`, `organizations.py`, `backbone.py`, your threads, projects and organizations; `verify.py`, the link checks; `corrections.py`, `overrides.py`, `facts.py`, your corrections and facts; `traversal.py`, what the explorer shows; `invariants.py`, `igneous check-graph` |
+| `api/igneous/rag/` | `chunking.py`, `embed.py`, `search.py` (hybrid search), `constraints.py` (the filters a question states), `rerank.py`, `qa.py` (Ask) |
+| `api/igneous/llm.py` | Every model call and the rule for what a model may read; `providers.py` talks to Bedrock and runs the local models |
+| `api/igneous/mcp_server.py` | The MCP tools; `disclosure.py` applies the model rule to what they return; `mcp_client.py` is `igneous mcp install` and `check` |
+| `api/igneous/agent/` | The research agent: `research.py`, its loop, budget and runs; `tools.py`, the tools it reads through; `report.py`, the cited briefing |
+| `api/igneous/persona/` | The synthetic persona: its people and storylines, the export formats, loading it, and its gold set |
+| `api/igneous/main.py` | The API (its reference at <http://localhost:8000/docs>) |
+| `api/migrations/` | The whole schema, as migrations |
+| `api/eval/` | Gold sets, harnesses and results (`api/eval/README.md`) |
+| `web/` | The web app (`web/README.md`) |
+| `docs/` | `final-demo.md`, the demo on the persona; `decisions/`, decisions and why |
+
+## Contributing
+
+`CLAUDE.md` has the process: issues first, a branch per issue, the checks, and the rules for data, privacy and
+connectors. `make check` runs what every pull request must pass, as CI does: ruff and the tests for the API, then
+`next typegen`, `tsc`, ESLint and the production build for the web app. CI also audits the locked dependencies
+(`make audit`).
+
+The tests (`make test`) never touch your databases, your `api/.env` or your model key. Each run creates, migrates and
+finally drops its own `igneous_test_<pid>_<key>` database on the same server, so runs can share a server.
+`web/README.md` covers the two browser checks: the explorer walkthrough (`npm run walkthrough`) and the corrections
+check (`npm run corrections`).

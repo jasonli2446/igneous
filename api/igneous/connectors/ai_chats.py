@@ -231,7 +231,7 @@ def read_whole(scope: str, turns: list[dict]) -> DaysRead | None:
 
 
 class AIChatConnector:
-    """Claude Code and Codex sessions on this machine. Read-only (CO-2)."""
+    """Claude Code and Codex sessions on this machine. Read-only."""
     name = "ai_chats"
 
     def __init__(self, claude_root: str = CLAUDE_ROOT, codex_root: str = CODEX_ROOT):

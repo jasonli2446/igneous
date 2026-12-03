@@ -695,7 +695,7 @@ def threads(s) -> dict[str, str]:
 
 
 def test_a_reply_and_the_message_it_answers_are_one_thread(db):
-    """#228: the message that began a conversation has no reply headers and its reply names it. Both are one thread,
+    """The message that began a conversation has no reply headers and its reply names it. Both are one thread,
     keyed by the first message's Message-ID, so the reply's REPLIES_TO stays inside it."""
     said(db, 1, "mira@x.test", ["jo@x.test"], "Practice problems")
     said(db, 2, "jo@x.test", ["mira@x.test"], "Re: Practice problems", parent=1)

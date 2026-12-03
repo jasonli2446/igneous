@@ -1,6 +1,7 @@
 # 0002 — Bedrock Knowledge Bases interop: the proposal's plan doesn't match how Bedrock works
 
-**Status:** decided 2026-10-19: **option C**. **Affects:** success criterion 5, issues #10 and #56.
+**Status:** decided 2026-10-19: **option C**. **Affects:** the proposal's interop goal, that an external engine
+consumes Igneous's graph as it is, without extracting it again; and the embedding model (decision 0001).
 
 ## What the proposal said
 
@@ -28,20 +29,20 @@ overwrite or delete those rows.
 | | What | Re-embeds? | Keeps our graph? | Cost |
 |---|---|---|---|---|
 | A | Push our chunks into a KB through `IngestKnowledgeBaseDocuments` (custom data source), graph context (participants, thread, resolved people, topics) as metadata attributes | **yes**, Bedrock embeds | as metadata, filterable | Aurora or S3 Vectors + Titan calls |
-| B | Pre-fill a Bedrock-shaped table with Titan-v2 vectors we compute, never sync | no (if we switch to Titan, #10) | as metadata | Aurora + an unsupported setup to test |
-| C | Drop Bedrock from criterion 5; LightRAG is the shipped target (done, verified) and the MCP server (#58) is the second | — | yes, natively | none |
+| B | Pre-fill a Bedrock-shaped table with Titan-v2 vectors we compute, never sync | no (if we switched to Titan) | as metadata | Aurora + an unsupported setup to test |
+| C | Drop Bedrock from the interop goal; LightRAG is the shipped target (done, verified) and the MCP server is the second | — | yes, natively | none |
 
 **Recommendation: C, with A as a stretch.** LightRAG already shows the creation-layer claim at full strength:
 it loads our entities and relationships with zero re-extraction and answers from them
 (`api/eval/lightrag_demo.py`). Bedrock can't consume a graph, only chunks plus metadata, so even a
-working A or B shows less. If the team wants Bedrock anyway, A is the supported route; reword criterion 5 to
+working A or B shows less. If the team wants Bedrock anyway, A is the supported route; reword the goal to
 "no re-*extraction*" rather than "no re-embedding".
 
 Any option touching AWS needs someone to provision and pay for Aurora or S3 Vectors. Not done here.
 
 ## Decision
 
-**C.** Criterion 5 is met by LightRAG (custom-KG export, zero re-extraction, verified) and the MCP server
+**C.** The interop goal is met by LightRAG (custom-KG export, zero re-extraction, verified) and the MCP server
 (our graph consumed directly by Claude Code / Desktop / Cursor). Bedrock Knowledge Bases is out of scope:
 it can consume only chunks plus metadata, not a graph, and it requires re-embedding into its own store. The
-local 384-d embedding model stays (#10 closed).
+local 384-d embedding model stays (decision 0001).

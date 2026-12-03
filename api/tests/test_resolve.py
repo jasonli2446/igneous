@@ -294,7 +294,7 @@ def test_a_bulk_sender_is_one_whatever_an_earlier_scoring_merged(db):
 
 
 def test_real_names_keep_father_and_son_initials_assistants_and_role_mailboxes_apart(db):
-    """With names as people write them (#232): Leo Linbeck Jr. and Leo Linbeck III at one firm are two people; "J
+    """With names as people write them: Leo Linbeck Jr. and Leo Linbeck III at one firm are two people; "J
     Smith" at j.smith@ is no Jim Smith elsewhere on their local part alone; the assistant who writes as Leo Linbeck from
     eva_quearry@ joins neither Leo; two companies' postmasters are no one; "Kathy Jewett for Tom Perkins" is Kathy
     Jewett. Each pair but the Smiths shares a correspondent, so only the name rules keep them apart; the Smiths share

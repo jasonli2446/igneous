@@ -3,7 +3,7 @@
 LightRAG then queries OUR entities and relationships (resolved people, extracted mentions, correspondence ties)
 instead of re-extracting its own from raw text. Every entity and relationship points at the chunk it came
 from via `source_id`, which is how LightRAG keeps facts tied to evidence. LightRAG sends these chunks to its
-model, so only records from opted-in sources are exported (#179, igneous/llm.py).
+model, so only records from opted-in sources are exported (igneous/llm.py).
 
 Schema (from LightRAG.ainsert_custom_kg):
   chunks:        content, source_id, chunk_order_index, file_path

@@ -2,11 +2,11 @@
 
 `igneous connect google` runs the installed-app loopback flow once per account (Connect a Google account on the
 Sources page runs the same consent through the API, `sources.google_authorization_url`) and stores the refresh
-token in Postgres, **encrypted at rest** (CO-5) with a key in data/google/token.key (git-ignored, mode 600). The
+token in Postgres, **encrypted at rest** with a key in data/google/token.key (git-ignored, mode 600). The
 OAuth client JSON lives in data/google/client_secret.json, also git-ignored.
 
-The Google Cloud project is in Testing mode (FD-1), so refresh tokens expire after 7 days. When that happens
-the connectors raise ReauthRequired, and the account is connected again the same way.
+In a Google Cloud project in Testing mode, as the README sets it up, refresh tokens expire after 7 days. When one
+does, the connectors raise ReauthRequired, and the account is connected again the same way.
 """
 import json
 from pathlib import Path
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from igneous.config import settings
 from igneous.connectors import secrets
 
-SCOPES = [  # read-only everywhere (CO-2)
+SCOPES = [  # read-only everywhere
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/drive.readonly",
     "https://www.googleapis.com/auth/calendar.readonly",

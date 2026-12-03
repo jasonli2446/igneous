@@ -1,4 +1,4 @@
-"""Entity-resolution labels and P/R/F1 (criterion 3).
+"""Entity-resolution labels and P/R/F1.
 
     uv run python eval/er_labels.py draft --n 240   # sample pairs across the score range, model-proposed labels
     uv run python eval/er_labels.py review          # an independent second label from a stronger model
@@ -7,8 +7,8 @@
 Pairs are two Person identities named by their keys (an email address, or `name:<slug>` for a person model
 extraction found), so the labels apply to any build of the corpus. `draft` writes eval/er_pairs.csv with a `label`
 the model proposes from each identity's mail, `reviewed=0`, and `score`, the resolver's score when the pair was
-sampled. These are PROPOSALS: criterion 3 requires human-verified labels, so a teammate should review the rows (set
-label, set reviewed=1) before the number goes in the report.
+sampled. They are proposals until a person reviews each row (sets `label`, and `reviewed=1`); `review` adds an
+independent second label from a stronger model.
 
 `score` judges the resolver's real decisions on the database it runs on: the deployed clusters (what the graph shows
 after the resolve stage) and the pairwise decision at a threshold (the scores of `candidates()`, after its precision

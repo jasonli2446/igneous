@@ -1,4 +1,4 @@
-"""macOS Messages (iMessage / SMS) connector. Reads ~/Library/Messages/chat.db read-only (CO-2).
+"""macOS Messages (iMessage / SMS) connector. Reads ~/Library/Messages/chat.db read-only.
 
 One SourceItem per conversation per day: single texts are too short to search or extract from, and a day's
 exchange is the natural unit people remember ("what did Sam and I decide on Tuesday"). The day is the day in your
