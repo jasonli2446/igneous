@@ -45,6 +45,16 @@ def _decay(column: str) -> str:
     return f"power(0.5, GREATEST(0, EXTRACT(EPOCH FROM now() - {column}) / 86400) / :hl)"
 
 
+def sustained(alias: str) -> str:
+    """`alias` (a Project row) has weeks of activity and many records: 10 or more over three weeks or longer. A role's
+    dates are as your resume states them ("2025-01", graph/profile.py), not instants: never a sustained run. The first
+    ring shows no project that isn't (a single dinner, a one-off flight), and opening what holds one never cuts it."""
+    day = "'^[0-9]{4}-[0-9]{2}-[0-9]{2}'"
+    return (f"(COALESCE(({alias}.props->>'records')::int, 0) >= 10 AND CASE WHEN {alias}.props->>'start' ~ {day} "
+            f"AND {alias}.props->>'end' ~ {day} THEN ({alias}.props->>'end')::timestamptz "
+            f"- ({alias}.props->>'start')::timestamptz >= interval '21 days' ELSE false END)")
+
+
 # ---------------------------------------------------------------------------------------------------------------
 # Names: a phone number reads as the contact it belongs to.
 # ---------------------------------------------------------------------------------------------------------------
@@ -836,12 +846,7 @@ def _view(s: Session, head: int, per: int) -> dict:
     pinned = set(s.execute(text("""
         SELECT n.id FROM nodes n JOIN thread_registry r ON r.key = n.key
         WHERE n.type = 'Project' AND r.pinned AND r.status = 'active'""")).scalars())
-    # A role's dates are as your resume states them ("2025-01", graph/profile.py), not instants: never a sustained run.
-    sustained = set(s.execute(text("""
-        SELECT id FROM nodes WHERE type = 'Project' AND COALESCE((props->>'records')::int, 0) >= 10
-          AND CASE WHEN props->>'start' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND props->>'end' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
-                   THEN (props->>'end')::timestamptz - (props->>'start')::timestamptz >= interval '21 days' END
-    """)).scalars())
+    lasting = set(s.execute(text(f"SELECT id FROM nodes n WHERE type = 'Project' AND {sustained('n')}")).scalars())
     # The first ring is the most meaningful things in your life now, not the top item of every kind: the organizations
     # you are part of now; then the strongest people and things overall, where a project must be sustained (weeks of
     # activity, many of your own records) or pinned: a single dinner or a one-off flight is reachable by expanding,
@@ -849,22 +854,27 @@ def _view(s: Session, head: int, per: int) -> dict:
     size = per * 3
     meaningful = [mc for mc in ranked
                   if mc[0]["id"] in present.keys() | pinned or mc[1] in ("People", "Groups")
-                  or (mc[0]["id"] in sustained and mc[1] != "Events")]
+                  or (mc[0]["id"] in lasting and mc[1] != "Events")]
     backbone = [mc for mc in meaningful if mc[0]["id"] in orgs]
     rest = [mc for mc in meaningful if mc[0]["id"] not in orgs]
     people = [mc for mc in rest if mc[1] == "People"][:size // 2]
     things = [mc for mc in rest if mc[1] != "People"][:max(size // 2, size - len(people))]
     first = backbone + sorted(people + things, key=lambda mc: -mc[0]["strength"])
-    # An org from your resume stands for its own thread (graph/backbone.py): show it once, as the org.
-    stands = set(s.execute(text("""SELECT (props->>'thread')::bigint FROM nodes
-                                   WHERE type = 'Organization' AND props ? 'thread'""")).scalars())
     # What you or an agent said the centre is connected to is part of its first ring, in its own section.
     ringed = {m["id"] for m, _c in first}
     said = [i for i in _stated_by_someone(s, head) if i not in ringed]
-    first += [({"id": i, "strength": 1.0}, category(t, k)) for i, t, k in s.execute(text(
-        "SELECT id, type, props->>'kind' FROM nodes WHERE id = ANY(:i)"), {"i": said}).all()]
+    first += [({"id": i, "strength": 1.0}, None) for i in said]
+    # One node per thing (`drawn_as`: an org from your resume is its own thread, graph/backbone.py), each once, at its
+    # strongest and in its own section.
+    one = drawn_as(s, [m["id"] for m, _c in first])
+    sections = {i: category(t, k) for i, t, k in s.execute(text(
+        "SELECT id, type, props->>'kind' FROM nodes WHERE id = ANY(:i)"), {"i": [*one.values(), *said]}).all()}
+    ring: dict[int, tuple[dict, str | None]] = {}
+    for m, c in first:
+        i = one.get(m["id"], m["id"])
+        ring.setdefault(i, ({**m, "id": i}, c if i == m["id"] and c is not None else sections.get(i)))
     blocked = rejected(s)
-    first = [(m, c) for m, c in first if m["id"] not in stands and frozenset((head, m["id"])) not in blocked]
+    first = [(m, c) for i, (m, c) in ring.items() if i != head and frozenset((head, i)) not in blocked]
     named = names(s)
     nodes = _nodes(s, [head, *(m["id"] for m, _c in first)], named, keep={head})
     on = {n["id"] for n in nodes}
@@ -888,6 +898,35 @@ def _nodes(s: Session, ids: Iterable[int], named: dict[str, str], keep: set[int]
     return [{"id": i, "type": r["type"], "name": label(r["name"], r["type"], named), "key": r["key"],
              "category": category(r["type"], r["kind"])}
             for i in ids if (r := rows.get(i)) is not None and (r["shown"] or i in keep)]
+
+
+def drawn_as(s: Session, ids: Iterable[int], on_screen: Iterable[int] = ()) -> dict[int, int]:
+    """{id: the node the explorer draws in its place} for those of `ids` that are drawn as another, so that one thing
+    is one node: an organization's own thread is the organization (graph/backbone.py), and a group chat and the
+    project the entities stage made of it (named like it, the chat in it) are one, drawn as the project when only the
+    project is on screen (`on_screen`), else as the chat, as the opening view shows it."""
+    ids = sorted(set(ids))
+    if not ids:
+        return {}
+    seen = set(on_screen)
+    out: dict[int, int] = {}
+    for a, b, kind in s.execute(text(f"""
+            SELECT (o.props->>'thread')::bigint, o.id, 'org' FROM nodes o
+            WHERE o.type = 'Organization' AND (o.props->>'thread')::bigint = ANY(:i) AND {visible('o')}
+            UNION ALL
+            SELECT p.id, g.id, 'chat' FROM edges e
+            JOIN nodes g ON g.id = e.src AND {group_conversation('g')}
+            JOIN nodes p ON p.id = e.dst AND p.type = 'Project' AND {visible('p')} AND lower(p.name) = lower(g.name)
+            WHERE e.type = 'PART_OF' AND (e.src = ANY(:i) OR e.dst = ANY(:i))
+              AND COALESCE(e.props->>'verdict', '') <> 'drop'
+            ORDER BY 3, 1, 2"""), {"i": ids}):
+        if kind == "org":
+            out[a] = b
+        elif a in seen and b not in seen:
+            out[b] = a  # the chat, while its project is what is on screen
+        else:
+            out[a] = b  # the project, as its chat
+    return out
 
 
 def _structure(s: Session, ids: list[int], blocked: set[frozenset[int]]) -> list[dict]:
@@ -1072,16 +1111,17 @@ def children(s: Session, node: int, ntype: str) -> list[int]:
         ORDER BY e.src
     """), {"n": node}).scalars().all()
     subs = s.execute(text(f"""
-        SELECT c.id, COALESCE((c.props->>'records')::float, 1) FROM edges e
+        SELECT c.id, COALESCE((c.props->>'records')::float, 1), {sustained('c')} FROM edges e
         JOIN nodes c ON c.id = e.src AND c.type = 'Project' AND {visible('c')}
         LEFT JOIN thread_registry r ON r.key = c.key AND r.pinned AND r.status = 'active'
         WHERE e.dst = :n AND e.type = 'PART_OF' AND e.extractor <> 'profile' AND NOT {added_sql('e.extractor')}
           AND r.key IS NULL
         UNION
-        SELECT c.id, COALESCE((c.props->>'records')::float, 1) FROM edges e
+        SELECT c.id, COALESCE((c.props->>'records')::float, 1), {sustained('c')} FROM edges e
         JOIN nodes c ON c.id = e.dst AND c.type = 'Project' AND {visible('c')}
         WHERE e.src = :n AND e.type = 'RELATED_TO' AND e.extractor = 'thread-resolution'
     """), {"n": node}).all()
+    top = list(dict.fromkeys([*stated, *_projects_kept(subs)]))
     if ntype == "Organization":
         # An employer or school: its projects first (yours, under it), then the people there, the best attested first
         # (the most evidence behind their link to it).
@@ -1092,14 +1132,20 @@ def children(s: Session, node: int, ntype: str) -> list[int]:
               AND {shown('h')} AND {not_owner('h')}
             GROUP BY h.id
         """), {"n": node}).all()
-        return list(stated) + earned_cut([(i, w * 2) for i, w in subs]) + \
-            earned_cut([(i, float(w)) for i, w in people], hi=8)
-    if subs or stated:
+        return top + earned_cut([(i, float(w)) for i, w in people], hi=8)
+    if top:
         # An umbrella shows its projects first; its own people, chats and repo still follow, so a project that
         # also has a sub-project (a class with its capstone) never opens to just that one.
-        top = list(stated) + [i for i in earned_cut([(i, w) for i, w in subs]) if i not in stated]
         return top + [i for i in _own_content(s, node) if i not in top]
     return _own_content(s, node)
+
+
+def _projects_kept(subs: list[tuple[int, float, bool]], hi: int = 12) -> list[int]:
+    """Which of a project's or org's sub-projects (id, records, sustained) show, the biggest first: those earned_cut
+    keeps for their size, and every sustained one, which no cut for size drops (a whole term's class is never cut
+    because its siblings are bigger); at most `hi`."""
+    kept = set(earned_cut([(i, w) for i, w, _l in subs], hi=hi)) | {i for i, _w, lasting in subs if lasting}
+    return [i for i, _w, _l in sorted(subs, key=lambda x: (-x[1], x[0])) if i in kept][:hi]
 
 
 def _own_content(s: Session, node: int) -> list[int]:
@@ -1247,19 +1293,20 @@ def fallback_neighbors(s: Session, node: int, exclude: set[int], k: int) -> list
 
 
 def expand(s: Session, seed: int | None, node: int, visible_ids: list[int], k: int = 6) -> dict:
-    """Reveal `node`'s top connections that aren't on screen (`visible_ids`) yet. A person reveals their strongest
-    people, group chats, projects, events and files; a project or org what it is made of (see `children`); a folder
-    what it holds; a group or event who takes part in it. When those rules find fewer than MIN_SHOWN, the node's
-    nearest connections fill in (`fallback_neighbors`), each marked `nearby`: context, not part of it. Each new node
-    hangs off `node`, with what is part of what and the ties among what is on screen. Raises identity.NotFound for an
-    unknown node or seed."""
+    """Reveal `node`'s top connections that aren't on screen (`visible_ids`) yet, and link it to those that are. A
+    person reveals their strongest people, group chats, projects, events and files; a project or org what it is made
+    of (see `children`); a folder what it holds; a group or event who takes part in it. When those rules find fewer
+    than MIN_SHOWN, the node's nearest connections fill in (`fallback_neighbors`), each marked `nearby`: context, not
+    part of it. Each new node hangs off `node`; what it is made of, or who takes part in it, already on screen is
+    linked to it; then what is part of what and the ties among what is on screen. One thing is one node (`drawn_as`).
+    Raises identity.NotFound for an unknown node or seed."""
     n = identity.node(s, node)
     nid, ntype = n["id"], n["type"]
     head = identity.node(s, seed)["id"] if seed is not None else None
     seen = set(identity.heads(s, visible_ids).values())
     blocked = rejected(s)
     new: list[int] = []
-    edges: list[dict] = []
+    here: list[int] = []  # what it is made of, or who takes part in it, that is on screen already: linked, not added
     if ntype == "Person":
         # Someone this person only knows through one project or group chat goes under it, not beside them: the
         # context takes their place (once), and they appear when it's opened.
@@ -1275,8 +1322,11 @@ def expand(s: Session, seed: int | None, node: int, visible_ids: list[int], k: i
         new = new[:k * 2]
     elif ntype in ("Project", "Organization"):
         # What it's made of, one level down: an umbrella (a lab, an employer) shows its projects; a project shows
-        # its people, its main conversations and its key documents. How many is earned (see earned_cut).
-        new = [p for p in children(s, nid, ntype) if p not in seen and p != head]
+        # its people, its main conversations and its key documents. How many is earned (see earned_cut). What of it
+        # is on screen already (a traveller on your graph) is linked to it, as its panel lists them.
+        made_of = [p for p in children(s, nid, ntype) if p != head]
+        here = [p for p in made_of if p in seen]
+        new = [p for p in made_of if p not in seen]
     elif ntype == "Folder":
         # What it holds: its folders, then its documents, then its code, at most GROUP_MAX of them.
         new = [x for x in s.execute(text(f"""
@@ -1301,7 +1351,7 @@ def expand(s: Session, seed: int | None, node: int, visible_ids: list[int], k: i
         """), {"n": nid}).scalars().all()
         members = [p for p in rows if p != head and frozenset((nid, p)) not in blocked]
         # Members already on screen: still show they're in this group.
-        edges += [drawn(nid, p, "RELATED") for p in members if p in seen]
+        here = [p for p in members if p in seen]
         new = [p for p in members if p not in seen][:GROUP_MAX]
     unlinked = {x for pair in blocked if nid in pair for x in pair}  # what you said isn't linked to it
     # What you or an agent said it is connected to always shows, first.
@@ -1311,17 +1361,32 @@ def expand(s: Session, seed: int | None, node: int, visible_ids: list[int], k: i
     # connections fill in, marked as such.
     nearby = fallback_neighbors(s, nid, seen | set(new) | unlinked | {head}, MIN_SHOWN - len(new))
     new += nearby
+    # One thing is one node (`drawn_as`): what is drawn as something on screen links to that instead of joining.
+    one = drawn_as(s, new, seen | {nid})
+    shown_as = [one.get(p, p) for p in new]
+    nearby = [one.get(p, p) for p in nearby]
+    here = [p for p in dict.fromkeys([*here, *(q for q in shown_as if q in seen)]) if p not in (nid, head)
+            and p not in unlinked]
     named = names(s)
-    nodes = _nodes(s, new, named)
+    nodes = _nodes(s, [q for q in shown_as if q not in seen and q not in (nid, head) and q not in unlinked], named)
     for x in nodes:
         x.update(kind="entity", expandable=True, strength=0.5)
         if x["id"] in nearby:
             x["nearby"] = True
     new = [x["id"] for x in nodes]
-    edges += [drawn(nid, p, "RELATED") for p in new]
+    # One line per pair, whichever end was opened: a generic tie runs from the lower id to the higher, and a person's
+    # line to a group or event on screen is their part in it, as the ties among what is on screen draw it.
+    hubs = set(s.execute(text("SELECT id FROM nodes WHERE id = ANY(:i) AND type IN ('Thread', 'Event')"),
+                         {"i": here}).scalars()) if ntype == "Person" and here else set()
+    edges = [drawn(nid, p, "PART_OF") if p in hubs else drawn(min(nid, p), max(nid, p), "RELATED")
+             for p in [*here, *new]]
     vis = list(dict.fromkeys([*new, *seen, nid]))
     # The real links replace the generic ties: what is part of what, and the facts you or an agent added.
-    real = [e for e in [*_structure(s, vis, blocked), *_facts(s, vis, blocked)] if e["src"] in new or e["dst"] in new]
+    linked = {frozenset((nid, p)) for p in here}
+    real = [e for e in [*_structure(s, vis, blocked), *_facts(s, vis, blocked)]
+            if e["src"] in new or e["dst"] in new or frozenset((e["src"], e["dst"])) in linked]
     # Among a group's members, show how they relate to each other too (who talks to whom), not one tie each.
     ties = _ties(s, vis, new, blocked, per_node=1 if ntype in ("Person", "Project") else 3)
-    return {"nodes": nodes, "edges": _with_facts(edges, real) + ties}
+    # A tie between it and what it links to (a member's part in a group) is that link, drawn once.
+    own = [e for e in ties if nid in (e["src"], e["dst"])]
+    return {"nodes": nodes, "edges": _with_facts(edges, real + own) + [e for e in ties if e not in own]}

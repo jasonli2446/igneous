@@ -9,7 +9,7 @@ import { InlineError, Section, Skeleton } from "@/components/ui";
 import { api, type EntityCorrected, type EntityDetail, type LinkAdded, type Rejected, type Thing } from "@/lib/api";
 import type { Corrected } from "@/lib/corrections";
 import { formatDay, formatMonthRange } from "@/lib/dates";
-import { nodeColor } from "@/lib/graph-style";
+import { nodeColor, thingLine } from "@/lib/graph-style";
 import { useLiveSearch, useRequest } from "@/lib/hooks";
 import { useSourceLabel } from "@/lib/sources";
 
@@ -66,7 +66,8 @@ function MergePicker({ self, onPick, onCancel }: { self: number; onPick: (n: Thi
           {projects.results?.map((n) => (
             <li key={n.id}>
               <button type="button" onClick={() => onPick(n)} className="btn-option">
-                <span className="truncate">{n.name}</span><span className="shrink-0 text-muted">{n.context}</span>
+                <span className="truncate">{n.name}</span>
+                <span className="max-w-[65%] shrink-0 truncate text-muted">{thingLine(n)}</span>
               </button>
             </li>
           ))}

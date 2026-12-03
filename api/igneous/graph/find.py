@@ -5,7 +5,8 @@ and repositories, files), each identity once as its head, never a message, a ser
 some types. Near spellings match through the trigram index on names (pg_trgm, migration 0008). Ranking is text-match
 quality first (exact > prefix > word prefix > substring > fuzzy), then closeness to the centre. Repository-shaped
 people are excluded; unconfirmed identifier-only people follow named people and two-way contacts. A person's line says
-how many messages they share with you, the owner, whoever the centre is.
+how many messages they share with you, the owner, whoever the centre is, and their `detail` what tells them apart from
+a namesake (`who`). A `detail` is for this computer's explorer: the MCP server's `find` doesn't pass it on.
 """
 import math
 import re
@@ -105,9 +106,49 @@ def _plural(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else (many or one + 's')}"
 
 
+# What an identity with no messages is, by its key, when there is nothing better to call it than "Person".
+KEY_KINDS = ((r"^linkedin:", "LinkedIn profile"), (r"^github:", "GitHub account"), (r"^\+?\d{7,15}$", "Phone number"))
+
+
+def key_kind(key: str) -> str | None:
+    return next((kind for pattern, kind in KEY_KINDS if re.search(pattern, key or "")), None)
+
+
+def who(s: Session, people: list[int]) -> dict[int, str]:
+    """{person (an identity head): what tells them apart from a namesake}: the organization they work or study at (the
+    one the most records show, else the one their LinkedIn names), else their address's domain (not a mail provider's),
+    else what kind of identity they are (a LinkedIn profile, a phone number)."""
+    from igneous.graph.organizations import PERSONAL_DOMAINS
+
+    if not people:
+        return {}
+    orgs = dict(s.execute(text(f"""
+        WITH ids AS (SELECT COALESCE(c.node_id, x) AS id, x AS head FROM unnest(CAST(:ids AS bigint[])) x
+                     LEFT JOIN canonical c ON c.canonical_id = x)
+        SELECT DISTINCT ON (ids.head) ids.head, o.name
+        FROM ids JOIN edges e ON e.src = ids.id AND e.type IN ('WORKED_AT', 'MEMBER_OF')
+        JOIN nodes o ON o.id = e.dst AND o.type = 'Organization' AND {visible('o')}
+        WHERE o.key <> ALL(:personal)
+        ORDER BY ids.head, (SELECT count(*) FROM edge_evidence ev WHERE ev.edge_id = e.id) DESC,
+                 e.extractor = 'linkedin' DESC, o.id
+    """), {"ids": people, "personal": sorted(PERSONAL_DOMAINS)}).all())
+    keys: dict[int, list[str]] = {}
+    for head, key in s.execute(text("""
+            SELECT COALESCE(c.canonical_id, n.id), n.key FROM nodes n LEFT JOIN canonical c ON c.node_id = n.id
+            WHERE n.id = ANY(:ids) OR c.canonical_id = ANY(:ids) ORDER BY 1, n.key"""), {"ids": people}):
+        keys.setdefault(head, []).append(key)
+    out = {}
+    for p in people:
+        domains = [k.split("@", 1)[1].lower() for k in keys.get(p, []) if "@" in k]
+        domain = next((d for d in domains if d not in PERSONAL_DOMAINS), None)
+        out[p] = orgs.get(p) or domain or next((kk for k in keys.get(p, []) if (kk := key_kind(k))), None)
+    return {p: d for p, d in out.items() if d}
+
+
 def find(s: Session, q: str, seed: int | None = None, limit: int = LIMIT, types: list[str] | None = None) -> list[dict]:
     """The best few things named like `q`, ranked by match and then by closeness to `seed` (default: you), only of
-    `types` when given. [{id, type, name, category, context, score}]. Raises identity.NotFound for an unknown seed."""
+    `types` when given. [{id, type, name, category, context, detail, score}]. Raises identity.NotFound for an unknown
+    seed."""
     q = " ".join(q.split())
     if len(q) < 2:
         return []
@@ -177,6 +218,9 @@ def find(s: Session, q: str, seed: int | None = None, limit: int = LIMIT, types:
             UNION ALL SELECT dst, src FROM edges WHERE dst = ANY(:ids) AND type IN ('INVOLVED_IN', 'ATTENDED', 'MEMBER_OF')
         ) m LEFT JOIN canonical c ON c.node_id = m.p GROUP BY t
     """), {"ids": ids}).all())
+    details = who(s, people)
+    kinds = dict(s.execute(text("SELECT id, key FROM nodes WHERE id = ANY(:ids)"), {"ids": people}).all()) \
+        if people else {}
     named = names(s)
 
     out = []
@@ -191,12 +235,14 @@ def find(s: Session, q: str, seed: int | None = None, limit: int = LIMIT, types:
             c["score"] -= 11  # keep searchable, after named people and reciprocal correspondents
         c["category"] = category(t, c["kind"])
         c["name"] = label(c["name"], t, named)
+        c["detail"] = details.get(c["id"]) if c["id"] != owner else None
         if t == "Person":
             with_you, recent = yours.get(c["id"], (0, 0))
             c["context"] = ("You" if c["id"] == owner else
                             f"{_plural(recent, 'message')} with you this month" if recent else
                             f"{_plural(with_you, 'message')} with you" if with_you else
-                            f"{_plural(size[c['id']], 'message')}" if size.get(c["id"]) else "Person")
+                            f"{_plural(size[c['id']], 'message')}" if size.get(c["id"]) else
+                            key_kind(kinds.get(c["id"], "")) or "Person")
         elif t == "Thread":
             c["context"] = f"Group conversation · {_plural(n_members, 'person', 'people')}"
         else:
@@ -204,5 +250,5 @@ def find(s: Session, q: str, seed: int | None = None, limit: int = LIMIT, types:
             c["context"] = f"{kind} · {_plural(n_members, 'person', 'people')}" if n_members else kind
         out.append(c)
     out.sort(key=lambda c: (-c["score"], c["name"].lower(), c["id"]))
-    return [{k: c[k] for k in ("id", "type", "name", "category", "context", "score")} for c in out[:limit]]
+    return [{k: c[k] for k in ("id", "type", "name", "category", "context", "detail", "score")} for c in out[:limit]]
 
