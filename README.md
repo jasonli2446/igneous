@@ -598,8 +598,8 @@ about what it can see (what the opted-in records name), and never that two peopl
   conversations are evidence, not entities.
 - **Facts:** who took part in what, what is part of what (a class in its school, a role at its company, a project in
   its role), who worked or studied where, who belongs to what (a LinkedIn connection's company), who introduced whom,
-  which threads are connected, and what a person's messages mention, are about, promise and decide. Each says how many
-  records support it when more than one does.
+  what is connected (a person to a thread, two threads, two topics the same messages are about), and what a person's
+  messages mention, are about, promise and decide. Each says how many records support it when more than one does.
 - **Left out:** anything hidden or a service, a link the verifier dropped or a pair you rejected, what marketing mail
   or a notification says, and a fact with no record a model may read.
 

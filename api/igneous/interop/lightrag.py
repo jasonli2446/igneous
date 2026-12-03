@@ -9,14 +9,15 @@ makes no model call and changes nothing in the database.
   commitments and decisions. Messages, events, files and group conversations are evidence, not entities.
 - **Facts** are the links between them: who took part in what (INVOLVED_IN), what is part of what (PART_OF), who
   worked or studied where (WORKED_AT) and belongs to what (MEMBER_OF), introductions with who made them (INTRODUCED),
-  what is connected to what (RELATED_TO), and what a message says, as its sender's: who and what it mentions
-  (MENTIONS), its topics (ABOUT) and the commitments and decisions it states. Mail that is marketing or a notification says nothing
-  of its sender's. A link the verifier dropped is not in `edges`, and a pair you rejected (graph/derived.py) is left
-  out whatever links it.
-- **Evidence:** a fact cites one record behind it: its link's own record, one of its `edge_evidence`, or one the spine
-  read it from (`spine_edge_support`); a link stated in your data before an inferred one, then the link's own record,
-  then the newest. The citation is the chunk of that record that holds the fact's quoted span, or else the one that
-  names its ends. A record search doesn't index (a LinkedIn profile) is chunked for the export alone.
+  what is connected to what (RELATED_TO: a person to a thread, two threads, two topics the same messages are about),
+  and what a message says, as its sender's: who and what it mentions (MENTIONS), its topics (ABOUT) and the commitments
+  and decisions it states. Mail that is marketing or a notification says nothing of its sender's. A link the verifier
+  dropped is not in `edges`, and a pair you rejected (graph/derived.py) is left out whatever links it.
+- **Evidence:** a fact cites one record behind it, as every link cites one (graph/invariants.py `uncited_violations`):
+  its link's own record, one of its `edge_evidence`, or one the spine read it from (`spine_edge_support`); a link
+  stated in your data before an inferred one, then the link's own record, then the newest. The citation is the chunk
+  of that record that holds the fact's quoted span, or else the one that names its ends. A record search doesn't index
+  (a LinkedIn profile) is chunked for the export alone.
 
 LightRAG sends what it loads to its model, so the export follows the rule every prompt follows (igneous/llm.py):
 text only from records in the opted-in sources (`allowed_sources`), each entity under the name `nameable` gives it
@@ -51,9 +52,9 @@ from igneous.graph.visibility import rejected, shown, visible
 from igneous.llm import allowed_sources, nameable
 from igneous.rag.chunking import chunks_for
 
-# Links between two things, read as they are.
+# Links between two things, read as they are; topics are related by the messages about both (graph/topics.py).
 LINKS = ("INVOLVED_IN", "PART_OF", "WORKED_AT", "MEMBER_OF", "INTRODUCED", "RELATED_TO")
-THINGS = ("Person", "Organization", "Project")
+THINGS = ("Person", "Organization", "Project", "Topic")
 # What a message says, read as its sender's, and what it can say it of.
 SAID = ("MENTIONS", "ABOUT", "HAS_COMMITMENT", "HAS_DECISION")
 SAID_OF = ("Person", "Organization", "Topic", "Commitment", "Decision")

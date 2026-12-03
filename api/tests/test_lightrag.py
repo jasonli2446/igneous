@@ -310,6 +310,30 @@ def test_namesakes_are_told_apart_by_where_they_work(s, monkeypatch):
     assert "lakeshore.example.edu" not in json.dumps(kg)
 
 
+def test_an_identity_link_folds_identities_and_is_no_fact(s):
+    """The records an identity link cites (graph/resolve.py) make two identities one person; the link itself is no
+    fact between them."""
+    sid, _ = record(s, "Sam Lee here, from my other address: the Widget Tracker demo is Friday.")
+    head = node(s, "Person", "Sam Lee", key="sam@x.test")
+    alias = node(s, "Person", "Sam Lee", key="sam.lee@y.test")
+    s.execute(text("INSERT INTO canonical VALUES (:h, :h), (:a, :h)"), {"h": head, "a": alias})
+    edge(s, head, alias, "SAME_AS", evidence=[sid], extractor="er")
+    project = node(s, "Project", "Widget Tracker")
+    edge(s, alias, project, "INVOLVED_IN", evidence=[sid])
+    kg = export(s)
+    assert [e["entity_name"] for e in kg["entities"] if e["entity_type"] == "person"] == ["Sam Lee"]
+    assert said(kg) == "Sam Lee took part in Widget Tracker."
+
+
+def test_two_topics_the_same_messages_are_about_are_connected(s):
+    sids = [record(s, f"Notes on price caps and FERC, part {i}.", external=f"note{i}")[0] for i in range(2)]
+    caps, ferc = node(s, "Topic", "Price caps"), node(s, "Topic", "FERC")
+    edge(s, caps, ferc, "RELATED_TO", evidence=sids, extractor="topic-normalization", props={"cooccurrences": 2})
+    kg = export(s)
+    assert said(kg) == "Price caps is connected to FERC (2 records)."
+    assert {e["entity_type"] for e in kg["entities"]} == {"topic"}
+
+
 def test_an_organizations_own_thread_is_the_organization(s):
     """What is under an organization hangs on the thread it stands for (graph/backbone.py), and whoever took part in
     that thread took part in the organization's: the export says both of the organization itself."""
