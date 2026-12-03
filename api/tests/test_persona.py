@@ -218,7 +218,10 @@ def test_a_slice_builds_its_graph_through_the_sources_registry_and_the_pipeline(
     assert stored["vcard"] == manifest["counts"]["contact_cards"]
     assert result["accounts"]["mail"]["inserted"] == stored["email"] == manifest["counts"]["mail"]
     assert stored["linkedin"] == manifest["counts"]["linkedin_connections"] + 1  # the profile and each connection
-    assert {s["id"]: s["items"] for s in sources.describe(db)}["persona"] == sum(stored.values())
+    # Every record counts once, for the entry that stored it: the persona its mailbox, each export its own.
+    counted = {s["id"]: s["items"] for s in sources.describe(db)}
+    assert counted["persona"] == stored["email"] and counted["email"] == 0
+    assert sum(counted.values()) == sum(stored.values())
 
     monkeypatch.setattr(llm, "structured", stub)
     monkeypatch.setattr(llm.settings, "llm_sources", sources.PERSONA_IDS)
