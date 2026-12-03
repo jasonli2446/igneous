@@ -320,13 +320,14 @@ build also names them and checks each placement. Its gold set makes it an evalua
 How many calls a build makes depends on the data, and every answer is cached: a rebuild of unchanged data makes none.
 On a first build with every source opted in, the persona made 103: 77 batches of link checks, 13 judgments of its
 threads, 8 asking whether a name several threads share is an organization over them, 2 batches of thread pairs, 1
-batch of its folders and series, and 2 reading the resume. The Enron demo made 7 (6 batches of link checks, 1 naming an organization), plus one
-per message `--extract` reads. These were counted with a stand-in for the model that answers as a careful reader of the
-persona would. A real model's "unsure" verdicts on the links the cheap model checks are asked once more of the main
-model, which adds a few calls. Of the persona's 103, the 18 that judge threads, screen folders, read the resume and
-check whether two identities are one person (2 of the batches of link checks) go to the main model and the rest to the
-cheap one: with four calls at a time, if each took 1.5 s on the cheap model and 5 s on the main one, its first build
-would wait about 70 s for the model; one at a time, about 220 s.
+batch of its folders and series, and 2 reading the resume. The Enron demo made 7: 6 batches of link checks (2 of them
+asking whether two identities are one person) and 1 naming an organization, plus one per message `--extract` reads.
+These were counted with a stand-in for the model that answers as a careful reader of the persona would. A real model's
+"unsure" verdicts on the links the cheap model checks are asked once more of the main model, which adds a few calls.
+Of the persona's 103, the 18 that judge threads, screen folders, read the resume and check whether two identities are
+one person (2 of the batches of link checks) go to the main model and the rest to the cheap one: with four calls at a
+time, if each took 1.5 s on the cheap model and 5 s on the main one, its first build would wait about 70 s for the
+model; one at a time, about 220 s.
 
 ### The key
 

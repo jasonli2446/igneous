@@ -208,6 +208,50 @@ has it, and automated senders are never candidates (two companies' customer_serv
 because raising it buys little precision for much recall. On that build the resolver scores 1,152 links; Larry Taylor
 stays separate from Liz Taylor, and Kenneth Lay is one node (13 email identities).
 
+### With the AI checker
+
+The checker (the pipeline's verify stage, `graph/verify.py`) asks the main model whether the two identities of each
+link the resolver made are one person. It shows the model each identity's opted-in mail, who it writes with, its
+subjects and how it signs, and what the two have in common. A drop at confidence 0.8 or more keeps the two apart
+(`resolve.DROP_CONFIDENCE`), so the model is told to drop only on records that show two people.
+
+To measure it, copy the model-off build of the six mailboxes above (`make baseline EXTRACT=0`; here the database
+`igneous_eval_poster`). Run the stage on the copy until a run judges nothing new, then score it:
+
+```bash
+export IGNEOUS_LLM_ENABLED=true IGNEOUS_LLM_SOURCES=email   # and a model key
+uv run igneous pipeline --stage verify                     # again until it judges nothing new
+uv run python eval/er_labels.py score
+```
+
+Measured 2026-12-03 at `473407f` through the Claude API. It took three runs and 104 calls:
+- **100 to the main model (Claude Sonnet 5.5).** 99 judged the same-person links: all 1,150 in the first run, and 25
+  again in the second, because the first run's drops changed who their correspondents are. The other asked again
+  about an introduction the cheap model was unsure of.
+- **4 to the cheap model (Claude Haiku 4.5),** for the 38 introductions.
+- **None in the third run,** which judged nothing new.
+
+On the 228 AI-reviewed pairs present:
+
+| Deployed clusters | Precision | Recall | F1 | False merges | Missed true pairs |
+|---|---|---|---|---|---|
+| Rules only | 0.955 | 0.949 | 0.952 | 7 | 8 |
+| With the checker | **0.974** | **0.949** | **0.962** | 4 | 8 |
+
+What the checker did:
+- **Kept 936 links and was unsure of 159.** Neither removes a link.
+- **Dropped 55, 42 of them at 0.8 or more.** Those 42 split no labeled true pair, and undid three labeled false
+  merges: Michael Brown from Michael R Brown (his own mail signs "Michael L. Brown"), Richard J. V. Johnson from
+  Richard C. Johnson, and Joann from Joan Collins.
+- **Left four false merges.** Michelle and Michel Nelson sign as two people, but the drop was at 0.7. Carmen Perez at
+  FedEx and at Enron, Joe Allen and Joseph H. Allen, and the two Office of the Chairman mailboxes were each judged
+  unsure.
+- **Can't fix the 8 missed pairs.** The checker only removes links, and the resolver never proposed those.
+
+On every labeled pair the clusters score 0.974 / 0.932 / 0.952 (precision / recall / F1). On the reviewer-confident
+pairs they score 0.985 / 0.964 / 0.975, the same as rules only: all three false merges it undid are pairs the reviewer
+was unsure of.
+
 ## Life threads and projects
 
 `threads_eval.py` scores the derived projects and life threads against a personal gold file kept in git-ignored
