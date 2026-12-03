@@ -178,6 +178,48 @@ def test_a_name_from_outside_opted_in_records_never_reaches_a_prompt(db, monkeyp
     assert llm.nameable(db, [sam, quinn, zephyr, atlas]) == {sam: "Sam Shared", atlas: "Atlas"}
 
 
+def test_a_key_only_a_record_outside_the_opt_in_carries_never_reaches_the_same_person_prompt(db, monkeypatch):
+    """Sam writes from sam@shared.test (opted-in mail). Your contact card (not opted in) gives him a phone number and
+    two more addresses, which entity resolution joined to him. The same-person judge gives each identity's key only when
+    an opted-in record carries it, else its kind: a phone number, an address at a domain the mail shows, an address.
+    Nor does it say a card names him. With the cards opted in too, it may."""
+    from igneous.graph import verify
+    from igneous.graph.spine import RANK_CARD
+
+    me = _node(db, "Person", "me", "Mo Self", {"self": True})
+    sam = _node(db, "Person", "sam@shared.test", "Sam Shared")
+    card = _item(db, "vcard", "card/sam", "Sam Shared", "", T0)
+    others = [_node(db, "Person", key, "Sam Shared", {"named_by": "contacts"})
+              for key in ("+15550002222", "sam.private@shared.test", "sam@home.test")]
+    for other in others:
+        db.execute(text("INSERT INTO spine_node_support (node_id, source_item_id, name, rank) VALUES (:n, :i, :m, :r)"),
+                   {"n": other, "i": card, "m": "Sam Shared", "r": RANK_CARD})
+        _edge(db, sam, other, "SAME_AS", "er")
+        db.execute(text("INSERT INTO canonical VALUES (:o, :s)"), {"o": other, "s": sam})
+    db.execute(text("INSERT INTO canonical VALUES (:s, :s)"), {"s": sam})
+    for i in range(2):
+        mail = _item(db, "gmail", f"m{i}", "Atlas notes", "Notes attached.\n-- Sam Shared", T0 + timedelta(days=i))
+        message = _node(db, "Message", f"gmail:m{i}", "Atlas notes", item=mail)
+        _edge(db, sam, message, "SENT", item=mail)
+        _edge(db, message, me, "RECEIVED", item=mail)
+        _named(db, sam, mail, "Sam Shared")
+    rec = Recorder()
+    monkeypatch.setattr(llm, "chat", rec)
+    monkeypatch.setattr(llm.settings, "llm_enabled", True)
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    verify.run(db, log=None)
+    (prompt,) = rec.prompts
+    assert not [key for key in ("5550002222", "sam.private", "home.test", "contact card") if key in prompt]
+    assert prompt.count("'Sam Shared' (sam@shared.test): 2 sent") == 3  # every pair is judged, Sam by his address
+    assert "'Sam Shared' (a phone number): no records shared with you" in prompt
+    assert "(an address at shared.test)" in prompt and "(an email address)" in prompt
+    rec.prompts.clear()
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail,vcard")
+    verify.run(db, log=None)
+    (prompt,) = rec.prompts
+    assert "'Sam Shared' named by your contact card (+15550002222)" in prompt and "(sam@home.test)" in prompt
+
+
 def test_nothing_opted_in_means_no_hosted_call(graph, monkeypatch):
     rec = _run_model_stages(monkeypatch, "")
     assert rec.prompts == []

@@ -1,7 +1,8 @@
 """The verifier judges each claim as it is made, on its evidence: an introduction names its introducer, a
 group chat or a class is judged with its own records, only the verdicts the model gave are stored, a changed prompt
 judges again, and a link its record settles (a chat member, an attendee) needs no model. An unsure link is asked once
-more of the strong model, and becomes a suggestion whose answer is a label."""
+more of the strong model, and becomes a suggestion whose answer is a label. Whether two identities are one person is
+the strong model's to judge, on what ties them."""
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -275,6 +276,41 @@ def test_a_split_you_made_teaches_the_identity_judge(db, monkeypatch):
     assert "A: " in prompt and "sam@a.test" in prompt  # the pair being judged
 
 
+def test_a_same_person_link_is_judged_by_the_strong_model_on_what_ties_the_two(db, monkeypatch):
+    """Sam's work and home addresses: whether they are one person is the strong model's to judge (its drop keeps them
+    apart through any others), from each one's mail and how it signs, and what the two have in common (a
+    correspondent, a record the home address sent the work one, a subject), under instructions that drop the link
+    only on records that show two people."""
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    work, home = (node(db, "Person", key, "Sam Lee") for key in ("sam@work.test", "sam.lee@home.test"))
+    ana, bo = (node(db, "Person", f"{n.lower()}@x.test", f"{n} Ames") for n in ("Ana", "Bo"))
+    mail(db, "w1", work, [ana, bo, me], "Budget review", "Numbers attached.\n\nSam Lee\nFinance, Work Co", T0)
+    mail(db, "w2", ana, [work], "Re: Budget review", "Thanks, Sam.", T0 + timedelta(days=1))
+    mail(db, "h1", home, [ana, work], "Budget review", "One more number from home.\nSam\n\n> Numbers attached.",
+         T0 + timedelta(days=40))
+    link = edge(db, work, home, "SAME_AS", "er")
+    judge = Judge()
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None)
+    [(system, prompt, model)] = judge.calls
+    assert model is None  # the strong model, from the start
+    assert "Drop only when the records show two people" in system and "Be strict" not in system
+    assert ("A: 'Sam Lee' (sam@work.test): 1 sent, 2 received, 2025-09 to 2025-10; writes with 2 people: Ana Ames "
+            "(2), Bo Ames (1); subjects: Budget review (3); signs its mail \"...Numbers attached. Sam Lee Finance, "
+            "Work Co\"\nB: 'Sam Lee' (sam.lee@home.test): 1 sent, 0 received, 2025-10; writes with 1 person: Ana Ames "
+            "(1); subjects: Budget review; signs its mail \"...One more number from home. Sam\"\n"
+            "In common: 1 correspondent (Ana Ames); 1 record both are on (A wrote to B on 0, B to A on 1); 1 subject "
+            "(Budget review)") in prompt
+    assert verdicts(db) == {("Person:sam@work.test", "Person:sam.lee@home.test"): ("keep", "model", "strong")}
+    judge.answer = lambda i, model: ("drop", 0.9)
+    mail(db, "h2", home, [bo], "Lunch", "Lunch Friday?", T0 + timedelta(days=41))  # new evidence: judged again
+    verify.run(db, log=None)
+    assert [m for _s, _p, m in judge.calls[1:]] == [None]
+    assert verdicts(db)[("Person:sam@work.test", "Person:sam.lee@home.test")] == ("drop", "model", "strong")
+    assert db.execute(text("SELECT count(*) FROM edges_dropped WHERE id = :e"), {"e": link}).scalar() == 1
+
+
 def test_a_correction_keeps_the_verdict_it_replaced_and_the_labels_score_each_stage(db, intros, monkeypatch):
     """"This is wrong" on one introduction the verifier kept and "This is right" on the other: each keeps the
     verifier's verdict as its prior, a second correction doesn't replace it, and the labels report the stage's precision
@@ -339,3 +375,38 @@ def test_identities_merged_by_score_are_split_only_by_a_confident_drop(db):
     drop(0.9)
     assert db.execute(text("SELECT count(*) FROM canonical")).scalar() == 0
     assert db.execute(text("SELECT count(*) FROM edges_dropped WHERE type = 'SAME_AS'")).scalar() == 1
+
+
+def test_a_dropped_link_you_keep_comes_back_citing_the_records_it_cited(db):
+    """Entity resolution's links cite their records through evidence rows, with none of their own. The verifier drops
+    two of Sam's, and "This is right" brings each back citing the records it cited, so no link stands in the graph
+    citing none (`igneous check-graph`'s link_cites_no_record). One whose every cited record is gone stays dropped."""
+    from igneous.graph.invariants import uncited_violations
+
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    sam, home, school = (node(db, "Person", key, "Sam Lee")
+                         for key in ("sam@work.test", "sam.lee@home.test", "slee@school.test"))
+    records = {who: mail(db, f"m-{who}", who, [me], "Budget", "Numbers attached.", T0)[0] for who in (sam, home)}
+    card = item(db, "vcard", "card/sam", "Sam Lee", "slee@school.test", T0)  # cited, then deleted
+    links = {other: edge(db, sam, other, "SAME_AS", "er") for other in (home, school)}
+    cites = [(links[home], records[sam], "src"), (links[home], records[home], "dst"), (links[school], card, "dst")]
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                       VALUES (:e, :i, 'name', jsonb_build_object('side', CAST(:side AS text)))"""),
+               [{"e": e, "i": i, "side": side} for e, i, side in cites])
+    for other in ("Person:sam.lee@home.test", "Person:slee@school.test"):
+        db.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, confidence,
+                                                      source)
+                           VALUES ('Person:sam@work.test', :b, 'SAME_AS', 'er', 'd', 'drop', 0.9, 'model')"""),
+                   {"b": other})
+    verify.apply_verdicts(db)
+    assert db.execute(text("SELECT count(*) FROM edges WHERE type = 'SAME_AS'")).scalar() == 0
+    db.execute(text("DELETE FROM source_items WHERE id = :i"), {"i": card})
+    for other in ("Person:sam.lee@home.test", "Person:slee@school.test"):
+        verify.record_correction(db, "Person:sam@work.test", other, "SAME_AS", "er", "keep")
+    verify.apply_verdicts(db)
+    assert db.execute(text("SELECT source_item_id, kind, detail->>'side' FROM edge_evidence WHERE edge_id = :e "
+                           "ORDER BY 1"), {"e": links[home]}).all() == [(records[sam], "name", "src"),
+                                                                        (records[home], "name", "dst")]
+    assert db.execute(text("SELECT props ? 'cited' FROM edges WHERE id = :e"), {"e": links[home]}).scalar() is False
+    assert db.execute(text("SELECT count(*) FROM edges WHERE id = :e"), {"e": links[school]}).scalar() == 0
+    assert [v for v in uncited_violations(db) if v.edge_id in links.values()] == []

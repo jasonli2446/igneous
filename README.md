@@ -329,12 +329,14 @@ build also names them and checks each placement. Its gold set makes it an evalua
 How many calls a build makes depends on the data, and every answer is cached: a rebuild of unchanged data makes none.
 On a first build with every source opted in, the persona made 103: 77 batches of link checks, 13 judgments of its
 threads, 8 asking whether a name several threads share is an organization over them, 2 batches of thread pairs, 1
-batch of its folders and series, and 2 reading the resume. The Enron demo made 7 (6 batches of link checks, 1 naming an organization), plus one
-per message `--extract` reads. These were counted with a stand-in for the model that answers as a careful reader of the
-persona would. A real model's "unsure" verdicts are asked once more of the main model, which adds a few calls. Of the
-persona's 103, the 16 that judge threads, screen folders and read the resume go to the main model and the rest to the
-cheap one: with four calls at a time, if each took 1.5 s on the cheap model and 5 s on the main one, its first build would wait about 70 s
-for the model; one at a time, about 210 s.
+batch of its folders and series, and 2 reading the resume. The Enron demo made 7: 6 batches of link checks (2 of them
+asking whether two identities are one person) and 1 naming an organization, plus one per message `--extract` reads.
+These were counted with a stand-in for the model that answers as a careful reader of the persona would. A real model's
+"unsure" verdicts on the links the cheap model checks are asked once more of the main model, which adds a few calls.
+Of the persona's 103, the 18 that judge threads, screen folders, read the resume and check whether two identities are
+one person (2 of the batches of link checks) go to the main model and the rest to the cheap one: with four calls at a
+time, if each took 1.5 s on the cheap model and 5 s on the main one, its first build would wait about 70 s for the
+model; one at a time, about 220 s.
 
 ### The key
 
@@ -374,6 +376,8 @@ by default, which means no model call at all; Ask then says to opt a source in (
 - `takeout` covers every Takeout product except its Gemini chats, calendar and contacts. Those count as `ai_chats`,
   `gcal` and `vcard`, like those sources' own records.
 - `ai_chats` covers every AI chat import.
+- A person's address, phone number or profile goes into a prompt only when an opted-in record carries it. Otherwise
+  the prompt says only what kind it is: a phone number, or an address at a domain the opted-in records show.
 - Local files and Apple Notes also need `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`; search indexes them on this
   computer either way.
 - Search and Ask may send the question itself (never a record) to the cheap model, to read who, where and when from
@@ -385,7 +389,7 @@ by default, which means no model call at all; Ask then says to opt a source in (
 
 | What | Where to | When |
 |---|---|---|
-| Prompts: text from the opted-in sources only, names only of what those records name, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, a build's judgments, and the LightRAG demo's questions (`api/eval/lightrag_demo.py`), with a key and an opted-in source |
+| Prompts: text from the opted-in sources only, names only of what those records name, an address or number only when they carry it, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, a build's judgments, and the LightRAG demo's questions (`api/eval/lightrag_demo.py`), with a key and an opted-in source |
 | MCP tool answers, under the same rule | The model your MCP client runs | When an agent calls a tool |
 | Read-only requests, with your token | Google, GitHub, and a calendar feed's host | When you sync that source |
 | Downloads | Hugging Face (the embedding and reranking models, once); Carnegie Mellon (the Enron corpus, `make enron`); the npm registry (Next.js checking for a newer version of itself) | Once, or when the web app starts |
