@@ -13,7 +13,7 @@ import {
   type Thing,
 } from "@/lib/api";
 import { type Corrected, type LinkChange, linkKey, pairKey } from "@/lib/corrections";
-import { nodeColor, sectionOf } from "@/lib/graph-style";
+import { nodeColor, sectionOf, thingLine } from "@/lib/graph-style";
 import { useLiveSearch, useRequest } from "@/lib/hooks";
 
 // WebGL libraries touch window at import time, so they can't render on the server.
@@ -605,7 +605,7 @@ export default function Explorer() {
                         <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: nodeColor(m) }} />
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm">{m.name}</span>
-                          <span className="block truncate text-xs text-muted">{m.context}</span>
+                          <span className="block truncate text-xs text-muted">{thingLine(m)}</span>
                         </span>
                       </div>
                     ))}

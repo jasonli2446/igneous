@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { InlineError } from "@/components/ui";
 import { api, type LinkAdded, type LinkOption, type Thing } from "@/lib/api";
+import { thingLine } from "@/lib/graph-style";
 import { useLiveSearch, useRequest } from "@/lib/hooks";
 
 /** "+ Connect to…": tell the graph about a link it missed. Pick the other thing, say how they're connected in plain
@@ -58,7 +59,8 @@ export default function ConnectTo({ id, name, type, onLinkedAction }: {
               {hits.results?.map((n) => (
                 <li key={n.id}>
                   <button type="button" onClick={() => setOther(n)} className="btn-option">
-                    <span className="truncate">{n.name}</span><span className="shrink-0 text-muted">{n.context}</span>
+                    <span className="truncate">{n.name}</span>
+                    <span className="max-w-[65%] shrink-0 truncate text-muted">{thingLine(n)}</span>
                   </button>
                 </li>
               ))}

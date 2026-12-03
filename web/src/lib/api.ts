@@ -22,8 +22,11 @@ export type View = Subgraph & ({ seed: number; empty: false } | { seed: null; em
 
 /** The node types Jump to and the pickers can look for. */
 export type ThingType = "Person" | "Project" | "Thread" | "Event" | "Organization" | "Place" | "Folder" | "File";
-/** A thing Jump to or a picker found. `context`: one line about it ("12 messages with you", "You"). */
-export type Thing = { id: number; type: ThingType; name: string; category: string | null; context: string; score: number };
+/** A thing Jump to or a picker found. `context`: one line about it ("12 messages with you", "You"); `detail`, for a
+ *  person, what tells them apart from a namesake (where they work or study, their address's domain, "LinkedIn profile"). */
+export type Thing = {
+  id: number; type: ThingType; name: string; category: string | null; context: string; detail: string | null; score: number;
+};
 
 /** One subject of your conversations with a person (GET /graph/node/{id}/topics): how many records and when, the
  *  life thread and group chats it belongs to, and cards of its newest records (topicItems pages through the rest). */
@@ -66,15 +69,18 @@ export type ItemDetail = {
   id: number; source: string; title: string | null; occurred_at: string | null; text: string;
   meta: Record<string, unknown>; open_url: string | null; open_label: string | null; local_path: string | null;
 };
-/** Another address, number or profile merged into a person, named by its key (never a node id). */
-export type Identity = { key: string; name: string };
-/** A node as the inspector shows it, with its own record (as the reader shows it) when it has one, and for a person
- *  the other identities merged into them. */
+/** Another address, number or profile merged into a person, named by its key (never a node id). `own`: one of your own,
+ *  by your own identity signals (your account, your sent mail), so it is you whatever else says. */
+export type Identity = { key: string; name: string; own: boolean };
+/** A node as the inspector shows it, with its own record (as the reader shows it) when it has one, for a person the
+ *  other identities merged into them, and for an organization that stands for a thread found in your records (how you
+ *  were hired there) that thread, with its dates. */
 export type NodeDetail = {
   id: number; type: string; key: string; name: string; category: string | null;
   props: Record<string, unknown>;
   source_item: ItemDetail | null;
   identities: Identity[];
+  own_thread: { id: number; name: string; start: string | null; end: string | null } | null;
 };
 
 /** Who introduced the two ends of an introduction to each other. */

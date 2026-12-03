@@ -551,7 +551,9 @@ def graph_find(q: str = Query(..., min_length=1, max_length=200), seed: int | No
                s: Session = Depends(get_session)):
     """Explorer "Jump to" and the pickers: a few well-ranked things (people, projects, groups, events, orgs, places,
     folders, files) named like `q`, each identity once, ranked by closeness to `seed` (default: you); `types`
-    (repeatable) keeps only those. Messages are never returned; use /search for those."""
+    (repeatable) keeps only those. A person's `detail` tells them apart from a namesake: where they work or study,
+    else their address's domain, else what kind of identity they are. Messages are never returned; use /search for
+    those."""
     return {"results": find(s, q, seed, limit, types)}
 
 

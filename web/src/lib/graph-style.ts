@@ -91,6 +91,12 @@ export function linkSentence(l: Described): [string, string, string] {
   return [l.src_name ?? "", l.relation ?? relationLabel(l.type), l.dst_name ?? ""];
 }
 
+/** The line under a search result's name: for a person, what tells them apart from a namesake ("Northwind Robotics"),
+ *  then what Jump to says of it ("179 messages with you"). */
+export function thingLine(t: { detail?: string | null; context: string }) {
+  return [t.detail, t.context].filter(Boolean).join(" · ");
+}
+
 /** Who added a link, which they can take out again: "you", or the agent's name; null for a link read from your data
  *  or inferred. */
 export function addedBy(origin: Origin): string | null {
