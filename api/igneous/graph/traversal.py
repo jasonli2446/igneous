@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from igneous import source_catalog
 from igneous.graph import dirty, identity, visibility
 from igneous.graph.derived import added_sql
 from igneous.graph.organizations import PERSONAL_DOMAINS, YOUR_ORGS
@@ -182,6 +183,21 @@ def section_for_kind(kind: str | None) -> str:
 def category(node_type: str, kind: str | None = None) -> str | None:
     """A node's section: its type's, or for a project the one its kind names."""
     return section_for_kind(kind) if node_type == "Project" else CATEGORY.get(node_type)
+
+
+# What a conversation is, by the kind of source its records come from (graph/spine.py gives every Thread but an email
+# thread its source, and a chat's whether it is a group).
+_CONVERSATION = {"chat": "Chat", "ai_chat": "AI chat", "code": "Code discussion"}
+
+
+def conversation(props: dict) -> str:
+    """What a Thread node is, in words, wherever it is shown (the explorer, Jump to, the MCP tools): a group chat, a
+    chat, an email thread, an AI chat or a code discussion."""
+    stored = source_catalog.BY_VALUE.get(props.get("source") or "")
+    kind = stored.kind if stored else "mail"
+    if kind == "chat" and props.get("group"):
+        return "Group chat"
+    return _CONVERSATION.get(kind, "Email thread")
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -438,12 +454,13 @@ def as_drawn(s: Session, node: dict) -> tuple[list[int], dict[int, int]]:
 
 def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | None = None) -> dict:
     """Why two nodes are connected: every visible message they share (`messages`) and how many conversations those
-    are in (`conversation_count`), the busiest `limit` of those conversations (message counts, dates, the latest
-    excerpt), the events they both attended, their latest shared messages, the links between them (each with what it
-    says, where it came from, its reason and evidence), or the shortest path when there are none, and the corrections
-    you made to the pair. A person is all of their identities, and an organization that stands for a thread is that
-    thread too (a thread the backbone placed under it is linked to its thread); a phone number reads as its contact
-    (`named`, `names` by default). Raises identity.NotFound, and ValueError when a and b are one identity."""
+    are in (`conversation_count`), the busiest `limit` of those conversations (how many of their messages each holds,
+    and those messages' records; dates; the latest excerpt), the events they both attended, their latest shared
+    messages, the links between them (each with what it says, where it came from, its reason and evidence), or the
+    shortest path when there are none, and the corrections you made to the pair. A person is all of their identities,
+    and an organization that stands for a thread is that thread too (a thread the backbone placed under it is linked
+    to its thread); a phone number reads as its contact (`named`, `names` by default). Raises identity.NotFound, and
+    ValueError when a and b are one identity."""
     na, nb = identity.node(s, a), identity.node(s, b)
     (ids_a, alias_a), (ids_b, alias_b) = as_drawn(s, na), as_drawn(s, nb)
     if na["id"] == nb["id"] or set(ids_a) & set(ids_b):
@@ -463,7 +480,7 @@ def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | 
     """), {"a": ids_a, "b": ids_b}).one()
     convo = s.execute(text(shared + f"""
         SELECT t.id AS thread_id, t.name AS thread, {visible('t')} AS shown, count(*) AS messages,
-               min(si.occurred_at) AS first, max(si.occurred_at) AS last,
+               array_agg(si.id ORDER BY si.id) AS records, min(si.occurred_at) AS first, max(si.occurred_at) AS last,
                (array_agg(si.source ORDER BY si.occurred_at DESC))[1] AS source,
                (array_agg(left(si.body_text, 220) ORDER BY si.occurred_at DESC))[1] AS excerpt
         FROM shared JOIN nodes msg ON msg.id = shared.m JOIN source_items si ON si.id = msg.source_item_id
@@ -491,8 +508,9 @@ def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | 
     conversations = [{
         # A conversation that isn't a group (a one-on-one thread) is the relationship itself, not a node to open.
         "thread_id": c["thread_id"] if c["shown"] else None, "thread": label(c["thread"], "Thread", named),
-        "messages": c["messages"], "people": people.get(c["thread_id"], 0), "first": c["first"], "last": c["last"],
-        "source": c["source"], "excerpt": name_handles(c["excerpt"], named)} for c in convo]
+        "messages": c["messages"], "records": c["records"], "people": people.get(c["thread_id"], 0),
+        "first": c["first"], "last": c["last"], "source": c["source"], "excerpt": name_handles(c["excerpt"], named)}
+        for c in convo]
     alias = {**alias_a, **alias_b}
     links = connection(s, ids_a, ids_b, named, allow_path=total == 0 and not events, alias=alias)
     from igneous.graph.corrections import for_pair
@@ -892,13 +910,16 @@ def _view(s: Session, head: int, per: int) -> dict:
 
 def _nodes(s: Session, ids: Iterable[int], named: dict[str, str], keep: set[int] = frozenset()) -> list[dict]:
     """The nodes the explorer draws for `ids` (identity heads), in order, each once: only what may be shown (no hidden
-    node, no service) unless it is in `keep` (the centre you asked for)."""
+    node, no service) unless it is in `keep` (the centre you asked for). A conversation says what it is
+    (`conversation`)."""
     ids = list(dict.fromkeys(ids))
     rows = {r["id"]: r for r in s.execute(text(f"""
-        SELECT n.id, n.type, n.name, n.key, n.props->>'kind' AS kind, {shown('n')} AS shown FROM nodes n
+        SELECT n.id, n.type, n.name, n.key, n.props->>'kind' AS kind, {shown('n')} AS shown,
+               CASE WHEN n.type = 'Thread' THEN n.props END AS thread FROM nodes n
         WHERE n.id = ANY(:ids)"""), {"ids": ids}).mappings()}
     return [{"id": i, "type": r["type"], "name": label(r["name"], r["type"], named), "key": r["key"],
-             "category": category(r["type"], r["kind"])}
+             "category": category(r["type"], r["kind"]),
+             **({"conversation": conversation(r["thread"])} if r["thread"] is not None else {})}
             for i in ids if (r := rows.get(i)) is not None and (r["shown"] or i in keep)]
 
 

@@ -79,7 +79,7 @@ export default function Inspector({ id, revision, onExpandAction, onCloseAction,
       <header>
         <div className="flex items-center gap-2 text-xs text-muted">
           <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: nodeColor(node) }} />
-          {typeLabel(node.type, node.props)}
+          {node.conversation ?? typeLabel(node.type)}
           <button type="button" onClick={onCloseAction} aria-label="Close details" className="btn-close ml-auto">×</button>
         </div>
         <h2 className="mt-1 text-lg font-semibold leading-snug break-words">{node.name}</h2>

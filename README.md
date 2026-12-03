@@ -531,7 +531,7 @@ The exception is `research`, which also keeps its run.
 | Tool | What it returns |
 |---|---|
 | `me()` | Who you are: where you worked and studied, each role with its dates as stated ("2022", "2025-01": your resume, LinkedIn and corrections), and the explorer's first ring, weighted by how much each is your life now: the organizations you're part of now, sustained projects and trips, closest people. Start here. |
-| `find(name)` | A name to node ids: people (every address and number they use), projects, trips, classes, organizations, group chats, events, places, files |
+| `find(name)` | A name to node ids: people (every address and number they use), projects, trips, classes, organizations, conversations, events, places, files. Each says what it is in a line: how many messages a person shares with you, what a conversation is (an email thread, a group chat, a chat, an AI chat, a code discussion) and how many take part. A person's `detail` tells them apart from a namesake: where they work or study, when the records shared with the client name it, else the kind of identity they are (a LinkedIn profile, a phone number); never their address's domain |
 | `open_node(node_id)` | What a node is made of, as the explorer opens it; apart from that, the neighbours it adds for context when it has few things of its own (`nearby`); what it is part of; and its activity (message counts and dates). A thread that is an organization's own records (how you were hired there) says it stands for the organization, which names it as its own |
 | `why_connected(a, b)` | Each link between two nodes (its kind; what it says where its kind alone would say it wrong, such as a degree "studied at" a school, and who introduced two people; the rule, AI check or person that made it; who checked it: its own records, the AI checker or you; its reason and records), every message they share and how many conversations hold them, the busiest of those and the events they share, your corrections to the pair; else the shortest path |
 | `timeline(node_id, other_node_id, limit)` | Dated activity, one entry per record and counterpart with every link between them (a chat day you wrote in and read is one entry), or a pair's history: the links between the two and the records both are on (a mail one sent the other, a chat day both were in). Kinds, directions, dates, record ids and who made an introduction; no record text |
@@ -567,8 +567,9 @@ any IGNEOUS_* variables over it); it lists the write tools a server serves and n
 
 **What leaves through MCP.** A tool's answer goes to the model the client runs, so it follows the rule a hosted
 model's prompt follows (`api/igneous/disclosure.py`): text only from the sources in `IGNEOUS_LLM_SOURCES`, names only
-of the people and things those records name, and counts (`withheld`) for the rest. With nothing opted in, the
-default, the tools return the graph's structure and counts only. Only `ask` and `research` call a model.
+of the people and things those records name, and counts (`withheld`) for the rest, each record and node once
+however many parts of an answer it would have been in. With nothing opted in, the default, the tools return the
+graph's structure and counts only. Only `ask` and `research` call a model.
 
 **Writes, off by default.** With `IGNEOUS_MCP_WRITE=true` (or `igneous mcp install --write` for one server), the agent
 can add to your graph what you tell it or what it finds, with `remember` and `link`. Each fact takes the same path as

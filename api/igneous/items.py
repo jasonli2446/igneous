@@ -139,14 +139,15 @@ def item_view(row: dict, named: dict[str, str] | None = None) -> dict:
 
 
 def node_detail(s: Session, node_id: int) -> dict:
-    """A node as the inspector shows it (a person as their identity head), with its own record when it has one. A
-    person's `identities` are the other addresses, numbers and profiles merged into them, each by its key (an identity
-    merged into someone is never named by its node id), for "not the same person"; `own` marks one your own identity
-    signals join to you (graph/self_identity.py: your account, your sent mail), which is you whatever else says so. An
-    organization that stands for a thread found in your records (graph/backbone.py: how you were hired there) names
-    it, with its dates (`own_thread`). Raises identity.NotFound."""
+    """A node as the inspector shows it (a person as their identity head), with its own record when it has one, and
+    for a conversation what it is (`conversation`: traversal.conversation). A person's `identities` are the other
+    addresses, numbers and profiles merged into them, each by its key (an identity merged into someone is never named
+    by its node id), for "not the same person"; `own` marks one your own identity signals join to you
+    (graph/self_identity.py: your account, your sent mail), which is you whatever else says so. An organization that
+    stands for a thread found in your records (graph/backbone.py: how you were hired there) names it, with its dates
+    (`own_thread`). Raises identity.NotFound."""
     from igneous.graph.self_identity import EXTRACTOR as SELF_EXTRACTOR
-    from igneous.graph.traversal import category, label, names
+    from igneous.graph.traversal import category, conversation, label, names
 
     n = identity.node(s, node_id)
     named = names(s)
@@ -172,8 +173,9 @@ def node_detail(s: Session, node_id: int) -> dict:
                       {"t": int(props["thread"])}).mappings().first()
         own_thread = dict(t) if t else None
     return {"id": n["id"], "type": n["type"], "key": n["key"], "name": label(n["name"], n["type"], named),
-            "category": category(n["type"], props.get("kind")), "props": props, "source_item": item,
-            "identities": identities, "own_thread": own_thread}
+            "category": category(n["type"], props.get("kind")),
+            "conversation": conversation(props) if n["type"] == "Thread" else None, "props": props,
+            "source_item": item, "identities": identities, "own_thread": own_thread}
 
 
 def sources_of(s: Session, node_id: int, limit: int = 10, offset: int = 0,

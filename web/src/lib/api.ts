@@ -5,9 +5,10 @@ export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 // ---- The graph the explorer draws (GET /graph/view, /graph/expand) ----
 
 /** A node on the graph. `kind`: the centre ("seed") or anything around it; `strength` (0 to 1): how strongly it ties
- *  to the centre, which sets its size; `category`: its section (People, Groups, or a project's kind). */
+ *  to the centre, which sets its size; `category`: its section (People, Groups, or a project's kind); `conversation`,
+ *  on a Thread, what it is ("Group chat", "Email thread", "AI chat"), as Jump to and the MCP tools say it. */
 export type GNode = {
-  id: number; type: string; name: string; key: string; category: string | null;
+  id: number; type: string; name: string; key: string; category: string | null; conversation?: string;
   kind: "seed" | "entity"; strength: number; expandable: boolean;
 };
 /** Where a link came from: read from your data, added by you or by an agent ("agent:<name>"), or inferred. */
@@ -22,10 +23,12 @@ export type View = Subgraph & ({ seed: number; empty: false } | { seed: null; em
 
 /** The node types Jump to and the pickers can look for. */
 export type ThingType = "Person" | "Project" | "Thread" | "Event" | "Organization" | "Place" | "Folder" | "File";
-/** A thing Jump to or a picker found. `context`: one line about it ("12 messages with you", "You"); `detail`, for a
- *  person, what tells them apart from a namesake (where they work or study, their address's domain, "LinkedIn profile"). */
+/** A thing Jump to or a picker found. `context`: one line about it ("12 messages with you", "You", "Email thread · 2
+ *  people"); `detail`, for a person, what tells them apart from a namesake (where they work or study, their address's
+ *  domain, "LinkedIn profile"), with `org` the organization it names when it names one. */
 export type Thing = {
-  id: number; type: ThingType; name: string; category: string | null; context: string; detail: string | null; score: number;
+  id: number; type: ThingType; name: string; category: string | null; context: string; detail: string | null;
+  org: number | null; score: number;
 };
 
 /** One subject of your conversations with a person (GET /graph/node/{id}/topics): how many records and when, the
@@ -77,6 +80,8 @@ export type Identity = { key: string; name: string; own: boolean };
  *  were hired there) that thread, with its dates. */
 export type NodeDetail = {
   id: number; type: string; key: string; name: string; category: string | null;
+  /** On a Thread, what it is ("Group chat", "Email thread"), as the graph and Jump to say it; else null. */
+  conversation: string | null;
   props: Record<string, unknown>;
   source_item: ItemDetail | null;
   identities: Identity[];
@@ -108,9 +113,10 @@ export type Explanation = {
   /** Every message the two share, and how many conversations hold them; `conversations` lists the busiest. */
   messages: number;
   conversation_count: number;
-  // thread_id is null for a one-on-one conversation: it is the relationship itself, not a node to open.
-  conversations: { thread_id: number | null; thread: string; messages: number; people: number; first: string | null;
-    last: string | null; source: string; excerpt: string | null }[];
+  // thread_id is null for a one-on-one conversation: it is the relationship itself, not a node to open. `records`: the
+  // records of the messages it holds.
+  conversations: { thread_id: number | null; thread: string; messages: number; records: number[]; people: number;
+    first: string | null; last: string | null; source: string; excerpt: string | null }[];
   events: { id: number; name: string; at: string | null }[];
   shared: SourceCard[];
   direct: WhyEdge[];

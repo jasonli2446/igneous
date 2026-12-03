@@ -732,12 +732,39 @@ def test_find_tells_namesakes_apart(world, client, db):
     lab = _node(db, "Person", "pdoe@lab.example.org", "Pat Doe")
     db.execute(text("UPDATE graph_version SET version = version + 1"))
     rows = client.get("/graph/find", params={"q": "Pat Doe", "types": ["Person"]}).json()["results"]
-    by = {r["id"]: (r["detail"], r["context"]) for r in rows}
-    assert by[pat] == ("Acme Robotics", "2 messages with you")
-    assert by[profile] == ("Beta Bank", "LinkedIn profile")
-    assert (by[mail][0], by[lab][0]) == (None, "lab.example.org")
+    by = {r["id"]: (r["detail"], r["context"], r["org"]) for r in rows}
+    assert by[pat] == ("Acme Robotics", "2 messages with you", w.acme)
+    assert by[profile] == ("Beta Bank", "LinkedIn profile", bank)
+    assert (by[mail], by[lab]) == ((None, "Person", None), ("lab.example.org", "Person", None))
     you = client.get("/graph/find", params={"q": "me myself"}).json()["results"]
-    assert [(r["detail"], r["context"]) for r in you if r["id"] == w.me] == [(None, "You")]
+    assert [(r["detail"], r["context"], r["org"]) for r in you if r["id"] == w.me] == [(None, "You", None)]
+
+
+def test_jump_to_the_graph_and_the_panel_say_what_a_conversation_is(world, client, db):
+    """Jump to and the pickers say what each conversation is and how many people take part in it; the graph and the
+    panel say what it is the same way, as the MCP tools do: an email thread, a group chat, a chat, an AI chat, a code
+    discussion."""
+    w = world
+    kinds = {"Email thread": {}, "Group chat": {"source": "imessage", "group": True},
+             "Chat": {"source": "takeout_chat", "group": False}, "AI chat": {"source": "ai_chats", "tool": "claude"},
+             "Code discussion": {"source": "github"}}
+    threads = {}
+    for i, (said, props) in enumerate(kinds.items()):
+        t = threads[said] = _node(db, "Thread", f"thread:talk{i}", f"Talk about kinds {i}", **props)
+        source = props.get("source", "gmail")
+        _message(db, w, f"talk{i}", w.ana, [w.me], f"Talk {i}", 60 + i, thread=t, source=source)
+        _message(db, w, f"talk{i}-re", w.me, [w.ana], f"Re: Talk {i}", 61 + i, thread=t, source=source)
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    found = client.get("/graph/find", params={"q": "talk about kinds"}).json()["results"]
+    assert {r["id"]: r["context"] for r in found} == {t: f"{said} · 2 people" for said, t in threads.items()}
+    crew = client.get("/graph/find", params={"q": "robotics crew"}).json()["results"]
+    assert [r["context"] for r in crew if r["id"] == w.crew] == ["Email thread · 4 people"]
+    for said, t in threads.items():
+        assert client.get(f"/graph/node/{t}").json()["conversation"] == said
+        assert client.get("/graph/view", params={"seed": t}).json()["nodes"][0]["conversation"] == said
+    drawn = {n["id"]: n.get("conversation") for n in client.get("/graph/view").json()["nodes"]}
+    assert (drawn[w.crew], drawn[w.ana]) == ("Email thread", None)
+    assert client.get(f"/graph/node/{w.ana}").json()["conversation"] is None
 
 
 def test_a_message_you_got_reads_as_received_by_you(world, client, db):
