@@ -109,16 +109,32 @@ def _when(value: date | datetime | str | None) -> str | None:
     return value.isoformat() if isinstance(value, date) else str(value)
 
 
+# Who checked a link, as `why_connected` says it.
+CHECKED_BY = {"evidence": "its own records", "model": "the AI checker", "user": "you"}
+# What a conversation is, by the kind of source it came from (graph/spine.py gives every one but an email thread its
+# source).
+CONVERSATION = {"chat": "Chat", "ai_chat": "AI chat", "code": "Code discussion"}
+
+
+def conversation(props: dict) -> str:
+    """What a Thread node is, in words: a group chat, a chat, an email thread, an AI chat or a code discussion."""
+    kind = source_catalog.BY_VALUE[props["source"]].kind if props.get("source") in source_catalog.BY_VALUE else "mail"
+    if kind == "chat" and props.get("group"):
+        return "Group chat"
+    return CONVERSATION.get(kind, "Email thread")
+
+
 def _facts(s: Session, ids: list[int]) -> dict[int, dict]:
-    """What each node is beyond its name: its section (`category`), the dates a thread spans, how many records it
-    holds. A thread shown as a node is a group chat."""
+    """What each node is beyond its name: its type (a conversation by what it is: `conversation`), its section
+    (`category`), the dates a thread spans, how many records it holds."""
     from igneous.graph.traversal import category
 
     out = {}
     for r in s.execute(text("""
-            SELECT id, type, props->>'kind' AS kind, props->>'start' AS start, props->>'end' AS end,
+            SELECT id, type, props, props->>'kind' AS kind, props->>'start' AS start, props->>'end' AS end,
                    props->>'records' AS records FROM nodes WHERE id = ANY(:i)"""), {"i": ids}).mappings():
-        f = {"type": "Group chat" if r["type"] == "Thread" else r["type"], "category": category(r["type"], r["kind"])}
+        f = {"type": conversation(r["props"] or {}) if r["type"] == "Thread" else r["type"],
+             "category": category(r["type"], r["kind"])}
         if r["start"]:
             f["from"], f["to"] = _day(r["start"]), _day(r["end"])
         if r["records"]:
@@ -223,14 +239,14 @@ def _link(d: "Disclosure", e: dict) -> dict | None:
         return None
     return {"type": e["type"], "from": {"node_id": a, "name": named[a]}, "to": {"node_id": b, "name": named[b]},
             "made_by": e["extractor"], "origin": e.get("origin"), "stated": e.get("stated"), "how": e.get("how"),
-            "checked": e.get("verdict"), "reason": e.get("reason"),
+            "checked": e.get("verdict"), "checked_by": CHECKED_BY.get(e.get("checked_by")), "reason": e.get("reason"),
             "evidence": [_record(c) for c in d.records(e.get("evidence") or [])]}
 
 
 @server.tool()
 def why_connected(a: NodeId, b: NodeId) -> dict:
-    """Why two nodes are linked: each direct link (what kind, the rule, AI check or person that made it, its reason,
-    the records behind it), the conversations and events they share, their latest shared records, and the
+    """Why two nodes are linked: each direct link (what kind, the rule, AI check or person that made it, whether and by
+    whom it was checked, its reason, the records behind it), the conversations and events they share, their latest shared records, and the
     corrections the user made to the pair. When they aren't directly linked, the shortest path between them."""
     from igneous.graph.traversal import explain
 
