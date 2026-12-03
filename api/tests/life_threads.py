@@ -188,15 +188,23 @@ def _judge_thread(user: str) -> dict:
             "members": members}
 
 
-def _cards(user: str) -> list[tuple[str, str, str]]:
-    """(name, kind, records line) of each thread in a pair question."""
-    return re.findall(r"'(.*?)' \((.*?), .*?\n.*?\n\s+records: (.*)", user)
+def _cards(user: str) -> dict[str, tuple[str, str, str]]:
+    """Each thread of a question about pairs of threads, by its number: (name, kind, records line)."""
+    return {n: (name, kind, records) for n, name, kind, records
+            in re.findall(r"^T(\d+): '(.*?)' \((.*?), .*?\n.*?\n\s+records: (.*)$", user, re.M)}
 
 
-def _relate(user: str) -> dict:
+def _relate_pairs(user: str) -> dict:
+    """Every pair of a question about pairs of threads, related as `_relate` relates two."""
+    cards = _cards(user)
+    return {"pairs": [{"pair": int(j), **_relate(cards[x], cards[y])}
+                      for j, x, y in re.findall(r"^Pair (\d+): T(\d+) and T(\d+)$", user, re.M)]}
+
+
+def _relate(first: tuple[str, str, str], second: tuple[str, str, str]) -> dict:
     """same (one thing found twice), part_of (a project whose records name a class, job or org it was done for) or
-    distinct."""
-    (a, a_kind, a_records), (b, b_kind, b_records) = _cards(user)
+    distinct, for two threads as `_cards` reads them."""
+    (a, a_kind, a_records), (b, b_kind, b_records) = first, second
     out = {"label": "", "confidence": 0.9, "reason": "", "shared_identity": "", "container": ""}
     if a.lower() == b.lower() or a.lower().replace("-", " ") == b.lower().replace("-", " "):
         return {**out, "relation": "same", "shared_identity": a, "reason": f"both are {a}"}
@@ -217,8 +225,8 @@ def model(system: str, user: str, schema: dict, **_options):
                           for i in range(n)]}, {}
     if "defining_terms" in props:
         return _judge_thread(user), {}
-    if "relation" in props:
-        return _relate(user), {}
+    if "pairs" in props:
+        return _relate_pairs(user), {}
     if "umbrella" in props:
         return {"umbrella": False, "confidence": 0.9}, {}
     if "keep" in props:  # entity screening: every name is a specific thing

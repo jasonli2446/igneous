@@ -94,7 +94,9 @@ redirects to the Sources page.)
   - **The spine's nodes:** write only props the spine doesn't own (`SPINE_PROPS` in `graph/spine.py`), because it
     recomputes its own from the records that remain.
   - `igneous pipeline --stage NAME` runs a stage alone, then publishes.
-- **A model call** goes through `api/igneous/llm.py` and gets a test in `api/tests/test_model_policy.py`. **An MCP
+- **A model call** goes through `api/igneous/llm.py` and gets a test in `api/tests/test_model_policy.py`. Many calls
+  go through `llm.concurrently`, `IGNEOUS_LLM_WORKERS` at a time: only the call runs on a worker thread, so read what
+  its prompt needs before and store its answer as it is yielded (a database session belongs to one thread). **An MCP
   tool** gets a case in `api/tests/test_mcp_policy.py`.
 
 ## Data and privacy

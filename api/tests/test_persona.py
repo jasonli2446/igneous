@@ -199,9 +199,9 @@ def stub(system: str, user: str, schema: dict, **_options):
     if "edges" in props:  # the verifier: every link it is shown holds
         return {"edges": [{"edge": i, "verdict": "keep", "confidence": 0.9, "reason": "the records show it"}
                           for i in range(user.count("### Edge "))]}, {}
-    if "relation" in props:
-        return {"relation": "distinct", "label": "", "confidence": 0.9, "reason": "", "shared_identity": "",
-                "container": ""}, {}
+    if "pairs" in props:  # pairs of threads: no two of its threads are one
+        return {"pairs": [{"pair": int(j), "relation": "distinct", "label": "", "confidence": 0.9, "reason": "",
+                           "shared_identity": "", "container": ""} for j in re.findall(r"^Pair (\d+):", user, re.M)]}, {}
     if "keep" in props:  # the entities stage's screen
         return {"keep": [line[2:] for line in user.splitlines() if line.startswith("- ")]}, {}
     return {k: {"array": [], "boolean": False, "number": 0, "integer": 0}.get(v.get("type"), "")

@@ -287,7 +287,7 @@ def test_an_umbrella_is_upserted_and_a_link_you_drew_to_it_survives_rebuilds(db,
     from igneous.graph.derived import Writer
 
     monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
-    monkeypatch.setattr(threads, "_is_umbrella", lambda term, names, months, shown: term == "Robotics Lab")
+    monkeypatch.setattr(threads, "_are_umbrellas", lambda asked: [term == "Robotics Lab" for term, *_ in asked])
     for key, term in (("kiosk", "Kiosk"), ("atlas", "Atlas")):
         db.execute(text("""INSERT INTO thread_registry (key, name, kind, terms, status, origin, judged)
                            VALUES (:k, :n, 'project', ARRAY[:n], 'active', 'gold', true)"""), {"k": f"thread:{key}", "n": term})

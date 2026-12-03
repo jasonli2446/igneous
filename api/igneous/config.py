@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 API_DIR = Path(__file__).resolve().parents[1]
@@ -61,6 +61,9 @@ class Settings(BaseSettings):
     # How many times the Anthropic SDK retries a failed hosted call (connection errors, 408, 409, 429, 5xx), with
     # backoff. It is the only retry layer. The research agent's turns take none, to stay within its time budget.
     hosted_retries: int = 2
+    # Hosted calls a build makes at once: link checks, same-or-related judgments of thread pairs, thread judgments,
+    # extraction. 1 makes them one after another.
+    llm_workers: int = Field(4, ge=1)
     # The MCP server's write tools (remember, link): an agent adds facts to the graph, tagged with its name, each one
     # you can undo. Off, the server only reads (`igneous mcp --write` turns them on for one server).
     mcp_write: bool = False

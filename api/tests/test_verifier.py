@@ -226,6 +226,7 @@ def test_a_record_that_only_shows_a_project_going_on_is_judged_as_its_evidence_a
         return life_threads.model(system, user, schema, **options)
 
     monkeypatch.setattr(llm, "structured", model)
+    monkeypatch.setattr(llm.settings, "llm_workers", 1)  # one call at a time: they are made in the order planned
     pipeline.run(db)
     claims = ["(A) shows that this thread of the person's life (B) happened",
               "this record (A) shows this project (B) going on"]
