@@ -7,7 +7,7 @@
 #
 # Writes inputs/data.json, inputs/eval.txt, inputs/prompts/*.txt and inputs/commit.txt next to this script's folder. With
 # --seeds it also builds Mira from seeds 7 and 1234 (the same life with other times and everyday noise), scores each
-# against the default seed's answer key, and writes inputs/seeds.json: about ten more minutes.
+# against the default seed's answer key, and writes inputs/seeds.json: about three more minutes on 4 idle cores.
 set -euo pipefail
 REPO=$(cd "$1" && pwd)
 DB=${2:-igneous_persona_poster}
@@ -20,7 +20,7 @@ make -C "$REPO" persona CLEAN=1 PERSONA_URL="$URL"
 
 cd "$REPO/api"
 export IGNEOUS_DATABASE_URL=$URL IGNEOUS_TIMEZONE=America/New_York
-uv run python "$HERE/src/extract.py" "$HERE/data" > /dev/null
+uv run python "$HERE/src/extract.py" "$HERE/inputs" > /dev/null
 uv run python eval/persona_eval.py > "$HERE/inputs/eval.txt"
 for opt in "email" "email,takeout_chat,gcal,fs,ai_chats,takeout_tasks" ""; do
   name=${opt:-none}

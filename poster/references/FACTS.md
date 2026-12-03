@@ -216,3 +216,15 @@ Every number on the poster is read from `inputs/` by the figures; these are the 
   graph (`api/eval/README.md`, Scale).
 - **Ask's evidence, n.** 70 answerable questions, generated from the mail with each answer quoted verbatim in its
   gold email; Ask passes 8 passages to its model (`context_chunks` 8).
+
+## Rebuilt on the handoff's code (main 597dd3f; Dec 3)
+
+`src/make_data.sh .. igneous_persona_verify --seeds` on the `handoff` branch (main 597dd3f plus this folder): 287 s on
+4 CPUs, load 0.03 at the start. `src/make_data.sh ..` alone: 97 s, load 0.8–2.2.
+- `data.json`, the prompts and `seeds.json` are identical to the build on 0c55e34, and the poster renders to the same
+  pixels.
+- `eval.txt` and the seed files add the same-name baseline the eval prints for identities. On Mira, merging identities
+  whose display names match scores P 0.900, R 1.000, F1 0.947 (tp 27, fp 3, fn 0): it finds every true pair and also
+  joins 3 pairs of different people. Igneous's clusters score P 1.000, R 0.963, F1 0.981 (tp 26, fp 0, fn 1). Seeds 7
+  and 1234 score the same.
+- `inputs/` is this build, and `inputs/commit.txt` names it.

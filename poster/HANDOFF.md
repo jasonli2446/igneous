@@ -94,7 +94,8 @@ key, from her trips and classes to her school and internship, and placed all 12 
   checks links that records don't settle, and answers Ask. It reads only the sources you opt in to.
 - *How do you know it's right?*
   - Against her answer key: 14 of 14 threads found, 12 of 12 placed, all 13 people who took part found, and none of
-    the 3 who didn't. Identities score precision 1.00 and recall 0.96.
+    the 3 who didn't. Identities score precision 1.00 and recall 0.96 (F1 0.98), against 0.95 for merging identical
+    names, which joins 3 pairs of different people.
   - On Enron, entity resolution scores F1 0.95.
   - Ask retrieves the email with the answer for 64 of 70 questions, against 56 for meaning search alone.
 - *What's still wrong?* One identity stays apart (two Alex Chens). Without a model, threads get placeholder names.
@@ -126,9 +127,10 @@ Text stand-ins live in `standins.json`. An empty string draws the labelled blank
 - Their keys `"A"` and `"B"` in `standins.json` take `"omit"`.
 - After filling any of them, rebuild (see Rebuild).
 
-### Before A, B, C or E: build the persona on current main
+### Before A, B, C or E: build the persona from this branch
 
-Everything is measured on a persona built from current `main`, so build it fresh. One shared step:
+Everything is measured on a persona built from this branch's code (`main` as of the handoff), so build it fresh.
+One shared step:
 
 ```bash
 git clone https://github.com/jasonli2446/igneous.git && cd igneous && git checkout handoff
@@ -174,7 +176,7 @@ The answer should name Dana Kimura, Sofia Lindgren and Rafael Ortiz and cite the
 
 **Expected.** A reference run on an earlier build is in `references/agent-sessions/02-lisbon-who-went.md`: 21 tool
 calls, the right three people, every citation correct. It ran before the fix that makes `why_connected` report "who
-checked: its own records" and cite the chat days, so don't reuse it. On current main the agent should say the links
+checked: its own records" and cite the chat days, so don't reuse it. On this branch the agent should say the links
 were settled by the trip's own records.
 
 **Check before you use it.**
@@ -209,8 +211,8 @@ showing:
 7. Save the crop as `assets/standins/B.png`. Light theme, so it sits on the white poster.
 
 **Expected.** `references/ui-tour/25-why-dana-lisbon.png` and `26-why-dana-lisbon-panel-full.png` show the panel on an
-older build. There it cites emails and has no chip. On current main it cites the chat days and shows the chip. If yours
-still cites emails or lacks the chip, the build is stale: rebuild the persona on main.
+older build. There it cites emails and has no chip. On this branch it cites the chat days and shows the chip. If yours
+still cites emails or lacks the chip, the build is stale: rebuild the persona from this branch.
 
 ### C. The trip's name with the model on (optional; `standins.json` → `C_model_name`)
 
@@ -268,13 +270,14 @@ date, commit and machine load, as `api/eval/README.md` does for the others.
 ## Rebuild
 
 You need:
-- Python 3.12 with `fonttools` and `segno` (`python -m venv .venv && .venv/bin/pip install fonttools segno`);
+- Python 3.12 or newer with `fonttools` and `segno`, set up with the uv the repo already uses:
+  `uv venv .venv --python '>=3.12' && uv pip install --python .venv fonttools segno`;
 - Node 22 with Playwright and its Chromium (`npm i playwright && npx playwright install chromium`);
 - for the data, a checkout of Igneous and Postgres as above.
 
 ```bash
 cd poster
-src/make_data.sh ..                 # fresh persona (its own database), data.json, scores, prompts: about 3 min
+src/make_data.sh ..                 # fresh persona (its own database), data.json, scores, prompts: 100 s on 4 cores
 .venv/bin/python src/build.py       # every figure, then out/poster.html
 node src/render.cjs                 # out/poster.pdf (60 × 40 in) and out/poster.png
 ```
