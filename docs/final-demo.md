@@ -66,8 +66,8 @@ What is in them, so you know what to click:
    (for example a stale `figma` entry) shows as one failed "waiting for MCP servers" step at the start of the session.
    Remove or disable it before recording.
 8. **Check it.** `uv run igneous mcp check --database igneous_persona --sources email,fs,takeout,gcal,linkedin,ai_chats,vcard`
-   starts the server as Claude Code does and calls every tool once (add `--paid` to try `ask` and `research`, which
-   cost model calls). It also brings what the tools read into the database's memory, so the first prompt doesn't wait
+   starts the server as Claude Code does, with the settings of the shell you run it in (api/.env, and any IGNEOUS_*
+   variables set there), and calls every tool once (add `--paid` to try `ask` and `research`, which cost model calls). It also brings what the tools read into the database's memory, so the first prompt doesn't wait
    on the disk.
 
 ## 1. What Igneous is (1–1.5 min)
