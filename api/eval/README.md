@@ -415,4 +415,43 @@ What the scale test found:
 
 ## LightRAG on Igneous's graph
 
-`lightrag_demo.py` loads `igneous export lightrag` into LightRAG and answers a question from it; see its docstring.
+`lightrag_demo.py` loads `igneous export lightrag` into LightRAG 1.5.7 (`insert_custom_kg`, with Igneous's own
+embedding model) and asks it a question. LightRAG reads the question's keywords and writes its answer through
+`igneous.llm.complete`: two calls, each answer cached, so the same question on the same export asks nothing again.
+`--load-only` checks the load alone, and `--context-only --keyword NAME` prints what LightRAG retrieves, with no call.
+
+```bash
+cd api
+export IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_persona
+IGNEOUS_LLM_SOURCES=email,fs,takeout,linkedin,ai_chats IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true \
+  uv run igneous export lightrag ../data/persona_kg.json
+uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/persona_kg.json "Who worked on Heron?"
+```
+
+Measured 2026-12-03 at commit `29c3bc5`, on copies of the persona (built without the model) and of the Enron demo
+(built without extraction), with the Claude API's `claude-sonnet-5-5`. The export timings are the median of three runs
+of `export` on a 4-core Xeon at 2.1 GHz, under a load average near 7 from other builds.
+
+| | The persona | The Enron demo |
+|---|---|---|
+| Opted in | `email,fs,takeout,linkedin,ai_chats`, local files too | `email` |
+| Export | 85 chunks; 71 entities (41 people, 12 organizations, 18 projects); 96 relationships; 0.24 s | 37 chunks; 41 entities; 38 relationships; 0.04 s |
+| Load | No model call | No model call |
+
+Each question made two model calls, and loading made none:
+
+- **Who worked on Heron?** (the persona) LightRAG answered Jonah Feld, Alex Chen (Northwind's firmware engineer),
+  Priya Raman and Owen Brandt, citing the Heron chat days their links cite (`takeout_chat:2343`, `:2345`, `:2347`),
+  and added Mira from her LinkedIn profile (`linkedin:3900`), whose internship lists Heron. Right: those four are the
+  people the graph says took part in Heron, as the explorer opens it, and Heron is part of Mira's internship.
+- **What is under Lakeshore University?** (the persona) Its nine classes: CS 341, STAT 315 and ENVS 210 (fall
+  2024), CS 362 and CS 375 (spring 2025), CS 452 and ENVS 410 (fall 2025), CS 481 and PHIL 220 (spring 2026). Then the
+  people who were there, with their roles from their LinkedIn connections (`linkedin:3916`, `:3901`, `:3914`,
+  `:3928`). Right: the nine classes the backbone placed under the university, as the explorer opens it. The classes'
+  facts cite one record each (`email:735` for CS 341).
+- **Who introduced Barry Tycholiz to Phillip Allen?** (the Enron demo) Tiffany Miller, citing `email:976` ("System
+  Development", 2000-12-07). Right: the graph's introduction, read from her mail to the two of them. LightRAG also said
+  the cited record doesn't describe the introduction: a mail's chunk is its subject and body, and an introduction is
+  read from whom the mail went to.
+
+Asked again with the model off, the Enron question was answered from the cache, with no call.

@@ -384,7 +384,7 @@ by default, which means no model call at all; Ask then says to opt a source in (
 
 | What | Where to | When |
 |---|---|---|
-| Prompts: text from the opted-in sources only, names only of what those records name, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, and a build's judgments, with a key and an opted-in source |
+| Prompts: text from the opted-in sources only, names only of what those records name, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, a build's judgments, and the LightRAG demo's questions (`api/eval/lightrag_demo.py`), with a key and an opted-in source |
 | MCP tool answers, under the same rule | The model your MCP client runs | When an agent calls a tool |
 | Read-only requests, with your token | Google, GitHub, and a calendar feed's host | When you sync that source |
 | Downloads | Hugging Face (the embedding and reranking models, once); Carnegie Mellon (the Enron corpus, `make enron`); the npm registry (Next.js checking for a newer version of itself) | Once, or when the web app starts |
@@ -590,40 +590,55 @@ about what it can see (what the opted-in records name), and never that two peopl
 ## LightRAG export
 
 `igneous export lightrag FILE` writes the graph as LightRAG's custom knowledge graph, which LightRAG loads with
-`insert_custom_kg` instead of extracting entities of its own. It carries what the graph knows, each fact citing its own
-evidence: the people and organizations messages mention and the topics they are about, life threads and projects,
-group conversations, organizations and schools, who took part in what and what is part of what, introductions,
-commitments and decisions. Hidden nodes, links that were dropped and facts with no record a model may read are left
-out.
+`insert_custom_kg` instead of extracting entities of its own. It holds the graph's facts, each citing a record:
 
-LightRAG sends what it loads to its model, so the export holds only what a hosted model may read
-([What a model may read](#what-a-model-may-read)): text from records in the sources in `IGNEOUS_LLM_SOURCES`, and names
-of what those records name. Use the Enron demo or the persona for anything you share, never personal data.
+- **Entities:** the people (each person once, under all their identities), organizations, projects and life threads the
+  explorer shows, and the topics, commitments and decisions messages state. An organization's own thread is the
+  organization, as the explorer draws it, so what is placed under it is part of it. Messages, events, files and group
+  conversations are evidence, not entities.
+- **Facts:** who took part in what, what is part of what (a class in its school, a role at its company, a project in
+  its role), who worked or studied where, who belongs to what (a LinkedIn connection's company), who introduced whom,
+  which threads are connected, and what a person's messages mention, are about, promise and decide. Each says how many
+  records support it when more than one does.
+- **Left out:** anything hidden or a service, a link the verifier dropped or a pair you rejected, what marketing mail
+  or a notification says, and a fact with no record a model may read.
+
+LightRAG sends what it loads to its model, so the export follows the rule every prompt follows ([What a model may
+read](#what-a-model-may-read)): text only from records in the sources in `IGNEOUS_LLM_SOURCES`, and each entity under
+the name a prompt may use, or not at all. A record is cited by its source and id (`email:412`, which `GET /items/412`
+opens), never by its address, path or handle. Use the Enron demo or the persona for anything you share, never
+personal data.
 
 ```bash
 cd api
 IGNEOUS_LLM_SOURCES=email uv run igneous export lightrag ../data/kg.json
-uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/kg.json --load-only
+uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/kg.json \
+  "Who introduced Barry Tycholiz to Phillip Allen?"
 ```
 
 - Exporting makes no model call and changes nothing in the database. `--limit N` keeps the facts the newest N records
   support, from any source.
-- A fact cites the chunk of its record that holds its quoted span, or else the one that names its two ends. A record
-  that search doesn't index (a LinkedIn profile) is chunked for the export alone.
+- A fact cites one of the records behind it: a stated link's before an inferred one's, the link's own before its
+  other evidence, then the newest. It cites the chunk of that record that holds the fact's quoted span, or else the
+  one that names its two ends. A record search doesn't index (a LinkedIn profile) is chunked for the export alone. The
+  other records behind the fact are counted in its description, not cited.
 - LightRAG keeps one relationship per pair of entities, so the facts about a pair share it: its description says each
-  one, and when they cite different records, it cites a bundle of their excerpts, each with where it came from. Two
-  things with the same name stay apart, each named with its type and id.
+  one, and when they cite different records it cites a bundle of their excerpts, each with its source and id.
+  Namesakes are told apart as `find` tells them apart: Alex Chen (Northwind Robotics) and Alex Chen (Lakeshore
+  University).
 - Loading makes no model call: LightRAG takes the entities and relationships as they are and embeds them on this
-  computer. A question costs LightRAG's calls to the model, for its keywords and its answer. `--context-only`, with the
-  entity to look up named by `--keyword`, shows what it retrieves without any call:
+  computer. A question costs two calls, for its keywords and its answer, through `igneous.llm`, and the answer is
+  cached: the same question on the same export asks nothing again. `--context-only`, with the entity to look up named
+  by `--keyword`, shows what LightRAG retrieves without any call:
 
 ```bash
 uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/kg.json \
-  "Who worked on <project>?" --context-only --keyword "<project>"
+  "Who introduced Barry Tycholiz to Phillip Allen?" --context-only --keyword "Barry Tycholiz"
 ```
 
-`tests/test_lightrag.py` checks the export; run it with LightRAG installed to check LightRAG's own loader and
-retrieval on it too: `uv run --with lightrag-hku==1.5.7 python -m pytest -q tests/test_lightrag.py`.
+`api/eval/README.md` records what LightRAG answered from the persona and the Enron demo. `tests/test_lightrag.py`
+checks the export; run it with LightRAG installed to check LightRAG's own loader and retrieval on it too: `uv run
+--with lightrag-hku==1.5.7 python -m pytest -q tests/test_lightrag.py`.
 
 ## Evaluation
 
@@ -636,6 +651,7 @@ retrieval on it too: `uv run --with lightrag-hku==1.5.7 python -m pytest -q test
 | Entity resolution: 228 pairs labeled by a model, not by hand | Precision 0.955, recall 0.949, F1 **0.952** | 2026-12-02, commit `e3d426d` |
 | The persona's life threads and identities | 14 of 14 threads found, none twice, 12 of 12 placed; identities: precision 1.00, recall 0.96 | 2026-12-02, commit `e3d426d` |
 | Scale: ten Enron mailboxes, 120,139 emails | Built end to end, killed and resumed with the same graph; hybrid search p50 0.46 s; Ask's evidence 0.843 | 2026-12-02 (`api/eval/results/2026-12-02-scale*.json`) |
+| LightRAG answering from the export: who worked on a project and what is under an organization (the persona), who introduced two people (the Enron demo) | 3 of 3 right, each citing records; no model call to load, two per question | 2026-12-03, commit `29c3bc5` |
 
 Ask's answers as it ships now haven't been graded: that needs the model key.
 

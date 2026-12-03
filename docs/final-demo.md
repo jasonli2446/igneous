@@ -218,9 +218,9 @@ in a fresh session before recording: times depend on the model and on the warm c
   (`api/eval/README.md`: hybrid recall@10 0.81 vs 0.41 lexical; Ask cited the gold source on 87% of answerable
   questions; entity resolution P 0.95 / R 0.93, never on a name alone).
 - **Other engines:** `igneous export lightrag` gives LightRAG the graph to answer from, with nothing extracted again:
-  loading it makes no model call. It carries the projects, organizations, who took part in what, what is under what
-  and the introductions, each with the record it cites, so LightRAG can say who worked on a project or what is under an
-  organization.
+  loading it makes no model call. It carries the people, projects and organizations, who took part in what, what is
+  under what and the introductions, each fact citing a record, so LightRAG answers "Who worked on Heron?" and "What is
+  under Lakeshore University?" as the explorer would (`api/eval/README.md`).
 - **Privacy:** local, read-only, per-source opt-in before any model sees content, secrets encrypted or git-ignored.
   The MCP server shares only what is opted in, and writes only when you let it: each fact an agent adds carries its
   name and is removed in one click. The demo's data is invented.
