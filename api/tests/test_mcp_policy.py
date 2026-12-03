@@ -328,7 +328,7 @@ def test_ask_without_the_model_fails_with_the_reason(graph, monkeypatch):
 
     monkeypatch.setattr(settings, "reranker_enabled", False)
     monkeypatch.setattr(llm, "structured", unavailable)
-    assert "no Bedrock key" in failure("ask", question="Atlas next steps?")
+    assert "no model key" in failure("ask", question="Atlas next steps?")
 
 
 def test_tools_read_through_sessions_that_refuse_writes(graph):

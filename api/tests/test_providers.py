@@ -125,7 +125,7 @@ def test_failures_are_explicit_provider_errors(bedrock, outcome, error, words):
 def test_no_token_or_the_kill_switch_is_llm_disabled(monkeypatch):
     monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
     monkeypatch.setattr(providers.settings, "llm_enabled", True)
-    with pytest.raises(LLMDisabled, match="no Bedrock key"):
+    with pytest.raises(LLMDisabled, match="no model key"):
         BedrockProvider(SONNET, 2).chat([{"role": "user", "content": "U"}])
     monkeypatch.setattr(providers.settings, "llm_enabled", False)
     with pytest.raises(LLMDisabled, match="IGNEOUS_LLM_ENABLED"):
@@ -243,9 +243,29 @@ def test_unavailable_says_why_no_hosted_call_can_be_made(monkeypatch):
     assert "IGNEOUS_LLM_ENABLED" in providers.unavailable()
     monkeypatch.setattr(providers.settings, "llm_enabled", True)
     monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
-    assert "no Bedrock key" in providers.unavailable()
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert "no model key" in providers.unavailable()
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "dummy-not-a-real-token")
     assert providers.unavailable() is None and llm.unavailable is providers.unavailable
+
+
+def test_the_claude_api_stands_in_when_there_is_no_bedrock_key(bedrock, monkeypatch):
+    """With only ANTHROPIC_API_KEY set, hosted calls go to the Claude API, under its ids for the same models; a Bedrock
+    key, when there is one, wins."""
+    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy-not-a-real-key")
+    assert providers.unavailable() is None and llm.model_status()["configured"] is True
+    client = BedrockProvider(SONNET, max_retries=2)._client()
+    assert type(client) is anthropic.Anthropic and client.max_retries == 2
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "dummy-not-a-real-token")
+    assert type(BedrockProvider(SONNET, max_retries=2)._client()) is anthropic.AnthropicBedrock
+    assert providers.api_model(SONNET) == "claude-sonnet-5-5"
+    assert providers.api_model("us.anthropic.claude-haiku-4-5-20251001-v1:0") == "claude-haiku-4-5-20251001"
+    assert providers.api_model("claude-sonnet-5-5") == "claude-sonnet-5-5"
+    sent = bedrock.connect(_reply("ok")).sent
+    bedrock._direct = True
+    bedrock.chat([{"role": "user", "content": "U"}])
+    assert sent[0]["model"] == "claude-sonnet-5-5"
 
 
 def test_the_key_comes_from_the_environment_else_from_what_connect_saved(monkeypatch):
