@@ -509,9 +509,14 @@ def ask_suggestions(s: Session = Depends(get_session)):
 @app.get("/timeline")
 def relationship_timeline(a: int = Query(..., ge=1), b: int | None = Query(None, ge=1),
                           limit: int = Query(50, ge=1, le=200), s: Session = Depends(get_session)):
-    """Dated links between two nodes, or one node's dated activity, newest first: graph metadata and source item ids,
-    never record text (igneous/timeline.py). 404 for an unknown node."""
-    return timeline(s, a=a, b=b, limit=limit)
+    """One node's dated activity, or its history with b, newest first: an entry per counterpart and record, with every
+    link between them; with b, the links between the two and the records both are on (igneous/timeline.py). Graph
+    metadata and source item ids, never record text. 404 for an unknown node, 422 when a and b are one (two
+    identities of one person, or an organization and its own thread)."""
+    try:
+        return timeline(s, a=a, b=b, limit=limit)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
 
 
 @app.get("/graph/version")

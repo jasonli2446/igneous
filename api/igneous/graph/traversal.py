@@ -412,7 +412,7 @@ def _shared(s: Session, focus: Iterable[int], people: Iterable[int]) -> dict[tup
 # Why two things are linked.
 # ---------------------------------------------------------------------------------------------------------------
 
-def _as_drawn(s: Session, node: dict) -> tuple[list[int], dict[int, int]]:
+def as_drawn(s: Session, node: dict) -> tuple[list[int], dict[int, int]]:
     """The nodes a node is, as the explorer draws it, and {stand-in: the node} for those it draws as the node: a person
     is all of their identities, and an organization that stands for a thread (graph/backbone.py) is that thread too,
     since what is placed under the organization hangs on its thread."""
@@ -430,7 +430,7 @@ def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | 
     thread too (a thread the backbone placed under it is linked to its thread); a phone number reads as its contact
     (`named`, `names` by default). Raises identity.NotFound, and ValueError when a and b are one identity."""
     na, nb = identity.node(s, a), identity.node(s, b)
-    (ids_a, alias_a), (ids_b, alias_b) = _as_drawn(s, na), _as_drawn(s, nb)
+    (ids_a, alias_a), (ids_b, alias_b) = as_drawn(s, na), as_drawn(s, nb)
     if na["id"] == nb["id"] or set(ids_a) & set(ids_b):
         raise ValueError("Those are the same node: pick two different things.")
     named = names(s) if named is None else named
@@ -1144,13 +1144,32 @@ def _own_content(s: Session, node: int) -> list[int]:
             + earned_cut([(i, float(w)) for i, w in docs], hi=4))
 
 
+def _part_of(s: Session, node: int) -> list[tuple[int, int]]:
+    """(parent, the parent as drawn) for each project or organization `node` has a PART_OF link to, none you rejected:
+    an organization's own thread is drawn as the organization (graph/backbone.py)."""
+    return [(p, drawn) for p, drawn in s.execute(text("""
+        SELECT DISTINCT p.id, CASE WHEN p.type = 'Project' AND p.props ? 'org' THEN (p.props->>'org')::bigint ELSE p.id END
+        FROM edges e JOIN nodes p ON p.id = e.dst
+        WHERE e.src = :n AND e.type = 'PART_OF' AND p.type IN ('Project', 'Organization')
+          AND COALESCE(e.props->>'verdict', '') <> 'drop'
+        ORDER BY 2, 1"""), {"n": node}).all()]
+
+
+def parents(s: Session, node: int) -> list[int]:
+    """What `node` is part of, as the explorer draws it: the projects and organizations it has a PART_OF link to (an
+    organization's own thread as the organization), none you rejected."""
+    return list(dict.fromkeys(drawn for _p, drawn in _part_of(s, node)))
+
+
 def fallback_neighbors(s: Session, node: int, exclude: set[int], k: int) -> list[int]:
     """The node's strongest connections when its own rules found too few: direct links first (a verifier keep or a
     stated link before an unchecked one, then by confidence), then what its records link to (an org's people, a file's
-    conversation). People are identity heads; nothing hidden, no service, no code file, never what it is part of, and
-    never a record that is only a project's evidence (a booking, a search: graph/threads.py `evidence`)."""
+    conversation). People are identity heads; nothing hidden, no service, no code file, never what it is part of (not
+    even through its records: a chat's days are part of its class too), and never a record that is only a project's
+    evidence (a booking, a search: graph/threads.py `evidence`)."""
     if k <= 0:
         return []
+    exclude = exclude | {x for pair in _part_of(s, node) for x in pair}
     ntype = s.execute(text("SELECT type FROM nodes WHERE id = :n"), {"n": node}).scalar()
     rows = s.execute(text(f"""
         WITH links AS (
@@ -1208,9 +1227,11 @@ def fallback_neighbors(s: Session, node: int, exclude: set[int], k: int) -> list
 
 def expand(s: Session, seed: int | None, node: int, visible_ids: list[int], k: int = 6) -> dict:
     """Reveal `node`'s top connections that aren't on screen (`visible_ids`) yet. A person reveals their strongest
-    people, group chats, projects, events and files; a project or org what it is made of (see `children`); a group or
-    event who takes part in it. Each new node hangs off `node`, with what is part of what and the ties among what is on
-    screen. Raises identity.NotFound for an unknown node or seed."""
+    people, group chats, projects, events and files; a project or org what it is made of (see `children`); a folder
+    what it holds; a group or event who takes part in it. When those rules find fewer than MIN_SHOWN, the node's
+    nearest connections fill in (`fallback_neighbors`), each marked `nearby`: context, not part of it. Each new node
+    hangs off `node`, with what is part of what and the ties among what is on screen. Raises identity.NotFound for an
+    unknown node or seed."""
     n = identity.node(s, node)
     nid, ntype = n["id"], n["type"]
     head = identity.node(s, seed)["id"] if seed is not None else None
@@ -1235,6 +1256,13 @@ def expand(s: Session, seed: int | None, node: int, visible_ids: list[int], k: i
         # What it's made of, one level down: an umbrella (a lab, an employer) shows its projects; a project shows
         # its people, its main conversations and its key documents. How many is earned (see earned_cut).
         new = [p for p in children(s, nid, ntype) if p not in seen and p != head]
+    elif ntype == "Folder":
+        # What it holds: its folders, then its documents, then its code, at most GROUP_MAX of them.
+        new = [x for x in s.execute(text(f"""
+            SELECT c.id FROM edges e JOIN nodes c ON c.id = e.dst AND c.type IN ('Folder', 'File') AND {visible('c')}
+            WHERE e.src = :n AND e.type = 'CONTAINS'
+            ORDER BY c.type = 'File', c.name ~* :code, c.name, c.id LIMIT :lim
+        """), {"n": nid, "code": CODE_FILE, "lim": GROUP_MAX}).scalars() if x not in seen]
     else:
         # A group or event: every member who takes part (2+ messages or 2% of its messages; everyone when it is
         # small), so a huge list's silent recipients stay out; at most GROUP_MAX of them.
@@ -1258,13 +1286,16 @@ def expand(s: Session, seed: int | None, node: int, visible_ids: list[int], k: i
     # What you or an agent said it is connected to always shows, first.
     new = [*(p for p in _stated_by_someone(s, nid) if p not in seen), *new]
     new = [p for p in dict.fromkeys(new) if p not in (nid, head) and p not in unlinked]
-    # However strict the rules above are for this kind of node, opening it never shows (nearly) nothing.
-    if len(new) < MIN_SHOWN:
-        new += fallback_neighbors(s, nid, seen | set(new) | unlinked | {head}, MIN_SHOWN - len(new))
+    # However strict the rules above are for this kind of node, opening it never shows (nearly) nothing: its nearest
+    # connections fill in, marked as such.
+    nearby = fallback_neighbors(s, nid, seen | set(new) | unlinked | {head}, MIN_SHOWN - len(new))
+    new += nearby
     named = names(s)
     nodes = _nodes(s, new, named)
     for x in nodes:
         x.update(kind="entity", expandable=True, strength=0.5)
+        if x["id"] in nearby:
+            x["nearby"] = True
     new = [x["id"] for x in nodes]
     edges += [drawn(nid, p, "RELATED") for p in new]
     vis = list(dict.fromkeys([*new, *seen, nid]))

@@ -173,11 +173,59 @@ def test_an_introduction_names_its_introducer_only_as_any_name_is(graph):
         (link,) = [x for x in why["direct_links"] if x["type"] == "INTRODUCED"]
         assert (link["says"], link["introducer"]) == ("was introduced to", introducer)
         dated = call("timeline", node_id=g["me"], other_node_id=other)
-        (e,) = [x for x in dated["edges"] if x["type"] == "INTRODUCED"]
+        (e,) = [x for entry in dated["entries"] for x in entry["links"] if x["type"] == "INTRODUCED"]
         assert e["introducer"] == {"id": introducer["node_id"], **({"name": "Sam Shared"} if "name" in introducer else {})}
         if "name" not in introducer:
             assert why["withheld"]["nodes"]["Person"] >= 1 and dated["withheld"]["nodes"]["Person"] >= 1
         assert not [m for m in PRIVATE if m in json.dumps(why) + json.dumps(dated)]
+
+
+def test_open_node_and_timeline_say_what_is_its_own_and_name_only_what_the_opt_in_shares(graph):
+    """`open_node` lists a node's own contents apart from the neighbours it adds for context (`nearby`), never with
+    what it is part of; a thread that is an organization's own records names the organization (`stands_for`) only
+    where an opted-in record does, and the organization names its `own_thread`. A pair's `timeline` holds the records
+    both are on, each with how the other is on it, and counts the ones outside the opt-in."""
+    g = graph
+    with SessionLocal() as s:
+        # A group conversation filed under Atlas, whose mail is part of Atlas too.
+        chat = _node(s, "Thread", "gmail-thread:atlas", "Robotics Lab: Atlas update", {"source": "gmail"})
+        _edge(s, chat, g["atlas"], "PART_OF", "entities")
+        for i in range(4):
+            _edge(s, g["items"][f"g{i}"], chat, "IN_THREAD", item=_source_item(s, g["items"][f"g{i}"]))
+        # The Robotics Lab, named by Sam's mail, stands for Atlas platform; a lab only Pat's texts name, for his trip.
+        lab = _node(s, "Organization", "org:robotics-lab", "Robotics Lab", {"thread": g["platform"]})
+        _edge(s, g["sam"], lab, "WORKED_AT", "organizations", item=_source_item(s, g["items"]["g4"]))
+        hidden = _node(s, "Organization", "org:pat-private-lab", "Pat Private Lab", {"thread": g["pat_only"]})
+        _edge(s, g["pat"], hidden, "WORKED_AT", "organizations", item=_source_item(s, g["items"]["i0"]))
+        for thread, org in ((g["platform"], lab), (g["pat_only"], hidden)):
+            s.execute(text("UPDATE nodes SET props = props || jsonb_build_object('org', :o) WHERE id = :t"),
+                      {"o": org, "t": thread})
+        s.commit()
+    opened = call("open_node", node_id=chat)
+    assert [p["node_id"] for p in opened["part_of"]] == [g["atlas"]]
+    assert [x["node_id"] for x in opened["contains"]] == [g["sam"]]  # its one member; you are never one
+    assert g["atlas"] not in [x["node_id"] for x in opened["contains"] + opened["nearby"]]
+    platform = call("open_node", node_id=g["platform"])
+    assert platform["stands_for"] == {"node_id": lab, "name": "Robotics Lab"}
+    assert call("open_node", node_id=lab)["own_thread"] == {
+        "node_id": g["platform"], "type": "Project", "category": "Projects", "from": "2025-01-15", "to": "2025-09-12",
+        "name": "Atlas platform"}
+    found = {r["node_id"]: r for r in call("find", name="Atlas")["results"]}
+    assert found[g["platform"]]["stands_for"] == {"node_id": lab, "name": "Robotics Lab"}
+    trip = call("open_node", node_id=g["pat_only"])
+    assert trip["stands_for"] == {"node_id": hidden, "name": None} and trip["withheld"]["nodes"]["Organization"] == 1
+    pair = call("timeline", node_id=g["me"], other_node_id=g["sam"])
+    assert [e["counterpart"]["id"] for e in pair["entries"]] == [g["items"][f"g{i}"] for i in reversed(range(8))]
+    assert all([x["type"] for x in e["links"]] == ["RECEIVED"] and [x["type"] for x in e["b_links"]] == [
+        "SENT", "MENTIONS"] for e in pair["entries"])  # Sam sent each, and each mentions him
+    texted = call("timeline", node_id=g["me"], other_node_id=g["pat"])
+    assert texted["entries"] == [] and texted["withheld"]["nodes"] == {"Message": 8}
+    for answer in (opened, platform, trip, pair, texted, call("open_node", node_id=hidden)):
+        assert not [marker for marker in PRIVATE if marker in json.dumps(answer)]
+
+
+def _source_item(s, node: int) -> int:
+    return s.execute(text("SELECT source_item_id FROM nodes WHERE id = :n"), {"n": node}).scalar_one()
 
 
 def test_with_nothing_opted_in_only_structure_and_counts_leave(graph, monkeypatch):

@@ -213,8 +213,8 @@ def commitments(s: Session, status: str = "open", limit: int = 50, node_id: int 
     Scope is applied before the result limit, and merged identities share the same records.
     """
     if node_id is not None:
-        from igneous.timeline import _entity
-        node_id = _entity(s, node_id)["id"]
+        from igneous.graph import identity
+        node_id = identity.node(s, node_id)["id"]  # a person as their identity head
     rows = s.execute(text("""
         WITH scope AS (
             SELECT CAST(:node_id AS bigint) AS id WHERE CAST(:node_id AS bigint) IS NOT NULL
