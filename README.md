@@ -389,7 +389,7 @@ by default, which means no model call at all; Ask then says to opt a source in (
 
 | What | Where to | When |
 |---|---|---|
-| Prompts: text from the opted-in sources only, names only of what those records name, an address or number only when they carry it, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, a build's judgments, and the LightRAG demo's questions (`api/eval/lightrag_demo.py`), with a key and an opted-in source |
+| Prompts: text from the opted-in sources only, names only of what those records name, an address or number only when they carry it, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, a build's judgments, the LightRAG demo's questions (`api/eval/lightrag_demo.py`), and the eval's model-made labels and grades (`api/eval/make_gold.py`, `er_labels.py`'s draft and review, `grade_ab.py`, only with every source of the database opted in), with a key and an opted-in source |
 | MCP tool answers, under the same rule | The model your MCP client runs | When an agent calls a tool |
 | Read-only requests, with your token | Google, GitHub, and a calendar feed's host | When you sync that source |
 | Downloads | Hugging Face (the embedding and reranking models, once); Carnegie Mellon (the Enron corpus, `make enron`); the npm registry (Next.js checking for a newer version of itself) | Once, or when the web app starts |
@@ -655,14 +655,13 @@ checks the export; run it with LightRAG installed to check LightRAG's own loader
 
 | What | Result | Measured |
 |---|---|---|
-| Ask's evidence: the share of 70 answerable gold questions (on six Enron mailboxes) with a gold email among the passages Ask shows the model | **0.886** with hybrid search, the graph and the cross-encoder; 0.771 with dense search alone | 2026-11-23, commit `877e045` |
-| Ask's answers citing a gold email, same questions | 0.871 against 0.743 for dense search alone; hard multi-hop questions 5 of 5 against 0 of 5. This was an earlier Ask: 12 passages, no cross-encoder | 2026-10-18, commit `3478204` |
-| Entity resolution: 228 pairs labeled by a model, not by hand | Precision 0.955, recall 0.949, F1 **0.952** | 2026-12-02, commit `e3d426d` |
+| Ask's evidence: the share of 70 answerable gold questions (on six Enron mailboxes) with a gold email among the passages Ask shows the model | **0.914** with hybrid search, the graph and the cross-encoder; 0.871 without the cross-encoder; 0.800 with dense search alone | 2026-12-03, commit `35df7ac` (the same passages at `5cd0095`) |
+| Ask's answers citing a gold email, same questions | **0.857** against 0.743 for dense search alone, 0.786 without the cross-encoder; hard multi-hop questions 4 of 5 against 0 of 5. Graded blind by a model (Claude Opus 5.5), not a person: against dense search alone 11 answers better, 8 worse, 63 ties; all 5 hard multi-hop better | 2026-12-03, commit `35df7ac` |
+| Entity resolution: 228 pairs labeled by a model, not by hand | Precision 0.955, recall 0.949, F1 **0.952** | 2026-12-03, commit `5cd0095` |
 | The persona's life threads and identities | 14 of 14 threads found, none twice, 12 of 12 placed; identities: precision 1.00, recall 0.96 | 2026-12-02, commit `e3d426d` |
-| Scale: ten Enron mailboxes, 120,139 emails | Built end to end, killed and resumed with the same graph; hybrid search p50 0.46 s; Ask's evidence 0.843 | 2026-12-02 (`api/eval/results/2026-12-02-scale*.json`) |
+| Scale: ten Enron mailboxes, 120,139 emails | Built end to end, killed and resumed with the same graph; hybrid search p50 0.46 s; Ask's evidence 0.843; the derived graph rebuilt with the model off in 45.2 s, 43.6 s with nothing new (median of three) | 2026-12-02 (`api/eval/results/2026-12-02-scale*.json`); rebuilds 2026-12-03, commit `5cd0095` |
+| The explorer, in software rendering (no GPU): the largest view every click on the opening view reaches, and each click's latency | The student: 84 nodes at 33.8 fps, clicks 0.53 s at p95. Scale, centred on the person with the most mail: 103 nodes and 813 links at 4.7 fps, clicks 1.47 s at p95. The explorer draws bounded views, never 10k nodes | 2026-12-03, commit `5cd0095` |
 | LightRAG answering from the export: who worked on a project and what is under an organization (the persona), who introduced two people (the Enron demo) | 3 of 3 right, each citing records; no model call to load, two per question | 2026-12-03, commit `2ce0fcb` |
-
-Ask's answers as it ships now haven't been graded: that needs the model key.
 
 ## Troubleshooting
 

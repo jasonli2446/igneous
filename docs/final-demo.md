@@ -220,8 +220,9 @@ prompts 1 to 6, 8 and 9 each answered in 6 to 11 seconds for $0.01 to $0.07, and
   permanent, undoable and teach it; high-volume checks run on a cheap model, merges and naming on a stronger one.
 - **Eval:** the persona is also a gold set (`api/eval/persona_eval.py`: its threads, the identities that are one
   person, and Ask questions with their records), and the Enron baseline measures Ask and entity resolution at scale
-  (`api/eval/README.md`: hybrid recall@10 0.81 vs 0.41 lexical; Ask cited the gold source on 87% of answerable
-  questions; entity resolution P 0.95 / R 0.93, never on a name alone).
+  (`api/eval/README.md`: hybrid recall@10 0.84 vs 0.40 lexical; Ask cited the gold email on 86% of answerable
+  questions against 74% for dense search alone, and on 4 of the 5 that only a reply link answers against none;
+  entity resolution P 0.95 / R 0.93, never on a name alone).
 - **Other engines:** `igneous export lightrag` gives LightRAG the graph to answer from, with nothing extracted again:
   loading it makes no model call. It carries the people, projects and organizations, who took part in what, what is
   under what and the introductions, each fact citing a record, so LightRAG answers "Who worked on Heron?" and "What is
