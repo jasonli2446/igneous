@@ -1,7 +1,8 @@
 """The verifier judges each claim as it is made, on its evidence: an introduction names its introducer, a
 group chat or a class is judged with its own records, only the verdicts the model gave are stored, a changed prompt
 judges again, and a link its record settles (a chat member, an attendee) needs no model. An unsure link is asked once
-more of the strong model, and becomes a suggestion whose answer is a label."""
+more of the strong model, and becomes a suggestion whose answer is a label. Whether two identities are one person is
+the strong model's to judge, on what ties them."""
 import json
 import re
 from datetime import UTC, datetime, timedelta
@@ -273,6 +274,41 @@ def test_a_split_you_made_teaches_the_identity_judge(db, monkeypatch):
     assert "- Pat Doe -> Pat Doe: drop (you said they are not the same person)" in prompt
     assert "- Kim Ro -> Kim Ro: keep (you said they are the same person)" in prompt
     assert "A: " in prompt and "sam@a.test" in prompt  # the pair being judged
+
+
+def test_a_same_person_link_is_judged_by_the_strong_model_on_what_ties_the_two(db, monkeypatch):
+    """Sam's work and home addresses: whether they are one person is the strong model's to judge (its drop keeps them
+    apart through any others), from each one's mail and how it signs, and what the two have in common (a
+    correspondent, a record the home address sent the work one, a subject), under instructions that drop the link
+    only on records that show two people."""
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    work, home = (node(db, "Person", key, "Sam Lee") for key in ("sam@work.test", "sam.lee@home.test"))
+    ana, bo = (node(db, "Person", f"{n.lower()}@x.test", f"{n} Ames") for n in ("Ana", "Bo"))
+    mail(db, "w1", work, [ana, bo, me], "Budget review", "Numbers attached.\n\nSam Lee\nFinance, Work Co", T0)
+    mail(db, "w2", ana, [work], "Re: Budget review", "Thanks, Sam.", T0 + timedelta(days=1))
+    mail(db, "h1", home, [ana, work], "Budget review", "One more number from home.\nSam\n\n> Numbers attached.",
+         T0 + timedelta(days=40))
+    link = edge(db, work, home, "SAME_AS", "er")
+    judge = Judge()
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None)
+    [(system, prompt, model)] = judge.calls
+    assert model is None  # the strong model, from the start
+    assert "Drop only when the records show two people" in system and "Be strict" not in system
+    assert ("A: 'Sam Lee' (sam@work.test): 1 sent, 2 received, 2025-09 to 2025-10; writes with 2 people: Ana Ames "
+            "(2), Bo Ames (1); subjects: Budget review (3); signs its mail \"...Numbers attached. Sam Lee Finance, "
+            "Work Co\"\nB: 'Sam Lee' (sam.lee@home.test): 1 sent, 0 received, 2025-10; writes with 1 person: Ana Ames "
+            "(1); subjects: Budget review; signs its mail \"...One more number from home. Sam\"\n"
+            "In common: 1 correspondent (Ana Ames); 1 record both are on (A wrote to B on 0, B to A on 1); 1 subject "
+            "(Budget review)") in prompt
+    assert verdicts(db) == {("Person:sam@work.test", "Person:sam.lee@home.test"): ("keep", "model", "strong")}
+    judge.answer = lambda i, model: ("drop", 0.9)
+    mail(db, "h2", home, [bo], "Lunch", "Lunch Friday?", T0 + timedelta(days=41))  # new evidence: judged again
+    verify.run(db, log=None)
+    assert [m for _s, _p, m in judge.calls[1:]] == [None]
+    assert verdicts(db)[("Person:sam@work.test", "Person:sam.lee@home.test")] == ("drop", "model", "strong")
+    assert db.execute(text("SELECT count(*) FROM edges_dropped WHERE id = :e"), {"e": link}).scalar() == 1
 
 
 def test_a_correction_keeps_the_verdict_it_replaced_and_the_labels_score_each_stage(db, intros, monkeypatch):

@@ -14,8 +14,16 @@ on a link to an organization by a key another organization has now is that organ
 `rekeyed`), and of two verdicts on one link, yours wins. Edges of one claim go to the model BATCH to a call,
 IGNEOUS_LLM_WORKERS calls at a time, the links people see first, within BUDGET calls a run. Each batch is stored the
 moment the model answers, in a transaction of its own, so a rebuild that fails later loses its graph write but never a
-paid judgment. Only the verdicts the model returned are stored; an edge it left out is asked again next run. An
-'unsure' from the cheap model is asked once more of the strong model, once per evidence change.
+paid judgment. Only the verdicts the model returned are stored; an edge it left out is asked again next run. The cheap
+model judges every claim but one, and its 'unsure' is asked once more of the strong model, once per evidence change.
+Whether two identities are one person is the strong model's to judge from the start (`_judge`): its drop keeps them
+apart through any others (graph/resolve.py), and the cheap model misjudges it both ways.
+
+"Same person?" is judged on what ties two identities, not on how alike they look: one person's addresses (work and
+personal, old and new, an alias seen once on a mailing) differ in correspondents, subjects and amount of mail, and
+seldom share a record. The judge reads each identity on its own (its mail, when, with whom, about what) and then what
+the two have in common (the people both write with, the records both are on and which way they went, the subjects both
+have), and drops the link only when the records show two people.
 
 Some links need no model: a person in a thread's own group chat, at its events, or working on its shared files took
 part in it (the record lists them), so those links (props.direct) get a settled 'keep' (source 'evidence') whether or
@@ -28,8 +36,9 @@ end was folded into since (a folder's Project that joined the thread it is about
 verifier dropped moves to `edges_dropped` (one row per natural key, deleted with its verdict), and every other verdict
 rides on its link (props.verdict, reason, confidence, verified_by), where the explorer reads it.
 
-The judge reads only what may reach a model (igneous/llm.py): evidence from opted-in sources, and only edges
-whose two ends a prompt may name. An edge it may see no evidence for is left as it is.
+The judge reads only what may reach a model (igneous/llm.py): evidence from opted-in sources, only edges whose two
+ends a prompt may name, and an identity's key (an address, a number, a profile) only when a record from an opted-in
+source carries it, else what kind of key it is. An edge it may see no evidence for is left as it is.
 """
 import hashlib
 import json
@@ -63,8 +72,7 @@ CLAIMS = {
                                             "itself, like a notice or a confirmation for it, or a search or a page "
                                             "about it. A record that only shares a word with it is NOT",
     ("WORKED_AT", "organizations"): "this person worked at / was a member of this organization",
-    ("SAME_AS", "er"): "these two identities are the same human (judge from each one's name, identifier, who it "
-                       "talks with and its topics; two addresses of one person rarely share messages)",
+    ("SAME_AS", "er"): "these two identities (addresses, numbers or profiles) are the same human",
     ("INTRODUCED", "relationship-history"): "A and B were introduced to each other by the introducer named with the "
                                             "edge: the introducer wrote to both of them together, and A and B had not "
                                             "talked before",
@@ -80,6 +88,30 @@ SNIPPET = 280
 BATCH = 12          # edges judged per model call (same claim)
 BUDGET = 400        # model calls per run (cheap and strong); the rest wait for the next run
 EXAMPLES = 4        # your past corrections shown as examples per call
+PEOPLE = 5          # correspondents named for each identity of a same-person pair, and for the two in common
+SUBJECTS = 4        # subjects named likewise
+MAILING = 10        # recipients beyond which a record is a mailing: it says little about who reads an address on it
+SIGNED = 160        # characters of the end of an identity's own words in its latest mail: how it signs
+
+# How the judge decides a claim: a link the records don't show is wrong...
+STRICT = ("For each edge decide from the evidence alone: keep (the records show it), drop (they don't: e.g. only a "
+          "passing mention, a mass mailing, a coincidence of names), or unsure. Give a confidence 0-1 and one short "
+          "reason a person would understand, naming the records ('3 emails with them planning the trip', 'only on a "
+          "40-person club newsletter'). Be strict: a relationship the records don't show is a drop.")
+# ...except that one person's two addresses seldom show it, so "not the same person" needs records that show two.
+SAME_PERSON = ("For each edge decide from the evidence alone, knowing that one person's addresses rarely look alike: "
+               "a work and a personal address, an old and a new one, or an alias seen once on a mailing differ in "
+               "correspondents, subjects, dates and amount of mail, and seldom share a message. Such differences, and "
+               "records too thin to show much, are never a reason to drop. Keep when their names can be one person's "
+               "(the same name, a nickname or short form in any language, an initial for a name) and something ties "
+               "them: correspondents or subjects in common, mail between the two, one answering mail that went to the "
+               "other, the same signature, or the same name at one organization. Drop only when the records show two "
+               "people: names that can't be one person's (different first names that aren't forms of one name, "
+               "different middle initials or generational suffixes), the two signing their own mail as different "
+               "people (other names, roles or places), two addresses each busy over the same months with circles that "
+               "never meet, or one of them a shared or role mailbox rather than a person. Otherwise answer unsure. "
+               "Give a confidence 0-1 and one short reason a person would understand, naming what decided it ('the "
+               "same name at one company, 3 correspondents in common', 'different middle initials').")
 
 
 def claim_of(edge: dict) -> tuple:
@@ -100,13 +132,10 @@ def claim_of(edge: dict) -> tuple:
 def system(claim: tuple) -> str:
     """The judge's instructions for one claim."""
     return ("You check relationships in someone's personal knowledge graph against the records that support them. "
-            f"Claim for every edge below: A -> B means {CLAIMS[claim]}. For each edge decide from the evidence "
-            "alone: keep (the records show it), drop (they don't: e.g. only a passing mention, a mass mailing, a "
-            "coincidence of names), or unsure. Give a confidence 0-1 and one short reason a person would "
-            "understand, naming the records ('3 emails with them planning the trip', 'only on a 40-person club "
-            "newsletter'). Be strict: a relationship the records don't show is a drop. When an edge says more "
-            "records are in sources not shared with you and the records shown don't settle it, answer unsure. "
-            "Answer for every edge, by its number.")
+            f"Claim for every edge below: A -> B means {CLAIMS[claim]}. "
+            f"{SAME_PERSON if claim[0] == 'SAME_AS' else STRICT} When an edge says more records are in sources not "
+            "shared with you and the records shown don't settle it, answer unsure. Answer for every edge, by its "
+            "number.")
 
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["edges"], "properties": {"edges": {
@@ -136,42 +165,178 @@ def _edges(s: Session) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def _id(s: Session, natural: str) -> int | None:
-    return s.execute(text("SELECT id FROM nodes WHERE type || ':' || key = :k"), {"k": natural}).scalar()
+_REPLY = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.I)
+# Where a message's own words end: a quoted reply or forward, or a disclaimer.
+_QUOTED = re.compile(r"^\s*(>|from:|-{2,}\s*(original|forwarded)|-{5,}|_{5,}|\*{5,})|wrote:\s*$", re.I | re.M)
 
 
-def _profile(s: Session, natural: str, sources: frozenset[str]) -> str:
-    """For "same person?": what one identity looks like on its own (name, address or number, who it talks to,
-    what about), from opted-in sources. Two addresses of one human rarely share messages, so shared items are
-    the wrong evidence. Only names a prompt may use (llm.nameable)."""
+def _subject(title: str) -> str:
+    """A record's subject without its reply and forward prefixes, so a thread's messages read as one subject."""
+    return re.sub(r"\s+", " ", _REPLY.sub("", title)).strip()
+
+
+def _signed(body: str) -> str:
+    """The end of a message's own words, where its writer signs: what comes before any quoted reply, forward or
+    disclaimer, its last SIGNED characters."""
+    end = _QUOTED.search(body)
+    return re.sub(r"\s+", " ", body[:end.start()] if end else body).strip()[-SIGNED:]
+
+
+def _records(s: Session, nid: int, sources: frozenset[str]) -> dict:
+    """What one identity's opted-in records show of it: each record it sent, received or attended (role, when, subject,
+    recipients), how its latest mail ends (`_signed`), and the people it exchanged them with (the recipients of what it
+    sent, the sender of what it received, the others at its events), each as their identity head with how many
+    records they share. A service is no correspondent."""
+    rows = s.execute(text("""
+        SELECT r.m, r.role, si.occurred_at, coalesce(si.title, '') AS title,
+               (SELECT count(*) FROM edges x WHERE x.src = r.m AND x.type = 'RECEIVED') AS recipients
+        FROM (SELECT dst AS m, 'sent' AS role FROM edges WHERE src = :i AND type = 'SENT'
+              UNION SELECT src, 'received' FROM edges WHERE dst = :i AND type = 'RECEIVED'
+              UNION SELECT dst, 'attended' FROM edges WHERE src = :i AND type = 'ATTENDED') r
+        JOIN nodes mn ON mn.id = r.m JOIN source_items si ON si.id = mn.source_item_id
+        WHERE si.source = ANY(CAST(:src AS text[]))
+        ORDER BY r.m, r.role
+    """), {"i": nid, "src": sorted(sources)}).mappings().all()
+    by_role = {role: [r["m"] for r in rows if r["role"] == role] for role in ("sent", "received", "attended")}
+    peers = dict(s.execute(text("""
+        WITH p AS (SELECT dst AS p, src AS m FROM edges WHERE src = ANY(CAST(:sent AS bigint[])) AND type = 'RECEIVED'
+                   UNION SELECT src, dst FROM edges WHERE dst = ANY(CAST(:received AS bigint[])) AND type = 'SENT'
+                   UNION SELECT src, dst FROM edges WHERE dst = ANY(CAST(:attended AS bigint[])) AND type = 'ATTENDED')
+        SELECT COALESCE(c.canonical_id, p.p), count(DISTINCT p.m) FROM p JOIN nodes pn ON pn.id = p.p
+        LEFT JOIN canonical c ON c.node_id = p.p
+        WHERE pn.type = 'Person' AND p.p <> :i AND COALESCE(pn.props->>'kind', '') <> 'service'
+        GROUP BY 1
+    """), {"i": nid, **by_role}).all()) if rows else {}
+    bodies = s.execute(text("""
+        SELECT si.body_text FROM nodes m JOIN source_items si ON si.id = m.source_item_id
+        WHERE m.id = ANY(CAST(:sent AS bigint[])) AND coalesce(si.body_text, '') <> ''
+        ORDER BY si.occurred_at DESC NULLS LAST, si.id DESC LIMIT 3
+    """), {"sent": by_role["sent"]}).scalars().all() if by_role["sent"] else []
+    return {"records": [dict(r) for r in rows], "peers": peers, "signed": [end for end in map(_signed, bodies) if end]}
+
+
+def _signs(ends: list[str], name: str) -> str:
+    """How an identity signs: the first of its latest mail's ends that names it (a word of its name), since mail it
+    sends with someone else's words (a forward, an assistant's note for another) shows nothing of who it is."""
+    words = [w for w in re.findall(r"[a-z]+", name.lower()) if len(w) > 2]
+    return next((end for end in ends if any(re.search(rf"\b{w}\b", end.lower()) for w in words)), "")
+
+
+def _identifier(s: Session, nid: int, key: str, sources: frozenset[str]) -> str:
+    """An identity's key (an address, a number, a profile) as a prompt may give it: itself when a record from an
+    opted-in source carries it (the records the spine built the identity from), else only what kind of key it is, with
+    an address's domain when an opted-in record carries an address there."""
+    src = sorted(sources)
+    carried = s.execute(text("""
+        SELECT EXISTS (SELECT 1 FROM spine_node_support x JOIN source_items si ON si.id = x.source_item_id
+                       WHERE x.node_id = :n AND si.source = ANY(CAST(:src AS text[])))"""),
+                        {"n": nid, "src": src}).scalar()
+    if carried:
+        return key
+    if "@" in key:
+        at = "@" + key.rsplit("@", 1)[1]
+        domain = s.execute(text("""
+            SELECT EXISTS (SELECT 1 FROM nodes p JOIN spine_node_support x ON x.node_id = p.id
+                           JOIN source_items si ON si.id = x.source_item_id
+                           WHERE p.type = 'Person' AND right(p.key, length(:at)) = :at
+                             AND si.source = ANY(CAST(:src AS text[])))"""), {"at": at, "src": src}).scalar()
+        return f"an address at {at[1:]}" if domain else "an email address"
+    kinds = {"linkedin": "a LinkedIn profile", "github": "a GitHub account", "name": "a name found in a record's text"}
+    if ":" in key and key.split(":", 1)[0] in kinds:
+        return kinds[key.split(":", 1)[0]]
+    return "a phone number" if re.fullmatch(r"\+?\d[\d\s().-]{5,}", key) else "a chat handle"
+
+
+def _count(n: int, thing: str) -> str:
+    return f"{n} {thing}" if n == 1 else f"{n} {thing}s"
+
+
+def _side(s: Session, nid: int, info: dict, names: dict[int, str], apart: set[int], sources: frozenset[str]) -> str:
+    """One identity of a same-person pair on its own: its name, its key as a prompt may give it, how much of its mail
+    the judge can see and when, who it writes with most, about what, and how it signs. Only names a prompt may use
+    (llm.nameable), and a contact card is said to name it only when the card is in an opted-in source."""
+    from igneous.graph.spine import RANK_CARD
+
+    key, card, unseen = s.execute(text("""
+        SELECT n.key,
+               COALESCE(n.props->>'named_by', '') = 'contacts' AND EXISTS (
+                   SELECT 1 FROM spine_node_support x JOIN source_items si ON si.id = x.source_item_id
+                   WHERE x.node_id = n.id AND x.rank = :card AND x.name = n.name
+                     AND si.source = ANY(CAST(:src AS text[]))),
+               EXISTS (SELECT 1 FROM spine_node_support x JOIN source_items si ON si.id = x.source_item_id
+                       WHERE x.node_id = n.id AND NOT (si.source = ANY(CAST(:src AS text[]))))
+        FROM nodes n WHERE n.id = :n"""), {"n": nid, "card": RANK_CARD, "src": sorted(sources)}).one()
+    head = (f"'{names.get(nid, '(not shared)')}'{' named by your contact card' if card else ''} "
+            f"({_identifier(s, nid, key, sources)}): ")
+    elsewhere = "; more of its records are in sources not shared with you" if unseen else ""
+    records = info["records"]
+    if not records:
+        return head + "no records shared with you" + elsewhere
+    received = [r for r in records if r["role"] == "received"]
+    mailings = sum(r["recipients"] > MAILING for r in received)
+    attended = sum(r["role"] == "attended" for r in records)
+    months = sorted(when.day(r["occurred_at"])[:7] for r in records if r["occurred_at"])
+    many = "all" if mailings == len(received) else str(mailings)
+    parts = [f"{sum(r['role'] == 'sent' for r in records)} sent",
+             f"{len(received)} received" + (f" ({many} to over {MAILING} people)" if mailings else "")]
+    parts += [_count(attended, "event")] if attended else []
+    parts += [months[0] + (f" to {months[-1]}" if months[-1] != months[0] else "")] if months else []
+    peers = sorted(((p, c) for p, c in info["peers"].items() if p not in apart), key=lambda pc: (-pc[1], pc[0]))
+    named = [f"{names[p]} ({c})" for p, c in peers if p in names][:PEOPLE]
+    subjects: dict[str, list[float]] = {}  # the most frequent first, then the latest
+    for r in records:
+        if subject := _subject(r["title"]):
+            subjects.setdefault(subject, []).append(r["occurred_at"].timestamp() if r["occurred_at"] else 0.0)
+    top = sorted(subjects, key=lambda t: (-len(subjects[t]), -max(subjects[t]), t))[:SUBJECTS]
+    return (head + ", ".join(parts) + f"; writes with {'1 person' if len(peers) == 1 else f'{len(peers)} people'}"
+            + (f"{':' if len(peers) <= PEOPLE else ', most often'} {', '.join(named)}" if named else "")
+            + ("; subjects: " + "; ".join(t[:60] + (f" ({len(subjects[t])})" if len(subjects[t]) > 1 else "")
+                                          for t in top) if top else "")
+            + (f"; signs its mail \"...{signs}\"" if (signs := _signs(info["signed"], names.get(nid, ""))) else "")
+            + elsewhere)
+
+
+def _describe_identity(s: Session, edge: dict, sources: frozenset[str]) -> str:
+    """A same-person pair as the judge reads it: each identity on its own (`_side`), then what ties the two: the
+    people both write with (never you, whom everyone in your mail shares, nor the pair's own identities), the records
+    both are on and which way they went between the two, the mail one answered that went to the other, and the
+    subjects both have. Two addresses of one human seldom share a record, so these are counted, never required."""
+    from igneous.graph import identity
     from igneous.llm import nameable
 
-    nid = _id(s, natural)
-    if nid is None:
-        return "(missing)"
-    n = s.execute(text("SELECT key, props->>'named_by' FROM nodes WHERE id = :i"), {"i": nid}).first()
-    peers = s.execute(text("""
-        WITH m AS (SELECT dst AS m FROM edges WHERE src = :i AND type = 'SENT'
-                   UNION SELECT src FROM edges WHERE dst = :i AND type = 'RECEIVED'),
-        shown AS (SELECT m.m FROM m JOIN nodes mn ON mn.id = m.m JOIN source_items si ON si.id = mn.source_item_id
-                  WHERE si.source = ANY(CAST(:src AS text[])))
-        SELECT p.id, count(*) FROM shown m
-        JOIN edges x ON (x.dst = m.m AND x.type = 'SENT') OR (x.src = m.m AND x.type = 'RECEIVED')
-        JOIN nodes p ON p.id = CASE WHEN x.type = 'SENT' THEN x.src ELSE x.dst END
-        WHERE p.id <> :i AND p.type = 'Person' GROUP BY p.id ORDER BY 2 DESC, p.id LIMIT 10
-    """), {"i": nid, "src": sorted(sources)}).all()
-    names = nameable(s, [nid, *(p for p, _c in peers)], sources)
-    subjects = s.execute(text("""
-        SELECT DISTINCT left(si.title, 70) FROM edges e JOIN nodes m ON m.id = CASE WHEN e.type = 'SENT' THEN e.dst ELSE e.src END
-        JOIN source_items si ON si.id = m.source_item_id
-        WHERE ((e.src = :i AND e.type IN ('SENT', 'ATTENDED')) OR (e.dst = :i AND e.type = 'RECEIVED')) AND si.title <> ''
-          AND si.source = ANY(CAST(:src AS text[]))
-        ORDER BY 1 LIMIT 5
-    """), {"i": nid, "src": sorted(sources)}).scalars().all()
-    card = " (from a contact card)" if n[1] == "contacts" else ""
-    talks = [f"{names[p]} ({c})" for p, c in peers if p in names][:5]
-    return (f"name '{names.get(nid, '(not shared)')}'{card}, identifier {n[0]}; talks most with: "
-            + (", ".join(talks) or "nobody recorded") + "; topics: " + ("; ".join(subjects) or "none recorded"))
+    a, b = edge["src_id"], edge["dst_id"]
+    apart = {a, b, *identity.heads(s, [a, b]).values(), identity.self_id(s)} - {None}
+    ia, ib = _records(s, a, sources), _records(s, b, sources)
+
+    def ranked(peers, count) -> list[int]:
+        return sorted((p for p in peers if p not in apart), key=lambda p: (-count(p), p))
+
+    common = ranked(ia["peers"].keys() & ib["peers"].keys(), lambda p: min(ia["peers"][p], ib["peers"][p]))
+    names = nameable(s, [a, b, *ranked(ia["peers"], ia["peers"].get)[:2 * PEOPLE],
+                         *ranked(ib["peers"], ib["peers"].get)[:2 * PEOPLE], *common[:2 * PEOPLE]], sources)
+    shown = [names[p] for p in common if p in names][:PEOPLE]
+    roles = [{role: {r["m"] for r in info["records"] if r["role"] == role} for role in ("sent", "received")}
+             for info in (ia, ib)]
+    together = {r["m"] for r in ia["records"]} & {r["m"] for r in ib["records"]}
+    a_to_b, b_to_a = (len(roles[0]["sent"] & roles[1]["received"]), len(roles[1]["sent"] & roles[0]["received"]))
+    # One answering mail that went to the other and not to itself: one person replying from their other address.
+    answered = [s.execute(text("""
+        SELECT count(DISTINCT src) FROM edges WHERE type = 'REPLIES_TO' AND src = ANY(CAST(:sent AS bigint[]))
+          AND dst = ANY(CAST(:other AS bigint[]))"""), {"sent": sorted(mine["sent"]),
+                                                       "other": sorted(theirs["received"] - mine["received"])}).scalar()
+                if mine["sent"] and theirs["received"] else 0 for mine, theirs in ((roles[0], roles[1]),
+                                                                                    (roles[1], roles[0]))]
+    subjects = [{_subject(r["title"]).lower(): _subject(r["title"]) for r in info["records"]} for info in (ia, ib)]
+    both = sorted(subjects[0].keys() & subjects[1].keys() - {""})
+    ties = [_count(len(common), "correspondent") + (f" ({', '.join(shown)})" if shown else ""),
+            _count(len(together), "record") + " both are on"
+            + (f" (A wrote to B on {a_to_b}, B to A on {b_to_a})" if a_to_b or b_to_a else ""),
+            *([f"A answered {_count(answered[0], 'message')} that went to B, B answered {answered[1]} that went to A"]
+              if any(answered) else []),
+            _count(len(both), "subject") + (f" ({'; '.join(subjects[0][t][:60] for t in both[:SUBJECTS])})"
+                                             if both else "")]
+    return (f"A: {_side(s, a, ia, names, apart, sources)}\nB: {_side(s, b, ib, names, apart, sources)}\n"
+            f"In common: {'; '.join(ties)}")
 
 
 def _evidence(s: Session, edge: dict, sources: frozenset[str]) -> tuple[list[dict], bool]:
@@ -255,15 +420,11 @@ def _examples(s: Session, claim: tuple, batch: list[dict], sources: frozenset[st
             for r in rows if r["a"] in names and r["b"] in names][:k]
 
 
-def _describe_identity(s: Session, edge: dict, sources: frozenset[str]) -> str:
-    return f"A: {_profile(s, edge['src_key'], sources)}\nB: {_profile(s, edge['dst_key'], sources)}"
-
-
 def _describe(edge: dict, evidence: list[dict], unseen: bool = False, names: dict[int, str] | None = None) -> str:
-    """One edge as the judge reads it: both ends by the names a prompt may use, the introducer of an introduction,
-    and its evidence."""
+    """One edge as the judge reads it: both ends by the names a prompt may use (`names`, llm.nameable; any other is
+    not shared), the introducer of an introduction, and its evidence."""
     names = names or {}
-    src, dst = names.get(edge["src_id"], edge["src_name"]), names.get(edge["dst_id"], edge["dst_name"])
+    src, dst = names.get(edge["src_id"], "(not shared)"), names.get(edge["dst_id"], "(not shared)")
     lines = [f"  - [{e['source']}, {when.record_day(e['occurred_at'], e.get('date_only', False))}"
              f"{f', {e['recipients']} recipients' if e['recipients'] else ''}] "
              f"{e['title'][:100]} :: {_snippet(e, [dst, src])}" for e in evidence if e.get("occurred_at")]
@@ -319,6 +480,14 @@ def _judged(s: Session, planned: list[tuple], sources: frozenset[str]):
 
 def _batches(edges: list) -> list[list]:
     return [edges[i:i + BATCH] for i in range(0, len(edges), BATCH)]
+
+
+def _judge(claim: tuple) -> str | None:
+    """The model that judges a claim first: the cheap one, except for whether two identities are one person, which
+    the strong model (None) judges from the start. Its drop keeps the two apart through any others (graph/resolve.py
+    `rejected`), and the cheap model both drops one person's addresses for looking unalike and keeps two people
+    whose middle initials differ."""
+    return None if claim[0] == "SAME_AS" else settings.llm_cheap_model
 
 
 UPSERT_VERDICT = text("""
@@ -464,10 +633,11 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
     order = {"INVOLVED_IN": 0, "SAME_AS": 1, "RELATED_TO": 2, "WORKED_AT": 3, "PART_OF": 4, "INTRODUCED": 5}
     claims = sorted(set(todo) | set(strong),
                     key=lambda c: (c[2:] == ("evidence",), order.get(c[0], 9), c[1] != "hierarchy", c))
-    # The calls, in that order: each claim's edges for the cheap model, then those it was unsure of before for the
-    # strong one; then the strong model again for what the cheap one is unsure of now. All within the budget.
+    # The calls, in that order: each claim's edges for the model that judges it (`_judge`), then those the cheap one
+    # was unsure of before for the strong one; then the strong model again for what the cheap one is unsure of now. All
+    # within the budget.
     first = [(claim, batch, model) for claim in claims
-             for edges, model in ((todo.get(claim, []), settings.llm_cheap_model), (strong.get(claim, []), None))
+             for edges, model in ((todo.get(claim, []), _judge(claim)), (strong.get(claim, []), None))
              for batch in _batches(edges)][:budget]
     total = len(first)
     unsure: dict[tuple, list] = {}
@@ -533,11 +703,14 @@ CONFIRMED = "jsonb_to_recordset(CAST(:confirmed AS jsonb)) AS y(a text, b text, 
 def apply_verdicts(s: Session) -> int:
     """Put every verdict on the graph as it is now, and return how many links changed:
       - your rejections: no derived link joins a pair you said is wrong, under any of their identities;
-      - the verifier's drops: the link moves to `edges_dropped` (kept for the why-view and undo, one row per natural
-        key), and a 'keep' of yours on a dropped link ('This is right' that lands while a rebuild drops it, or one on
-        the link it was before a fold: `_confirmed_folded`) brings it back; a row whose verdict no longer drops it goes;
+      - the verifier's drops (of a same-person link, only one as sure as entity resolution needs to keep the two
+        apart: resolve.DROP_CONFIDENCE): the link moves to `edges_dropped` (kept for the why-view and undo, one row per
+        natural key), and a 'keep' of yours on a dropped link ('This is right' that lands while a rebuild drops it, or
+        one on the link it was before a fold: `_confirmed_folded`) brings it back; a row whose verdict no longer drops
+        it goes;
       - every other verdict rides on its link (props.verdict, reason, confidence, verified_by)."""
     from igneous.graph.derived import blocked_sql, rejections
+    from igneous.graph.resolve import DROP_CONFIDENCE
 
     blocked = rejections(s).id_pairs()
     verdicts, keyed = verdicts_now(s)
@@ -552,7 +725,7 @@ def apply_verdicts(s: Session) -> int:
             JOIN {verdicts} v ON v.src_key = a.type || ':' || a.key AND v.dst_key = b.type || ':' || b.key
                 AND v.type = e.type AND v.extractor = e.extractor
             WHERE v.verdict = 'drop' AND v.source = 'model' AND {inferred('e.extractor')}
-                AND (e.type <> 'SAME_AS' OR v.confidence >= 0.8)
+                AND (e.type <> 'SAME_AS' OR v.confidence >= :sure)
                 AND NOT EXISTS (SELECT 1 FROM {CONFIRMED} WHERE (y.a, y.b, y.t, y.x) = (v.src_key, v.dst_key, v.type,
                                                                                          v.extractor))
         ), d AS (
@@ -569,7 +742,7 @@ def apply_verdicts(s: Session) -> int:
             confidence = EXCLUDED.confidence, source_item_id = EXCLUDED.source_item_id,
             span_start = EXCLUDED.span_start, span_end = EXCLUDED.span_end
         RETURNING type
-    """), {"confirmed": confirmed, **keyed}).scalars().all()
+    """), {"confirmed": confirmed, "sure": DROP_CONFIDENCE, **keyed}).scalars().all()
     back = s.execute(text(f"""
         INSERT INTO edges (id, src, dst, type, props, valid_from, valid_to, extractor, extractor_version, model,
                            confidence, source_item_id, span_start, span_end)
@@ -591,9 +764,9 @@ def apply_verdicts(s: Session) -> int:
         DELETE FROM edges_dropped d WHERE NOT EXISTS (
             SELECT 1 FROM {verdicts} v
             WHERE (v.src_key, v.dst_key, v.type, v.extractor) = (d.src_key, d.dst_key, d.type, d.extractor)
-              AND v.verdict = 'drop' AND v.source = 'model' AND (d.type <> 'SAME_AS' OR v.confidence >= 0.8))
+              AND v.verdict = 'drop' AND v.source = 'model' AND (d.type <> 'SAME_AS' OR v.confidence >= :sure))
           OR EXISTS (SELECT 1 FROM {CONFIRMED} WHERE (y.a, y.b, y.t, y.x) = (d.src_key, d.dst_key, d.type, d.extractor))
-    """), {"confirmed": confirmed, **keyed})
+    """), {"confirmed": confirmed, "sure": DROP_CONFIDENCE, **keyed})
     # Identities you said are not one person, still in one cluster (a trusted link joins them): split them now.
     together = s.execute(text("""
         SELECT EXISTS (SELECT 1 FROM edge_verdicts v
