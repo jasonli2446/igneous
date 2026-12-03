@@ -1,0 +1,295 @@
+{
+  "figure": "lifecycle",
+  "size_in": [
+    12.6,
+    6.8
+  ],
+  "in_figure_words": 69,
+  "in_figure_text": [
+    "on your map",
+    "a rule",
+    "proposed",
+    "its records",
+    "settled",
+    "a group chat's members;",
+    "an event's attendees",
+    "a fast AI",
+    "kept",
+    "unsure",
+    "dropped, hidden",
+    "a stronger AI",
+    "a link to check",
+    "you",
+    "right",
+    "wrong",
+    "confirmed",
+    "rejected",
+    "blocks the pair",
+    "under every identity",
+    "undo: exactly",
+    "as before",
+    "each rebuild",
+    "replays your word",
+    "a deleted record",
+    "takes back what",
+    "only it supported",
+    "Who acts: a rule, its records, an opted-in AI, you."
+  ],
+  "draws_numbers": false,
+  "code": "igneous at 597dd3f (/home/user/igneous)",
+  "states": {
+    "proposed": {
+      "is": "an inferred link a rule stage wrote, with no verdict yet (the Why view says 'Not checked yet')",
+      "code": [
+        "api/igneous/graph/derived.py:245-271 Writer.edge",
+        "api/igneous/graph/verify.py:121-136 _edges"
+      ]
+    },
+    "settled": {
+      "is": "verdict keep, source 'evidence', evidence 'direct', confidence 1.0; the app says 'Settled by its records'",
+      "code": [
+        "api/igneous/graph/verify.py:405-424",
+        "api/igneous/graph/threads.py:782-811 (props.direct: in the thread's main group chat, an attendee of its events, on its shared files)",
+        "api/igneous/graph/entities.py:549-551, 614-616",
+        "web/src/components/WhyConnected.tsx:16"
+      ]
+    },
+    "kept": {
+      "is": "verdict keep, source 'model' (the fast model's digest, or 'strong:' + digest); the app says 'Checked by AI'",
+      "code": [
+        "api/igneous/graph/verify.py:482-504"
+      ]
+    },
+    "unsure": {
+      "is": "verdict unsure from the fast model (evidence = digest), queued for the stronger model",
+      "code": [
+        "api/igneous/graph/verify.py:453-458, 491-495"
+      ]
+    },
+    "a link to check": {
+      "is": "verdict unsure from the stronger model (evidence 'strong:' + digest): never asked again until what it read changes; listed for you in 'Links to check'",
+      "code": [
+        "api/igneous/graph/verify.py:453-454",
+        "api/igneous/graph/entity_api.py:250-284 (filter at 273)",
+        "web/src/components/Suggestions.tsx:41"
+      ]
+    },
+    "dropped, hidden": {
+      "is": "a model drop: the link moves to edges_dropped (an identity link only at confidence >= 0.8; below that it stays but is hidden from the Why view and traversal)",
+      "code": [
+        "api/igneous/graph/verify.py:548-572",
+        "api/igneous/graph/traversal.py:304-306"
+      ]
+    },
+    "confirmed": {
+      "is": "your keep (source 'user'); the verifier never overwrites or re-judges it",
+      "code": [
+        "api/igneous/graph/corrections.py:351-361 confirm",
+        "api/igneous/graph/verify.py:626-644 record_correction",
+        "api/igneous/graph/verify.py:324-331, 410-411"
+      ]
+    },
+    "rejected": {
+      "is": "your drop on the pair (evidence 'override:<id>'); no inferred link of any type joins the pair again, in either direction, under any of its identities",
+      "code": [
+        "api/igneous/graph/corrections.py:111-168 reject/_reject",
+        "api/igneous/graph/derived.py:1-12, 115-212 rejections",
+        "api/igneous/graph/derived.py:225-229 Writer.allows",
+        "api/igneous/graph/verify.py:545-547"
+      ]
+    }
+  },
+  "transitions": [
+    {
+      "actor": "a rule",
+      "from": "(start)",
+      "to": "proposed",
+      "code": [
+        "api/igneous/graph/derived.py:225-271"
+      ],
+      "note": "never between a pair you rejected (Writer.allows)"
+    },
+    {
+      "actor": "its records",
+      "from": "proposed",
+      "to": "settled",
+      "code": [
+        "api/igneous/graph/verify.py:405-424"
+      ],
+      "tests": [
+        "api/tests/test_verifier.py:241 test_a_link_its_record_settles_needs_no_model"
+      ],
+      "note": "runs whether or not any model may be used"
+    },
+    {
+      "actor": "a fast AI",
+      "from": "proposed",
+      "to": [
+        "kept",
+        "unsure",
+        "dropped, hidden"
+      ],
+      "code": [
+        "api/igneous/graph/verify.py:425-497",
+        "api/igneous/config.py:51-54 (llm_sources defaults to '': nothing opted in, no call)"
+      ],
+      "note": "only with a model and sources you opt in ('an opted-in AI' in the legend)"
+    },
+    {
+      "actor": "a stronger AI",
+      "from": "unsure",
+      "to": [
+        "kept",
+        "a link to check",
+        "dropped, hidden"
+      ],
+      "code": [
+        "api/igneous/graph/verify.py:453-458, 487-504"
+      ],
+      "tests": [
+        "api/tests/test_verifier.py:131 test_an_unsure_link_is_asked_once_of_the_strong_model_and_your_answer_to_it_is_a_label"
+      ],
+      "note": "asked once per digest of what it read"
+    },
+    {
+      "actor": "you",
+      "from": "a link to check",
+      "to": "confirmed",
+      "label": "right",
+      "code": [
+        "POST /graph/edge/confirm",
+        "api/igneous/graph/corrections.py:351-361"
+      ]
+    },
+    {
+      "actor": "you",
+      "from": "a link to check",
+      "to": "rejected",
+      "label": "wrong",
+      "code": [
+        "POST /graph/edge/wrong",
+        "api/igneous/graph/corrections.py:111-168"
+      ]
+    },
+    {
+      "actor": "you",
+      "from": "rejected",
+      "to": "back on the map as before",
+      "label": "undo: exactly as before",
+      "code": [
+        "DELETE /overrides/{id}",
+        "api/igneous/graph/corrections.py:268-348 restore/undo"
+      ],
+      "tests": [
+        "api/tests/test_pair_corrections.py:99 test_undo_restores_exact_edges_evidence_and_previous_verdict"
+      ]
+    },
+    {
+      "actor": "a rebuild",
+      "from": [
+        "confirmed",
+        "rejected"
+      ],
+      "to": "itself",
+      "label": "each rebuild replays your word",
+      "code": [
+        "api/igneous/pipeline.py:237-243 final_step -> corrections.apply_all",
+        "api/igneous/graph/verify.py:410-411, 330",
+        "api/igneous/graph/derived.py:225-229"
+      ],
+      "tests": [
+        "api/tests/test_corrections_hold.py:136 test_a_rejected_link_never_comes_back_mid_rebuild_through_another_address_or_after_a_merge",
+        "api/tests/test_pair_corrections.py:71 test_rejection_blocks_all_derived_types_and_directions_after_a_rebuild"
+      ]
+    },
+    {
+      "actor": "a deleted record",
+      "from": "any link on the map",
+      "to": "(gone)",
+      "label": "a deleted record takes back what only it supported",
+      "code": [
+        "api/migrations/versions/0012_spine_change_tracking_and_support.py:132-139 edge_backed, 161-188 source_items_take_derived"
+      ],
+      "note": "an inferred link another record still backs stays; verdict rows are kept"
+    }
+  ],
+  "true_but_not_drawn": [
+    "'This is wrong' works on any inferred link on the map (WhyConnected.tsx shows it on every inferred link), not only on a link to check; the API's 'This is right' accepts any inferred link, the UI offers it on unsure ones.",
+    "A verdict is asked again when what the AI read changes (verify.py:451-460); the page's prose says this.",
+    "A settled verdict is forgotten when the link is no longer listed by its records (verify.py:419-421).",
+    "'Links to check' leaves out a link between two identities of one person and links to hidden nodes (entity_api.py:273).",
+    "A dropped link can't be confirmed from the UI: it is not on the map."
+  ],
+  "context_not_drawn": {
+    "database": "igneous_persona_poster",
+    "read_only": true,
+    "verdicts_by_source": {
+      "query": "SELECT source, verdict, split_part(evidence, ':', 1) AS evidence_kind, type, extractor, count(*) FROM edge_verdicts GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5",
+      "rows": [
+        [
+          "evidence",
+          "keep",
+          "direct",
+          "INVOLVED_IN",
+          "entities",
+          "9"
+        ],
+        [
+          "evidence",
+          "keep",
+          "direct",
+          "INVOLVED_IN",
+          "threads",
+          "17"
+        ]
+      ]
+    },
+    "inferred_live_links_by_verdict": {
+      "query": "SELECT COALESCE(e.props->>'verdict', '(none)') AS verdict, COALESCE(e.props->>'verified_by', '-') AS checked_by, count(*) FROM edges e WHERE e.extractor NOT IN ('spine', 'user', 'profile', 'contacts', 'self', 'github', 'linkedin') AND e.extractor NOT LIKE 'agent:%' GROUP BY 1, 2 ORDER BY 1, 2",
+      "rows": [
+        [
+          "(none)",
+          "-",
+          "852"
+        ],
+        [
+          "keep",
+          "evidence",
+          "26"
+        ]
+      ]
+    },
+    "edges_dropped": {
+      "query": "SELECT count(*) FROM edges_dropped",
+      "rows": [
+        [
+          "0"
+        ]
+      ]
+    },
+    "overrides": {
+      "query": "SELECT count(*) FROM overrides",
+      "rows": [
+        [
+          "0"
+        ]
+      ]
+    },
+    "verify_stage_report": {
+      "query": "SELECT result->'verify' FROM jobs WHERE kind = 'pipeline' ORDER BY started_at DESC LIMIT 1",
+      "rows": [
+        [
+          "{\"result\": {\"drop\": 0, \"keep\": 0, \"calls\": 0, \"cached\": 0, \"judged\": 0, \"strong\": 0, \"unsure\": 0, \"applied\": 26, \"settled\": 26, \"not_shared\": 0}, \"seconds\": 0.1}"
+        ]
+      ]
+    },
+    "schema": {
+      "query": "SELECT version_num FROM alembic_version",
+      "rows": [
+        [
+          "0022"
+        ]
+      ]
+    }
+  }
+}

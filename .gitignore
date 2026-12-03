@@ -1,4 +1,6 @@
 data/
+# The poster's figure data is synthetic and public, and the handoff cites it: keep it tracked.
+!poster/build/data/
 node_modules/
 .next/
 .venv/

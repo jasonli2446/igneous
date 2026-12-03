@@ -1,0 +1,2299 @@
+{
+ "provenance": {
+  "database": "igneous_eval_poster",
+  "commit": "597dd3f",
+  "queried_at": "2026-12-03T14:05:55+00:00",
+  "session": "igneous.db.read_only_session(), transaction_read_only = on (asserted)",
+  "settings": "IGNEOUS_LLM_SOURCES=email, IGNEOUS_LLM_ENABLED=false, reranker as shipped (enabled=True, pool 16)",
+  "code": "answers_query.py: gold.resolve, rag.constraints.apply, rag.search.hybrid, qa.expand, qa._pool, rag.rerank.rerank (the steps of qa.gather)",
+  "words": "a question word = a word whose Postgres english lexeme (to_tsvector('english', ...), the keyword search's own analysis) is one of the question's lexemes"
+ },
+ "question": {
+  "id": "q082",
+  "kind": "multihop-hard",
+  "text": "In the thread about distributing the 6,606 shares from the 9/30/01 statement to a terminated employee, who else did Phillip ask to include in the conference call on the payment methodology, and what time did he propose?",
+  "answer_quote": "Scott Neal and Tom Martin would like to attend as well.  This afternoon at 2 PM or later would work for us.",
+  "gold_key": [
+   {
+    "source": "email",
+    "external_id": "allen-p/sent_items/379.",
+    "fingerprint": "63937ed6d34a7488517c9630cc7a58a29a8d4f2f"
+   }
+  ],
+  "bridge_key": [
+   {
+    "source": "email",
+    "external_id": "allen-p/inbox/62.",
+    "fingerprint": "12e63c22cfd8294d95dc6564de30dd6d12567de6"
+   }
+  ],
+  "lexemes": [
+   "6",
+   "606",
+   "9/30/01",
+   "ask",
+   "call",
+   "confer",
+   "distribut",
+   "els",
+   "employe",
+   "includ",
+   "methodolog",
+   "payment",
+   "phillip",
+   "propos",
+   "share",
+   "statement",
+   "termin",
+   "thread",
+   "time"
+  ],
+  "tokens": [
+   {
+    "t": "In",
+    "lexemes": []
+   },
+   {
+    "t": "the",
+    "lexemes": []
+   },
+   {
+    "t": "thread",
+    "lexemes": [
+     "thread"
+    ]
+   },
+   {
+    "t": "about",
+    "lexemes": []
+   },
+   {
+    "t": "distributing",
+    "lexemes": [
+     "distribut"
+    ]
+   },
+   {
+    "t": "the",
+    "lexemes": []
+   },
+   {
+    "t": "6,606",
+    "lexemes": [
+     "6",
+     "606"
+    ]
+   },
+   {
+    "t": "shares",
+    "lexemes": [
+     "share"
+    ]
+   },
+   {
+    "t": "from",
+    "lexemes": []
+   },
+   {
+    "t": "the",
+    "lexemes": []
+   },
+   {
+    "t": "9/30/01",
+    "lexemes": [
+     "9/30/01"
+    ]
+   },
+   {
+    "t": "statement",
+    "lexemes": [
+     "statement"
+    ]
+   },
+   {
+    "t": "to",
+    "lexemes": []
+   },
+   {
+    "t": "a",
+    "lexemes": []
+   },
+   {
+    "t": "terminated",
+    "lexemes": [
+     "termin"
+    ]
+   },
+   {
+    "t": "employee,",
+    "lexemes": [
+     "employe"
+    ]
+   },
+   {
+    "t": "who",
+    "lexemes": []
+   },
+   {
+    "t": "else",
+    "lexemes": [
+     "els"
+    ]
+   },
+   {
+    "t": "did",
+    "lexemes": []
+   },
+   {
+    "t": "Phillip",
+    "lexemes": [
+     "phillip"
+    ]
+   },
+   {
+    "t": "ask",
+    "lexemes": [
+     "ask"
+    ]
+   },
+   {
+    "t": "to",
+    "lexemes": []
+   },
+   {
+    "t": "include",
+    "lexemes": [
+     "includ"
+    ]
+   },
+   {
+    "t": "in",
+    "lexemes": []
+   },
+   {
+    "t": "the",
+    "lexemes": []
+   },
+   {
+    "t": "conference",
+    "lexemes": [
+     "confer"
+    ]
+   },
+   {
+    "t": "call",
+    "lexemes": [
+     "call"
+    ]
+   },
+   {
+    "t": "on",
+    "lexemes": []
+   },
+   {
+    "t": "the",
+    "lexemes": []
+   },
+   {
+    "t": "payment",
+    "lexemes": [
+     "payment"
+    ]
+   },
+   {
+    "t": "methodology,",
+    "lexemes": [
+     "methodolog"
+    ]
+   },
+   {
+    "t": "and",
+    "lexemes": []
+   },
+   {
+    "t": "what",
+    "lexemes": []
+   },
+   {
+    "t": "time",
+    "lexemes": [
+     "time"
+    ]
+   },
+   {
+    "t": "did",
+    "lexemes": []
+   },
+   {
+    "t": "he",
+    "lexemes": []
+   },
+   {
+    "t": "propose?",
+    "lexemes": [
+     "propos"
+    ]
+   }
+  ]
+ },
+ "A": {
+  "chunk_id": 1301,
+  "node_id": 3320,
+  "source_item_id": 2048,
+  "external_id": "allen-p/inbox/62.",
+  "title": "RE:",
+  "occurred_at": "2001-11-02T20:18:31+00:00",
+  "sender": [
+   {
+    "name": "",
+    "email": "renee.ratcliff@enron.com"
+   }
+  ],
+  "recipients": [
+   {
+    "name": "",
+    "email": "k..allen@enron.com"
+   }
+  ],
+  "chunks": 1,
+  "chars": 1212,
+  "shares": [
+   "6",
+   "606",
+   "9/30/01",
+   "call",
+   "confer",
+   "distribut",
+   "employe",
+   "methodolog",
+   "payment",
+   "phillip",
+   "share",
+   "statement",
+   "termin",
+   "time"
+  ],
+  "lines": [
+   [
+    {
+     "t": "Subject:",
+     "question_word": false,
+     "lexemes": [
+      "subject"
+     ]
+    },
+    {
+     "t": "RE:",
+     "question_word": false,
+     "lexemes": [
+      "re"
+     ]
+    }
+   ],
+   [
+    {
+     "t": "Phillip,",
+     "question_word": true,
+     "lexemes": [
+      "phillip"
+     ]
+    }
+   ],
+   [],
+   [
+    {
+     "t": "This",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "section",
+     "question_word": false,
+     "lexemes": [
+      "section"
+     ]
+    },
+    {
+     "t": "pertains",
+     "question_word": false,
+     "lexemes": [
+      "pertain"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "terminated",
+     "question_word": true,
+     "lexemes": [
+      "termin"
+     ]
+    },
+    {
+     "t": "employees",
+     "question_word": true,
+     "lexemes": [
+      "employe"
+     ]
+    },
+    {
+     "t": "who",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "are",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "paid",
+     "question_word": false,
+     "lexemes": [
+      "paid"
+     ]
+    },
+    {
+     "t": "out",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "in",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "year",
+     "question_word": false,
+     "lexemes": [
+      "year"
+     ]
+    },
+    {
+     "t": "following",
+     "question_word": false,
+     "lexemes": [
+      "follow"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "termination",
+     "question_word": true,
+     "lexemes": [
+      "termin"
+     ]
+    },
+    {
+     "t": "event.",
+     "question_word": false,
+     "lexemes": [
+      "event"
+     ]
+    },
+    {
+     "t": "The",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "way",
+     "question_word": false,
+     "lexemes": [
+      "way"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "tax",
+     "question_word": false,
+     "lexemes": [
+      "tax"
+     ]
+    },
+    {
+     "t": "law",
+     "question_word": false,
+     "lexemes": [
+      "law"
+     ]
+    },
+    {
+     "t": "works,",
+     "question_word": false,
+     "lexemes": [
+      "work"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "tax",
+     "question_word": false,
+     "lexemes": [
+      "tax"
+     ]
+    },
+    {
+     "t": "basis",
+     "question_word": false,
+     "lexemes": [
+      "basi"
+     ]
+    },
+    {
+     "t": "for",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "your",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "share",
+     "question_word": true,
+     "lexemes": [
+      "share"
+     ]
+    },
+    {
+     "t": "distribution",
+     "question_word": true,
+     "lexemes": [
+      "distribut"
+     ]
+    },
+    {
+     "t": "will",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "be",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "based",
+     "question_word": false,
+     "lexemes": [
+      "base"
+     ]
+    },
+    {
+     "t": "on",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "closing",
+     "question_word": false,
+     "lexemes": [
+      "close"
+     ]
+    },
+    {
+     "t": "stock",
+     "question_word": false,
+     "lexemes": [
+      "stock"
+     ]
+    },
+    {
+     "t": "price",
+     "question_word": false,
+     "lexemes": [
+      "price"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "day",
+     "question_word": false,
+     "lexemes": [
+      "day"
+     ]
+    },
+    {
+     "t": "preceding",
+     "question_word": false,
+     "lexemes": [
+      "preced"
+     ]
+    },
+    {
+     "t": "notification",
+     "question_word": false,
+     "lexemes": [
+      "notif"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "transfer",
+     "question_word": false,
+     "lexemes": [
+      "transfer"
+     ]
+    },
+    {
+     "t": "agent.",
+     "question_word": false,
+     "lexemes": [
+      "agent"
+     ]
+    },
+    {
+     "t": "As",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "such,",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "we",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "will",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "distribute",
+     "question_word": true,
+     "lexemes": [
+      "distribut"
+     ]
+    },
+    {
+     "t": "net",
+     "question_word": false,
+     "lexemes": [
+      "net"
+     ]
+    },
+    {
+     "t": "shares",
+     "question_word": true,
+     "lexemes": [
+      "share"
+     ]
+    },
+    {
+     "t": "calculating",
+     "question_word": false,
+     "lexemes": [
+      "calcul"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "proper",
+     "question_word": false,
+     "lexemes": [
+      "proper"
+     ]
+    },
+    {
+     "t": "withholding",
+     "question_word": false,
+     "lexemes": [
+      "withhold"
+     ]
+    },
+    {
+     "t": "at",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "fair",
+     "question_word": false,
+     "lexemes": [
+      "fair"
+     ]
+    },
+    {
+     "t": "market",
+     "question_word": false,
+     "lexemes": [
+      "market"
+     ]
+    },
+    {
+     "t": "value",
+     "question_word": false,
+     "lexemes": [
+      "valu"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "day",
+     "question_word": false,
+     "lexemes": [
+      "day"
+     ]
+    },
+    {
+     "t": "prior",
+     "question_word": false,
+     "lexemes": [
+      "prior"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "notifying",
+     "question_word": false,
+     "lexemes": [
+      "notifi"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "transfer",
+     "question_word": false,
+     "lexemes": [
+      "transfer"
+     ]
+    },
+    {
+     "t": "agent.",
+     "question_word": false,
+     "lexemes": [
+      "agent"
+     ]
+    },
+    {
+     "t": "We",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "will",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "be",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "distributing",
+     "question_word": true,
+     "lexemes": [
+      "distribut"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "shares",
+     "question_word": true,
+     "lexemes": [
+      "share"
+     ]
+    },
+    {
+     "t": "reflected",
+     "question_word": false,
+     "lexemes": [
+      "reflect"
+     ]
+    },
+    {
+     "t": "on",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "your",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "9/30/01",
+     "question_word": true,
+     "lexemes": [
+      "9/30/01"
+     ]
+    },
+    {
+     "t": "statement",
+     "question_word": true,
+     "lexemes": [
+      "statement"
+     ]
+    },
+    {
+     "t": "(6,606",
+     "question_word": true,
+     "lexemes": [
+      "6",
+      "606"
+     ]
+    },
+    {
+     "t": "shares",
+     "question_word": true,
+     "lexemes": [
+      "share"
+     ]
+    },
+    {
+     "t": "plus",
+     "question_word": false,
+     "lexemes": [
+      "plus"
+     ]
+    },
+    {
+     "t": "cash",
+     "question_word": false,
+     "lexemes": [
+      "cash"
+     ]
+    },
+    {
+     "t": "for",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "fractional",
+     "question_word": false,
+     "lexemes": [
+      "fraction"
+     ]
+    },
+    {
+     "t": "shares).",
+     "question_word": true,
+     "lexemes": [
+      "share"
+     ]
+    },
+    {
+     "t": "If",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "you",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "would",
+     "question_word": false,
+     "lexemes": [
+      "would"
+     ]
+    },
+    {
+     "t": "prefer",
+     "question_word": false,
+     "lexemes": [
+      "prefer"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "settle",
+     "question_word": false,
+     "lexemes": [
+      "settl"
+     ]
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "taxes",
+     "question_word": false,
+     "lexemes": [
+      "tax"
+     ]
+    },
+    {
+     "t": "with",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "a",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "personal",
+     "question_word": false,
+     "lexemes": [
+      "person"
+     ]
+    },
+    {
+     "t": "check,",
+     "question_word": false,
+     "lexemes": [
+      "check"
+     ]
+    },
+    {
+     "t": "we",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "can",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "distribute",
+     "question_word": true,
+     "lexemes": [
+      "distribut"
+     ]
+    },
+    {
+     "t": "gross",
+     "question_word": false,
+     "lexemes": [
+      "gross"
+     ]
+    },
+    {
+     "t": "shares.",
+     "question_word": true,
+     "lexemes": [
+      "share"
+     ]
+    },
+    {
+     "t": "Please",
+     "question_word": false,
+     "lexemes": [
+      "pleas"
+     ]
+    },
+    {
+     "t": "let",
+     "question_word": false,
+     "lexemes": [
+      "let"
+     ]
+    },
+    {
+     "t": "me",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "know",
+     "question_word": false,
+     "lexemes": [
+      "know"
+     ]
+    },
+    {
+     "t": "you",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "preference.",
+     "question_word": false,
+     "lexemes": [
+      "prefer"
+     ]
+    }
+   ],
+   [],
+   [
+    {
+     "t": "As",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "you",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "know,",
+     "question_word": false,
+     "lexemes": [
+      "know"
+     ]
+    },
+    {
+     "t": "we",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "are",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "in",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "process",
+     "question_word": false,
+     "lexemes": [
+      "process"
+     ]
+    },
+    {
+     "t": "of",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "transferring",
+     "question_word": false,
+     "lexemes": [
+      "transfer"
+     ]
+    },
+    {
+     "t": "recordkeeping",
+     "question_word": false,
+     "lexemes": [
+      "recordkeep"
+     ]
+    },
+    {
+     "t": "services",
+     "question_word": false,
+     "lexemes": [
+      "servic"
+     ]
+    },
+    {
+     "t": "from",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "NTRC",
+     "question_word": false,
+     "lexemes": [
+      "ntrc"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "Hewitt.",
+     "question_word": false,
+     "lexemes": [
+      "hewitt"
+     ]
+    },
+    {
+     "t": "As",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "such,",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "we",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "have",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "a",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "CPA,",
+     "question_word": false,
+     "lexemes": [
+      "cpa"
+     ]
+    },
+    {
+     "t": "Larry",
+     "question_word": false,
+     "lexemes": [
+      "larri"
+     ]
+    },
+    {
+     "t": "Lewis,",
+     "question_word": false,
+     "lexemes": [
+      "lewi"
+     ]
+    },
+    {
+     "t": "working",
+     "question_word": false,
+     "lexemes": [
+      "work"
+     ]
+    },
+    {
+     "t": "with",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "us",
+     "question_word": false,
+     "lexemes": [
+      "us"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "audit",
+     "question_word": false,
+     "lexemes": [
+      "audit"
+     ]
+    },
+    {
+     "t": "and",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "set",
+     "question_word": false,
+     "lexemes": [
+      "set"
+     ]
+    },
+    {
+     "t": "up",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "transition",
+     "question_word": false,
+     "lexemes": [
+      "transit"
+     ]
+    },
+    {
+     "t": "files.",
+     "question_word": false,
+     "lexemes": [
+      "file"
+     ]
+    },
+    {
+     "t": "He",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "has",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "become",
+     "question_word": false,
+     "lexemes": [
+      "becom"
+     ]
+    },
+    {
+     "t": "our",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "department",
+     "question_word": false,
+     "lexemes": [
+      "depart"
+     ]
+    },
+    {
+     "t": "expert",
+     "question_word": false,
+     "lexemes": [
+      "expert"
+     ]
+    },
+    {
+     "t": "on",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "PSA",
+     "question_word": false,
+     "lexemes": [
+      "psa"
+     ]
+    },
+    {
+     "t": "account",
+     "question_word": false,
+     "lexemes": [
+      "account"
+     ]
+    },
+    {
+     "t": "(much",
+     "question_word": false,
+     "lexemes": [
+      "much"
+     ]
+    },
+    {
+     "t": "more",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "knowledgeable",
+     "question_word": false,
+     "lexemes": [
+      "knowledg"
+     ]
+    },
+    {
+     "t": "than",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "myself)",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "and",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "various",
+     "question_word": false,
+     "lexemes": [
+      "various"
+     ]
+    },
+    {
+     "t": "plan",
+     "question_word": false,
+     "lexemes": [
+      "plan"
+     ]
+    },
+    {
+     "t": "provision",
+     "question_word": false,
+     "lexemes": [
+      "provis"
+     ]
+    },
+    {
+     "t": "amendments.",
+     "question_word": false,
+     "lexemes": [
+      "amend"
+     ]
+    },
+    {
+     "t": "If",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "you",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "would",
+     "question_word": false,
+     "lexemes": [
+      "would"
+     ]
+    },
+    {
+     "t": "like,",
+     "question_word": false,
+     "lexemes": [
+      "like"
+     ]
+    },
+    {
+     "t": "we",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "can",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "set",
+     "question_word": false,
+     "lexemes": [
+      "set"
+     ]
+    },
+    {
+     "t": "up",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "a",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "conference",
+     "question_word": true,
+     "lexemes": [
+      "confer"
+     ]
+    },
+    {
+     "t": "call",
+     "question_word": true,
+     "lexemes": [
+      "call"
+     ]
+    },
+    {
+     "t": "with",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "you,",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "myself,",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "and",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "Larry",
+     "question_word": false,
+     "lexemes": [
+      "larri"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "go",
+     "question_word": false,
+     "lexemes": [
+      "go"
+     ]
+    },
+    {
+     "t": "over",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "payment",
+     "question_word": true,
+     "lexemes": [
+      "payment"
+     ]
+    },
+    {
+     "t": "methodology.",
+     "question_word": true,
+     "lexemes": [
+      "methodolog"
+     ]
+    },
+    {
+     "t": "Please",
+     "question_word": false,
+     "lexemes": [
+      "pleas"
+     ]
+    },
+    {
+     "t": "let",
+     "question_word": false,
+     "lexemes": [
+      "let"
+     ]
+    },
+    {
+     "t": "me",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "know",
+     "question_word": false,
+     "lexemes": [
+      "know"
+     ]
+    },
+    {
+     "t": "a",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "date",
+     "question_word": false,
+     "lexemes": [
+      "date"
+     ]
+    },
+    {
+     "t": "and",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "time",
+     "question_word": true,
+     "lexemes": [
+      "time"
+     ]
+    },
+    {
+     "t": "that",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "is",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "convenient",
+     "question_word": false,
+     "lexemes": [
+      "conveni"
+     ]
+    },
+    {
+     "t": "for",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "you.",
+     "question_word": false,
+     "lexemes": []
+    }
+   ],
+   [],
+   [
+    {
+     "t": "Thanks,",
+     "question_word": false,
+     "lexemes": [
+      "thank"
+     ]
+    }
+   ],
+   [],
+   [
+    {
+     "t": "Renee",
+     "question_word": false,
+     "lexemes": [
+      "rene"
+     ]
+    }
+   ]
+  ]
+ },
+ "B": {
+  "chunk_id": 1568,
+  "node_id": 3835,
+  "source_item_id": 2930,
+  "external_id": "allen-p/sent_items/379.",
+  "title": "RE:",
+  "occurred_at": "2001-11-06T16:06:05+00:00",
+  "sender": [
+   {
+    "name": "",
+    "email": "k..allen@enron.com"
+   }
+  ],
+  "recipients": [
+   {
+    "name": "",
+    "email": "renee.ratcliff@enron.com"
+   }
+  ],
+  "chunks": 1,
+  "chars": 262,
+  "shares": [
+   "methodolog",
+   "payment",
+   "phillip",
+   "time"
+  ],
+  "lines": [
+   [
+    {
+     "t": "Subject:",
+     "question_word": false,
+     "lexemes": [
+      "subject"
+     ]
+    },
+    {
+     "t": "RE:",
+     "question_word": false,
+     "lexemes": [
+      "re"
+     ]
+    }
+   ],
+   [
+    {
+     "t": "Renee,",
+     "question_word": false,
+     "lexemes": [
+      "rene"
+     ]
+    }
+   ],
+   [],
+   [
+    {
+     "t": "I",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "would",
+     "question_word": false,
+     "lexemes": [
+      "would"
+     ]
+    },
+    {
+     "t": "like",
+     "question_word": false,
+     "lexemes": [
+      "like"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "have",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "a",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "meeting",
+     "question_word": false,
+     "lexemes": [
+      "meet"
+     ]
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "go",
+     "question_word": false,
+     "lexemes": [
+      "go"
+     ]
+    },
+    {
+     "t": "over",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "the",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "payment",
+     "question_word": true,
+     "lexemes": [
+      "payment"
+     ]
+    },
+    {
+     "t": "methodology.",
+     "question_word": true,
+     "lexemes": [
+      "methodolog"
+     ]
+    },
+    {
+     "t": "Scott",
+     "question_word": false,
+     "lexemes": [
+      "scott"
+     ],
+     "answer": true
+    },
+    {
+     "t": "Neal",
+     "question_word": false,
+     "lexemes": [
+      "neal"
+     ],
+     "answer": true
+    },
+    {
+     "t": "and",
+     "question_word": false,
+     "lexemes": [],
+     "answer": true
+    },
+    {
+     "t": "Tom",
+     "question_word": false,
+     "lexemes": [
+      "tom"
+     ],
+     "answer": true
+    },
+    {
+     "t": "Martin",
+     "question_word": false,
+     "lexemes": [
+      "martin"
+     ],
+     "answer": true
+    },
+    {
+     "t": "would",
+     "question_word": false,
+     "lexemes": [
+      "would"
+     ],
+     "answer": true
+    },
+    {
+     "t": "like",
+     "question_word": false,
+     "lexemes": [
+      "like"
+     ],
+     "answer": true
+    },
+    {
+     "t": "to",
+     "question_word": false,
+     "lexemes": [],
+     "answer": true
+    },
+    {
+     "t": "attend",
+     "question_word": false,
+     "lexemes": [
+      "attend"
+     ],
+     "answer": true
+    },
+    {
+     "t": "as",
+     "question_word": false,
+     "lexemes": [],
+     "answer": true
+    },
+    {
+     "t": "well.",
+     "question_word": false,
+     "lexemes": [
+      "well"
+     ],
+     "answer": true
+    },
+    {
+     "t": "This",
+     "question_word": false,
+     "lexemes": [],
+     "answer": true
+    },
+    {
+     "t": "afternoon",
+     "question_word": false,
+     "lexemes": [
+      "afternoon"
+     ],
+     "answer": true
+    },
+    {
+     "t": "at",
+     "question_word": false,
+     "lexemes": [],
+     "answer": true
+    },
+    {
+     "t": "2",
+     "question_word": false,
+     "lexemes": [
+      "2"
+     ],
+     "answer": true
+    },
+    {
+     "t": "PM",
+     "question_word": false,
+     "lexemes": [
+      "pm"
+     ],
+     "answer": true
+    },
+    {
+     "t": "or",
+     "question_word": false,
+     "lexemes": [],
+     "answer": true
+    },
+    {
+     "t": "later",
+     "question_word": false,
+     "lexemes": [
+      "later"
+     ],
+     "answer": true
+    },
+    {
+     "t": "would",
+     "question_word": false,
+     "lexemes": [
+      "would"
+     ],
+     "answer": true
+    },
+    {
+     "t": "work",
+     "question_word": false,
+     "lexemes": [
+      "work"
+     ],
+     "answer": true
+    },
+    {
+     "t": "for",
+     "question_word": false,
+     "lexemes": [],
+     "answer": true
+    },
+    {
+     "t": "us.",
+     "question_word": false,
+     "lexemes": [
+      "us"
+     ],
+     "answer": true
+    },
+    {
+     "t": "Please",
+     "question_word": false,
+     "lexemes": [
+      "pleas"
+     ]
+    },
+    {
+     "t": "let",
+     "question_word": false,
+     "lexemes": [
+      "let"
+     ]
+    },
+    {
+     "t": "me",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "know",
+     "question_word": false,
+     "lexemes": [
+      "know"
+     ]
+    },
+    {
+     "t": "what",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "time",
+     "question_word": true,
+     "lexemes": [
+      "time"
+     ]
+    },
+    {
+     "t": "we",
+     "question_word": false,
+     "lexemes": []
+    },
+    {
+     "t": "could",
+     "question_word": false,
+     "lexemes": [
+      "could"
+     ]
+    },
+    {
+     "t": "meet.",
+     "question_word": false,
+     "lexemes": [
+      "meet"
+     ]
+    }
+   ],
+   [],
+   [
+    {
+     "t": "Thank",
+     "question_word": false,
+     "lexemes": [
+      "thank"
+     ]
+    },
+    {
+     "t": "you,",
+     "question_word": false,
+     "lexemes": []
+    }
+   ],
+   [],
+   [
+    {
+     "t": "Phillip",
+     "question_word": true,
+     "lexemes": [
+      "phillip"
+     ]
+    }
+   ]
+  ],
+  "answer_quote_shares": []
+ },
+ "replies_to": [
+  {
+   "src": 3835,
+   "dst": 3320,
+   "extractor": "spine-quoted",
+   "confidence": 0.7
+  }
+ ],
+ "in_thread": [
+  [
+   3320,
+   3321
+  ],
+  [
+   3835,
+   3836
+  ]
+ ],
+ "trace": {
+  "filters": "Filters(sources=('email',), person_id=None, mentions_id=None, since=None, until=None, from_question=frozenset())",
+  "hits_returned": 16,
+  "A_search_rank": [
+   1
+  ],
+  "B_search_rank": [
+   31
+  ],
+  "fused_list_length": 99,
+  "A_dense_rank_top50": [
+   5
+  ],
+  "B_dense_rank_top50": [
+   16
+  ],
+  "A_keyword_rank_top50": [
+   7
+  ],
+  "B_keyword_rank_top50": [],
+  "A_in_16_hits": [
+   1
+  ],
+  "B_in_16_hits": [],
+  "B_reached_as": [
+   {
+    "relation": "reply",
+    "via_hit_rank": [
+     1
+    ]
+   }
+  ],
+  "pool_size": 16,
+  "A_rank_in_8_shown": [
+   1
+  ],
+  "B_rank_in_8_shown": [
+   2
+  ],
+  "shown_8": [
+   {
+    "relation": "search hit",
+    "source_item_id": 2048
+   },
+   {
+    "relation": "reply",
+    "source_item_id": 2930
+   },
+   {
+    "relation": "search hit",
+    "source_item_id": 2955
+   },
+   {
+    "relation": "search hit",
+    "source_item_id": 2956
+   },
+   {
+    "relation": "search hit",
+    "source_item_id": 2949
+   },
+   {
+    "relation": "search hit",
+    "source_item_id": 599
+   },
+   {
+    "relation": "correspondents",
+    "source_item_id": 113
+   },
+   {
+    "relation": "correspondents",
+    "source_item_id": 2943
+   }
+  ],
+  "B_rank_in_8_shown_without_neighbours": []
+ },
+ "A_neighbours": {
+  "by_relation": {
+   "reply": [
+    {
+     "source_item_id": 2966,
+     "title": "FW:",
+     "occurred_at": "2001-11-06T13:18:49+00:00"
+    },
+    {
+     "source_item_id": 2930,
+     "title": "RE:",
+     "occurred_at": "2001-11-06T16:06:05+00:00"
+    }
+   ],
+   "thread": [],
+   "correspondents": [
+    {
+     "source_item_id": 2926,
+     "title": "",
+     "occurred_at": "2001-11-01T14:25:34+00:00"
+    },
+    {
+     "source_item_id": 2923,
+     "title": "",
+     "occurred_at": "2001-10-31T13:51:34+00:00"
+    },
+    {
+     "source_item_id": 2897,
+     "title": "RE: Distribution Form",
+     "occurred_at": "2001-10-25T21:32:32+00:00"
+    },
+    {
+     "source_item_id": 1352,
+     "title": "RE: Distribution Form",
+     "occurred_at": "2001-10-25T21:05:08+00:00"
+    },
+    {
+     "source_item_id": 2896,
+     "title": "RE: Distribution Form",
+     "occurred_at": "2001-10-25T20:41:56+00:00"
+    },
+    {
+     "source_item_id": 2023,
+     "title": "Distribution Form",
+     "occurred_at": "2001-10-25T19:04:35+00:00"
+    },
+    {
+     "source_item_id": 2943,
+     "title": "",
+     "occurred_at": "2001-11-13T17:15:11+00:00"
+    }
+   ]
+  },
+  "counts": {
+   "reply": 2,
+   "thread": 0,
+   "correspondents": 7
+  },
+  "kept_by_expansion": [
+   {
+    "relation": "reply",
+    "source_item_id": 2966
+   },
+   {
+    "relation": "reply",
+    "source_item_id": 2930
+   }
+  ]
+ },
+ "hard": {
+  "q078": {
+   "question_words": 15,
+   "A_shares": [
+    "deriv",
+    "employ",
+    "enron",
+    "interest",
+    "mba",
+    "opportun",
+    "potenti",
+    "student",
+    "trade"
+   ],
+   "B_shares": [
+    "employ",
+    "enron",
+    "interest",
+    "opportun",
+    "potenti",
+    "recommend",
+    "talk"
+   ],
+   "answer_quote_shares": [
+    "recommend",
+    "talk"
+   ],
+   "question_word_count": 32,
+   "answer_quote_word_count": 42,
+   "A_search_rank": [
+    1
+   ],
+   "B_search_rank": [],
+   "B_reached_as": [
+    {
+     "relation": "reply",
+     "via_hit_rank": [
+      1
+     ]
+    }
+   ],
+   "B_rank_in_8_shown": [
+    2
+   ]
+  },
+  "q079": {
+   "question_words": 16,
+   "A_shares": [
+    "answer",
+    "cash",
+    "email",
+    "love",
+    "where"
+   ],
+   "B_shares": [
+    "becom",
+    "cash",
+    "love",
+    "neutral",
+    "surpris",
+    "where"
+   ],
+   "answer_quote_shares": [],
+   "question_word_count": 32,
+   "answer_quote_word_count": 30,
+   "A_search_rank": [
+    1
+   ],
+   "B_search_rank": [],
+   "B_reached_as": [
+    {
+     "relation": "reply",
+     "via_hit_rank": [
+      1
+     ]
+    }
+   ],
+   "B_rank_in_8_shown": [
+    2
+   ]
+  },
+  "q080": {
+   "question_words": 16,
+   "A_shares": [
+    "alot",
+    "beta",
+    "come",
+    "come-alot",
+    "director",
+    "epic",
+    "member",
+    "smu",
+    "smu-beta",
+    "without",
+    "wonder"
+   ],
+   "B_shares": [
+    "actual",
+    "alot",
+    "beta",
+    "come",
+    "come-alot",
+    "member",
+    "smu",
+    "smu-beta",
+    "year"
+   ],
+   "answer_quote_shares": [],
+   "question_word_count": 27,
+   "answer_quote_word_count": 27,
+   "A_search_rank": [
+    2
+   ],
+   "B_search_rank": [],
+   "B_reached_as": [
+    {
+     "relation": "reply",
+     "via_hit_rank": [
+      2
+     ]
+    }
+   ],
+   "B_rank_in_8_shown": [
+    2
+   ]
+  },
+  "q081": {
+   "question_words": 16,
+   "A_shares": [
+    "back",
+    "book",
+    "close",
+    "ena",
+    "januari",
+    "john",
+    "mtm",
+    "price",
+    "put",
+    "swap",
+    "trade",
+    "two"
+   ],
+   "B_shares": [
+    "ena",
+    "john",
+    "trade"
+   ],
+   "answer_quote_shares": [],
+   "question_word_count": 31,
+   "answer_quote_word_count": 9,
+   "A_search_rank": [
+    1
+   ],
+   "B_search_rank": [
+    75
+   ],
+   "B_reached_as": [
+    {
+     "relation": "reply",
+     "via_hit_rank": [
+      1
+     ]
+    }
+   ],
+   "B_rank_in_8_shown": [
+    2
+   ]
+  },
+  "q082": {
+   "question_words": 19,
+   "A_shares": [
+    "6",
+    "606",
+    "9/30/01",
+    "call",
+    "confer",
+    "distribut",
+    "employe",
+    "methodolog",
+    "payment",
+    "phillip",
+    "share",
+    "statement",
+    "termin",
+    "time"
+   ],
+   "B_shares": [
+    "methodolog",
+    "payment",
+    "phillip",
+    "time"
+   ],
+   "answer_quote_shares": [],
+   "question_word_count": 37,
+   "answer_quote_word_count": 22,
+   "A_search_rank": [
+    1
+   ],
+   "B_search_rank": [
+    31
+   ],
+   "B_reached_as": [
+    {
+     "relation": "reply",
+     "via_hit_rank": [
+      1
+     ]
+    }
+   ],
+   "B_rank_in_8_shown": [
+    2
+   ]
+  }
+ }
+}

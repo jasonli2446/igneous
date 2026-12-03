@@ -1,0 +1,2045 @@
+{
+ "figure": "chapters",
+ "size_in": [
+  18.3,
+  5.4
+ ],
+ "meta": {
+  "database": "igneous_persona_poster",
+  "commit": "597dd3f",
+  "read_only": "on",
+  "measured": "2026-12-03T14:28:39.998210+00:00",
+  "records": 4013,
+  "record_types": 12,
+  "llm_cache_rows": 0,
+  "life_items": 2193,
+  "units": 1574,
+  "background_cap": 50,
+  "constants": {
+   "BURST_DAYS": 60,
+   "MIN_SOURCES": 3,
+   "MIN_ITEMS": 6,
+   "MAX_DF": 0.02,
+   "BACKGROUND_FLOOR": 50
+  },
+  "linkedin_projects": [
+   "Tidepool"
+  ]
+ },
+ "provenance": {
+  "things": "igneous.graph.threads._items/_unit/_terms/_by_time on a read-only session: a term's things are the first record of each unit naming it in its title (not a chat day's) or first 1,500 body characters, exactly as burst_candidates counts them",
+  "bursts": "igneous.graph.threads._bursts(its)",
+  "densest": "the same sliding 60-day window as _bursts, keeping the window with the most things",
+  "background": "len(its) / span_days * BURST_DAYS, as in _bursts; three_x = 3 * background",
+  "candidates": "igneous.graph.threads.candidates(s, _items(s))",
+  "registry": "SELECT ... FROM thread_registry WHERE status = 'active' AND origin <> 'entities'",
+  "projects": "SELECT props start/end/records ... FROM nodes WHERE type = 'Project' AND props->>'derived' = 'threads'",
+  "placements": "SELECT ... FROM edges WHERE type = 'PART_OF' AND extractor IN ('backbone','profile') between Projects; an org's own chapter is the Project whose props.org names it",
+  "dataset": "SELECT count(*) FROM source_items; SELECT count(DISTINCT source) FROM source_items; SELECT count(*) FROM llm_cache",
+  "linkedin_projects": "raw_meta->'projects' of the linkedin source_item"
+ },
+ "sql": {
+  "registry": "SELECT key, name, origin, status, anchor, anchor_name, pinned, span_start::text, span_end::text FROM thread_registry WHERE status = 'active' AND origin <> 'entities' ORDER BY key",
+  "projects": "SELECT p.id, p.key, p.name, p.props->>'start' AS start, p.props->>'end' AS end, (p.props->>'records')::int AS records, p.props->>'named_from' AS named_from, (p.props->>'org')::bigint AS org, p.props->>'org_why' AS org_why FROM nodes p WHERE p.type = 'Project' AND p.props->>'derived' = 'threads' ORDER BY p.key",
+  "organizations": "SELECT id, name FROM nodes WHERE type = 'Organization'",
+  "placements": "SELECT s.key AS child_key, s.name AS child, d.key AS parent_key, d.name AS parent, e.extractor, e.props->>'why' AS why FROM edges e JOIN nodes s ON s.id = e.src JOIN nodes d ON d.id = e.dst WHERE e.type = 'PART_OF' AND s.type = 'Project' AND d.type = 'Project' AND e.extractor IN ('backbone', 'profile') ORDER BY d.key, s.key",
+  "records": "SELECT count(*) FROM source_items",
+  "record_types": "SELECT count(DISTINCT source) FROM source_items",
+  "llm_cache": "SELECT count(*) FROM llm_cache",
+  "linkedin_projects": "SELECT jsonb_array_elements(raw_meta->'projects')->>'name' FROM source_items WHERE source = 'linkedin' AND raw_meta ? 'projects'"
+ },
+ "a": {
+  "x_axis": [
+   "2024-10-01",
+   "2026-11-30"
+  ],
+  "y": "things per 60-day window (one dot per thing)",
+  "y_max": 24,
+  "dot_order_in_a_column": "record type (email, chat, calendar, files, AI chats, tasks), then time",
+  "terms": {
+   "Heron": {
+    "columns": [
+     {
+      "window": [
+       "2024-11-29",
+       "2025-01-28"
+      ],
+      "things": 4,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2025-01-20",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 124
+       },
+       {
+        "date": "2025-01-20",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 737
+       },
+       {
+        "date": "2024-12-01",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 883
+       },
+       {
+        "date": "2025-01-23",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 953
+       }
+      ]
+     },
+     {
+      "window": [
+       "2025-05-28",
+       "2025-07-27"
+      ],
+      "things": 23,
+      "densest": true,
+      "dots_bottom_up": [
+       {
+        "date": "2025-05-28",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 256
+       },
+       {
+        "date": "2025-05-28",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 775
+       },
+       {
+        "date": "2025-05-28",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 257
+       },
+       {
+        "date": "2025-06-02",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 260
+       },
+       {
+        "date": "2025-06-18",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 778
+       },
+       {
+        "date": "2025-06-18",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 267
+       },
+       {
+        "date": "2025-06-18",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 268
+       },
+       {
+        "date": "2025-06-18",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 779
+       },
+       {
+        "date": "2025-07-03",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 276
+       },
+       {
+        "date": "2025-07-03",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 631
+       },
+       {
+        "date": "2025-06-09",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2333
+       },
+       {
+        "date": "2025-06-11",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2335
+       },
+       {
+        "date": "2025-06-13",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2337
+       },
+       {
+        "date": "2025-06-16",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2338
+       },
+       {
+        "date": "2025-06-18",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2340
+       },
+       {
+        "date": "2025-06-20",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2342
+       },
+       {
+        "date": "2025-06-23",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2343
+       },
+       {
+        "date": "2025-06-25",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2345
+       },
+       {
+        "date": "2025-06-27",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2347
+       },
+       {
+        "date": "2025-06-09",
+        "record_type": "calendar",
+        "source": "gcal",
+        "record_id": 2759
+       },
+       {
+        "date": "2025-06-21",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 951
+       },
+       {
+        "date": "2025-07-03",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 952
+       },
+       {
+        "date": "2025-06-19",
+        "record_type": "AI chats",
+        "source": "ai_chats",
+        "record_id": 3965
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-01-23",
+       "2026-03-24"
+      ],
+      "things": 2,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-02-10",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 670
+       },
+       {
+        "date": "2026-02-12",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 881
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-05-23",
+       "2026-07-22"
+      ],
+      "things": 1,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-07-06",
+        "record_type": "tasks",
+        "source": "takeout_tasks",
+        "record_id": 1364
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-09-20",
+       "2026-11-19"
+      ],
+      "things": 1,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-09-21",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 847
+       }
+      ]
+     }
+    ],
+    "things": 31,
+    "records": 39,
+    "span_days": 658,
+    "first": "2024-12-01",
+    "last": "2026-09-21",
+    "usual_per_60d": 2.83,
+    "three_x": 8.48,
+    "half_of_all": 15.5,
+    "densest": 23,
+    "densest_window": [
+     "2025-05-28",
+     "2025-07-03"
+    ],
+    "record_types_in_densest": [
+     "AI chats",
+     "calendar",
+     "chat",
+     "email",
+     "files"
+    ],
+    "source_values_in_densest": {
+     "email": 10,
+     "gcal": 1,
+     "takeout_chat": 9,
+     "ai_chats": 1,
+     "fs": 2
+    },
+    "burst": true,
+    "bursts_found_by_threads._bursts": [
+     {
+      "lo": 4,
+      "hi": 26,
+      "start": "2025-05-28T19:20:00+00:00",
+      "end": "2025-07-03T22:30:00+00:00",
+      "n": 23,
+      "sources": {
+       "email": 10,
+       "gcal": 1,
+       "takeout_chat": 9,
+       "ai_chats": 1,
+       "fs": 2
+      }
+     }
+    ],
+    "stage_candidate": [
+     {
+      "terms": [
+       "Heron",
+       "Kalman"
+      ],
+      "start": "2025-05-28T19:20:00+00:00",
+      "end": "2025-07-03T22:30:00+00:00",
+      "items": 23,
+      "sources": 5
+     }
+    ],
+    "level_label": "3\u00d7 usual",
+    "caption": [
+     "burst",
+     "5 record types"
+    ]
+   },
+   "Northwind": {
+    "columns": [
+     {
+      "window": [
+       "2024-10-02",
+       "2024-12-01"
+      ],
+      "things": 1,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2024-11-20",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 589
+       }
+      ]
+     },
+     {
+      "window": [
+       "2024-12-01",
+       "2025-01-30"
+      ],
+      "things": 17,
+      "densest": true,
+      "dots_bottom_up": [
+       {
+        "date": "2024-12-05",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 99
+       },
+       {
+        "date": "2024-12-06",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 732
+       },
+       {
+        "date": "2024-12-06",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 100
+       },
+       {
+        "date": "2024-12-06",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 733
+       },
+       {
+        "date": "2024-12-12",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 108
+       },
+       {
+        "date": "2024-12-12",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 734
+       },
+       {
+        "date": "2025-01-16",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 595
+       },
+       {
+        "date": "2025-01-16",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 736
+       },
+       {
+        "date": "2025-01-26",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 134
+       },
+       {
+        "date": "2025-01-27",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 739
+       },
+       {
+        "date": "2025-01-21",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2298
+       },
+       {
+        "date": "2024-12-03",
+        "record_type": "calendar",
+        "source": "gcal",
+        "record_id": 2551
+       },
+       {
+        "date": "2025-01-21",
+        "record_type": "calendar",
+        "source": "gcal",
+        "record_id": 2570
+       },
+       {
+        "date": "2025-01-22",
+        "record_type": "calendar",
+        "source": "gcal",
+        "record_id": 2571
+       },
+       {
+        "date": "2024-12-01",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 883
+       },
+       {
+        "date": "2024-12-12",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 950
+       },
+       {
+        "date": "2025-01-23",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 953
+       }
+      ]
+     },
+     {
+      "window": [
+       "2025-03-31",
+       "2025-05-30"
+      ],
+      "things": 2,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2025-05-05",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 237
+       },
+       {
+        "date": "2025-05-05",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 238
+       }
+      ]
+     },
+     {
+      "window": [
+       "2025-11-26",
+       "2026-01-25"
+      ],
+      "things": 1,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-01-13",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1933
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-01-25",
+       "2026-03-26"
+      ],
+      "things": 3,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-03-09",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 459
+       },
+       {
+        "date": "2026-03-10",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 822
+       },
+       {
+        "date": "2026-03-16",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 949
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-03-26",
+       "2026-05-25"
+      ],
+      "things": 1,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-05-19",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 888
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-05-25",
+       "2026-07-24"
+      ],
+      "things": 4,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-06-29",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 551
+       },
+       {
+        "date": "2026-06-29",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 845
+       },
+       {
+        "date": "2026-05-29",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2449
+       },
+       {
+        "date": "2026-07-06",
+        "record_type": "tasks",
+        "source": "takeout_tasks",
+        "record_id": 1364
+       }
+      ]
+     }
+    ],
+    "things": 29,
+    "records": 291,
+    "span_days": 593,
+    "first": "2024-11-20",
+    "last": "2026-07-06",
+    "usual_per_60d": 2.93,
+    "three_x": 8.8,
+    "half_of_all": 14.5,
+    "densest": 17,
+    "densest_window": [
+     "2024-12-01",
+     "2025-01-27"
+    ],
+    "record_types_in_densest": [
+     "calendar",
+     "chat",
+     "email",
+     "files"
+    ],
+    "source_values_in_densest": {
+     "fs": 3,
+     "gcal": 3,
+     "email": 10,
+     "takeout_chat": 1
+    },
+    "burst": true,
+    "bursts_found_by_threads._bursts": [
+     {
+      "lo": 1,
+      "hi": 17,
+      "start": "2024-12-01T22:30:00+00:00",
+      "end": "2025-01-27T04:33:00+00:00",
+      "n": 17,
+      "sources": {
+       "fs": 3,
+       "gcal": 3,
+       "email": 10,
+       "takeout_chat": 1
+      }
+     }
+    ],
+    "stage_candidate": [
+     {
+      "terms": [
+       "Northwind"
+      ],
+      "start": "2024-12-01T22:30:00+00:00",
+      "end": "2025-01-27T04:33:00+00:00",
+      "items": 17,
+      "sources": 4
+     }
+    ],
+    "level_label": "3\u00d7",
+    "rug": {
+     "records": 291,
+     "dates": [
+      "2024-11-20",
+      "2024-12-01",
+      "2024-12-03",
+      "2024-12-05",
+      "2024-12-06",
+      "2024-12-06",
+      "2024-12-06",
+      "2024-12-12",
+      "2024-12-12",
+      "2024-12-12",
+      "2025-01-16",
+      "2025-01-16",
+      "2025-01-21",
+      "2025-01-21",
+      "2025-01-22",
+      "2025-01-23",
+      "2025-01-23",
+      "2025-01-24",
+      "2025-01-26",
+      "2025-01-27",
+      "2025-01-27",
+      "2025-01-28",
+      "2025-01-29",
+      "2025-01-30",
+      "2025-01-31",
+      "2025-02-03",
+      "2025-02-04",
+      "2025-02-05",
+      "2025-02-06",
+      "2025-02-07",
+      "2025-02-10",
+      "2025-02-11",
+      "2025-02-12",
+      "2025-02-13",
+      "2025-02-14",
+      "2025-02-17",
+      "2025-02-18",
+      "2025-02-19",
+      "2025-02-20",
+      "2025-02-21",
+      "2025-02-24",
+      "2025-02-25",
+      "2025-02-26",
+      "2025-02-27",
+      "2025-02-28",
+      "2025-03-03",
+      "2025-03-04",
+      "2025-03-05",
+      "2025-03-06",
+      "2025-03-07",
+      "2025-03-10",
+      "2025-03-11",
+      "2025-03-12",
+      "2025-03-13",
+      "2025-03-14",
+      "2025-03-17",
+      "2025-03-18",
+      "2025-03-19",
+      "2025-03-20",
+      "2025-03-21",
+      "2025-03-24",
+      "2025-03-25",
+      "2025-03-26",
+      "2025-03-27",
+      "2025-03-28",
+      "2025-03-31",
+      "2025-04-01",
+      "2025-04-02",
+      "2025-04-03",
+      "2025-04-04",
+      "2025-04-07",
+      "2025-04-08",
+      "2025-04-09",
+      "2025-04-10",
+      "2025-04-11",
+      "2025-04-14",
+      "2025-04-15",
+      "2025-04-16",
+      "2025-04-17",
+      "2025-04-18",
+      "2025-04-21",
+      "2025-04-22",
+      "2025-04-23",
+      "2025-04-24",
+      "2025-04-25",
+      "2025-04-28",
+      "2025-04-29",
+      "2025-04-30",
+      "2025-05-01",
+      "2025-05-02",
+      "2025-05-05",
+      "2025-05-05",
+      "2025-05-05",
+      "2025-05-06",
+      "2025-05-07",
+      "2025-05-08",
+      "2025-05-09",
+      "2025-05-12",
+      "2025-05-13",
+      "2025-05-14",
+      "2025-05-15",
+      "2025-05-16",
+      "2025-05-19",
+      "2025-05-20",
+      "2025-05-21",
+      "2025-05-22",
+      "2025-05-23",
+      "2025-05-26",
+      "2025-05-27",
+      "2025-05-28",
+      "2025-05-29",
+      "2025-05-30",
+      "2025-06-02",
+      "2025-06-04",
+      "2025-06-06",
+      "2025-06-09",
+      "2025-06-11",
+      "2025-06-13",
+      "2025-06-16",
+      "2025-06-18",
+      "2025-06-20",
+      "2025-06-23",
+      "2025-06-25",
+      "2025-06-27",
+      "2025-06-30",
+      "2025-07-02",
+      "2025-07-04",
+      "2025-07-07",
+      "2025-07-09",
+      "2025-07-11",
+      "2025-07-14",
+      "2025-07-16",
+      "2025-07-18",
+      "2025-07-21",
+      "2025-07-23",
+      "2025-07-25",
+      "2025-07-28",
+      "2025-07-30",
+      "2025-08-01",
+      "2025-08-04",
+      "2025-08-06",
+      "2025-08-08",
+      "2025-08-11",
+      "2025-08-13",
+      "2025-08-15",
+      "2025-08-18",
+      "2025-08-20",
+      "2025-08-22",
+      "2025-08-25",
+      "2025-08-27",
+      "2025-08-29",
+      "2025-09-01",
+      "2025-09-03",
+      "2025-09-05",
+      "2025-09-08",
+      "2025-09-10",
+      "2025-09-12",
+      "2025-09-15",
+      "2025-09-17",
+      "2025-09-19",
+      "2025-09-22",
+      "2025-09-24",
+      "2025-09-26",
+      "2025-09-29",
+      "2025-10-01",
+      "2025-10-03",
+      "2025-10-06",
+      "2025-10-08",
+      "2025-10-10",
+      "2025-10-13",
+      "2025-10-15",
+      "2025-10-17",
+      "2025-10-20",
+      "2025-10-22",
+      "2025-10-24",
+      "2025-10-27",
+      "2025-10-29",
+      "2025-10-31",
+      "2025-11-03",
+      "2025-11-05",
+      "2025-11-07",
+      "2025-11-10",
+      "2025-11-12",
+      "2025-11-14",
+      "2025-11-17",
+      "2025-11-19",
+      "2025-11-21",
+      "2025-11-24",
+      "2025-11-26",
+      "2025-11-28",
+      "2025-12-01",
+      "2025-12-03",
+      "2025-12-05",
+      "2025-12-08",
+      "2025-12-10",
+      "2025-12-12",
+      "2025-12-15",
+      "2025-12-17",
+      "2025-12-19",
+      "2025-12-22",
+      "2025-12-24",
+      "2025-12-26",
+      "2025-12-29",
+      "2025-12-31",
+      "2026-01-02",
+      "2026-01-05",
+      "2026-01-07",
+      "2026-01-09",
+      "2026-01-12",
+      "2026-01-13",
+      "2026-01-14",
+      "2026-01-16",
+      "2026-01-19",
+      "2026-01-21",
+      "2026-01-23",
+      "2026-01-26",
+      "2026-01-28",
+      "2026-01-30",
+      "2026-02-02",
+      "2026-02-04",
+      "2026-02-06",
+      "2026-02-09",
+      "2026-02-11",
+      "2026-02-13",
+      "2026-02-16",
+      "2026-02-18",
+      "2026-02-20",
+      "2026-02-23",
+      "2026-02-25",
+      "2026-02-27",
+      "2026-03-02",
+      "2026-03-04",
+      "2026-03-06",
+      "2026-03-09",
+      "2026-03-09",
+      "2026-03-10",
+      "2026-03-11",
+      "2026-03-13",
+      "2026-03-16",
+      "2026-03-16",
+      "2026-03-18",
+      "2026-03-20",
+      "2026-03-23",
+      "2026-03-25",
+      "2026-03-27",
+      "2026-03-30",
+      "2026-04-01",
+      "2026-04-03",
+      "2026-04-06",
+      "2026-04-08",
+      "2026-04-10",
+      "2026-04-13",
+      "2026-04-15",
+      "2026-04-17",
+      "2026-04-20",
+      "2026-04-22",
+      "2026-04-24",
+      "2026-04-27",
+      "2026-04-29",
+      "2026-05-01",
+      "2026-05-04",
+      "2026-05-06",
+      "2026-05-08",
+      "2026-05-11",
+      "2026-05-13",
+      "2026-05-15",
+      "2026-05-18",
+      "2026-05-19",
+      "2026-05-20",
+      "2026-05-22",
+      "2026-05-25",
+      "2026-05-27",
+      "2026-05-29",
+      "2026-05-29",
+      "2026-06-01",
+      "2026-06-03",
+      "2026-06-05",
+      "2026-06-08",
+      "2026-06-10",
+      "2026-06-12",
+      "2026-06-15",
+      "2026-06-17",
+      "2026-06-19",
+      "2026-06-22",
+      "2026-06-24",
+      "2026-06-26",
+      "2026-06-29",
+      "2026-06-29",
+      "2026-06-29",
+      "2026-07-01",
+      "2026-07-06"
+     ],
+     "record_types": [
+      "email",
+      "files",
+      "calendar",
+      "email",
+      "email",
+      "email",
+      "email",
+      "email",
+      "files",
+      "email",
+      "email",
+      "email",
+      "calendar",
+      "chat",
+      "calendar",
+      "calendar",
+      "files",
+      "calendar",
+      "email",
+      "email",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "email",
+      "calendar",
+      "email",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "chat",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "email",
+      "email",
+      "calendar",
+      "calendar",
+      "files",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "files",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "chat",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "calendar",
+      "email",
+      "email",
+      "calendar",
+      "tasks"
+     ]
+    },
+    "standup": {
+     "title": "Northwind standup (remote)",
+     "records": 226,
+     "first": "2025-01-22T14:30:00+00:00",
+     "last": "2026-07-01T13:30:00+00:00",
+     "weekdays": [
+      "Fri",
+      "Mon",
+      "Wed"
+     ],
+     "its_one_dot": "2025-01-22"
+    },
+    "repeating_things": [
+     {
+      "title": "Northwind standup (remote)",
+      "records": 226,
+      "weekdays": [
+       "Fri",
+       "Mon",
+       "Wed"
+      ]
+     },
+     {
+      "title": "Northwind (in office)",
+      "records": 38,
+      "weekdays": [
+       "Thu",
+       "Tue"
+      ]
+     }
+    ],
+    "caption": [
+     "burst",
+     "291 records,",
+     "29 things"
+    ]
+   },
+   "Tidepool": {
+    "columns": [
+     {
+      "window": [
+       "2025-02-08",
+       "2025-04-09"
+      ],
+      "things": 13,
+      "densest": true,
+      "dots_bottom_up": [
+       {
+        "date": "2025-02-08",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 743
+       },
+       {
+        "date": "2025-02-08",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 598
+       },
+       {
+        "date": "2025-02-08",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 744
+       },
+       {
+        "date": "2025-03-21",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 760
+       },
+       {
+        "date": "2025-03-21",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 188
+       },
+       {
+        "date": "2025-03-24",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 191
+       },
+       {
+        "date": "2025-03-24",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 761
+       },
+       {
+        "date": "2025-03-12",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1956
+       },
+       {
+        "date": "2025-03-29",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1963
+       },
+       {
+        "date": "2025-02-10",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 898
+       },
+       {
+        "date": "2025-02-12",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 893
+       },
+       {
+        "date": "2025-02-10",
+        "record_type": "AI chats",
+        "source": "ai_chats",
+        "record_id": 3981
+       },
+       {
+        "date": "2025-02-17",
+        "record_type": "AI chats",
+        "source": "ai_chats",
+        "record_id": 3979
+       }
+      ]
+     },
+     {
+      "window": [
+       "2025-04-09",
+       "2025-06-08"
+      ],
+      "things": 5,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2025-04-10",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1968
+       },
+       {
+        "date": "2025-04-19",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1971
+       },
+       {
+        "date": "2025-05-28",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1983
+       },
+       {
+        "date": "2025-06-01",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1984
+       },
+       {
+        "date": "2025-04-21",
+        "record_type": "AI chats",
+        "source": "ai_chats",
+        "record_id": 3972
+       }
+      ]
+     },
+     {
+      "window": [
+       "2025-08-07",
+       "2025-10-06"
+      ],
+      "things": 7,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2025-09-18",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 324
+       },
+       {
+        "date": "2025-09-22",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 796
+       },
+       {
+        "date": "2025-09-23",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 329
+       },
+       {
+        "date": "2025-09-30",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 335
+       },
+       {
+        "date": "2025-09-30",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 800
+       },
+       {
+        "date": "2025-09-08",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1991
+       },
+       {
+        "date": "2025-09-23",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 1995
+       }
+      ]
+     },
+     {
+      "window": [
+       "2025-10-06",
+       "2025-12-05"
+      ],
+      "things": 7,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2025-10-14",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2002
+       },
+       {
+        "date": "2025-11-02",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2009
+       },
+       {
+        "date": "2025-11-11",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2014
+       },
+       {
+        "date": "2025-11-21",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2016
+       },
+       {
+        "date": "2025-11-06",
+        "record_type": "calendar",
+        "source": "gcal",
+        "record_id": 2877
+       },
+       {
+        "date": "2025-10-21",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 892
+       },
+       {
+        "date": "2025-10-13",
+        "record_type": "AI chats",
+        "source": "ai_chats",
+        "record_id": 3957
+       }
+      ]
+     },
+     {
+      "window": [
+       "2025-12-05",
+       "2026-02-03"
+      ],
+      "things": 2,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2025-12-08",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2021
+       },
+       {
+        "date": "2026-01-25",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 895
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-02-03",
+       "2026-04-04"
+      ],
+      "things": 2,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-02-06",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2025
+       },
+       {
+        "date": "2026-02-24",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2029
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-04-04",
+       "2026-06-03"
+      ],
+      "things": 7,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-04-28",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 514
+       },
+       {
+        "date": "2026-04-28",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 834
+       },
+       {
+        "date": "2026-05-06",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2035
+       },
+       {
+        "date": "2026-05-15",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2038
+       },
+       {
+        "date": "2026-05-19",
+        "record_type": "files",
+        "source": "fs",
+        "record_id": 888
+       },
+       {
+        "date": "2026-05-11",
+        "record_type": "AI chats",
+        "source": "ai_chats",
+        "record_id": 3932
+       },
+       {
+        "date": "2026-05-15",
+        "record_type": "tasks",
+        "source": "takeout_tasks",
+        "record_id": 1367
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-06-03",
+       "2026-08-02"
+      ],
+      "things": 1,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-06-10",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2044
+       }
+      ]
+     },
+     {
+      "window": [
+       "2026-08-02",
+       "2026-10-01"
+      ],
+      "things": 3,
+      "densest": false,
+      "dots_bottom_up": [
+       {
+        "date": "2026-09-14",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 576
+       },
+       {
+        "date": "2026-09-14",
+        "record_type": "email",
+        "source": "email",
+        "record_id": 695
+       },
+       {
+        "date": "2026-08-18",
+        "record_type": "chat",
+        "source": "takeout_chat",
+        "record_id": 2055
+       }
+      ]
+     }
+    ],
+    "things": 47,
+    "records": 47,
+    "span_days": 583,
+    "first": "2025-02-08",
+    "last": "2026-09-14",
+    "usual_per_60d": 4.84,
+    "three_x": 14.51,
+    "half_of_all": 23.5,
+    "densest": 13,
+    "densest_window": [
+     "2025-02-08",
+     "2025-03-29"
+    ],
+    "record_types_in_densest": [
+     "AI chats",
+     "chat",
+     "email",
+     "files"
+    ],
+    "source_values_in_densest": {
+     "email": 7,
+     "ai_chats": 2,
+     "fs": 2,
+     "takeout_chat": 2
+    },
+    "burst": false,
+    "bursts_found_by_threads._bursts": [],
+    "stage_candidate": [],
+    "level_label": "3\u00d7 usual",
+    "caption": [
+     "LinkedIn"
+    ]
+   }
+  }
+ },
+ "b": {
+  "x_axis": [
+   "2024-08-01",
+   "2026-10-31"
+  ],
+  "points_per_day": 0.8,
+  "chapters": [
+   {
+    "chapter": "CS 341",
+    "app_name": "CS 341 \u00b7 Aug-Dec 2024",
+    "key": "thread:1e981d1a7487d125",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2024-08-26",
+     "2024-12-16"
+    ],
+    "records": 77,
+    "label": "CS 341 above, 77 inside"
+   },
+   {
+    "chapter": "CS 362",
+    "app_name": "CS 362 \u00b7 Jan-May 2025",
+    "key": "thread:26645da889ba310a",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2025-01-13",
+     "2025-05-09"
+    ],
+    "records": 73,
+    "label": "CS 362 above, 73 inside"
+   },
+   {
+    "chapter": "CS 452",
+    "app_name": "CS 452 \u00b7 Aug-Dec 2025",
+    "key": "thread:6d0424aa703caabb",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2025-08-26",
+     "2025-12-11"
+    ],
+    "records": 64,
+    "label": "CS 452 above, 64 inside"
+   },
+   {
+    "chapter": "CS 481",
+    "app_name": "CS 481 \u00b7 Jan-May 2026",
+    "key": "thread:fa0d67c668916171",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2026-01-13",
+     "2026-05-07"
+    ],
+    "records": 55,
+    "label": "CS 481 above, 55 inside"
+   },
+   {
+    "chapter": "ENVS 210",
+    "app_name": "ENVS 210 \u00b7 Aug-Dec 2024",
+    "key": "thread:e1286e8fb4bc8197",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2024-08-27",
+     "2024-12-12"
+    ],
+    "records": 44,
+    "label": "ENVS 210 above, 44 inside"
+   },
+   {
+    "chapter": "CS 375",
+    "app_name": "CS 375 \u00b7 Jan-May 2025",
+    "key": "thread:80c9a10b378bfae3",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2025-01-14",
+     "2025-05-08"
+    ],
+    "records": 55,
+    "label": "CS 375 above, 55 inside"
+   },
+   {
+    "chapter": "ENVS 410",
+    "app_name": "ENVS 410 \u00b7 Aug-Dec 2025",
+    "key": "thread:6c8a2a468e212c19",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2025-08-27",
+     "2025-12-10"
+    ],
+    "records": 19,
+    "label": "ENVS 410 above, 19 inside"
+   },
+   {
+    "chapter": "STAT 315",
+    "app_name": "STAT 315 \u00b7 Aug-Dec 2024",
+    "key": "thread:648b1e4f7390827b",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2024-08-27",
+     "2024-12-12"
+    ],
+    "records": 34,
+    "label": "STAT 315 above, 34 inside"
+   },
+   {
+    "chapter": "PHIL 220",
+    "app_name": "PHIL 220 \u00b7 Jan-May 2026",
+    "key": "thread:ba6685ab56b45a15",
+    "route": "course code",
+    "registry_origin": "name",
+    "anchor": "course",
+    "group": "Lakeshore University",
+    "placed_through": [
+     "Lakeshore University"
+    ],
+    "bar": [
+     "2026-01-12",
+     "2026-05-06"
+    ],
+    "records": 36,
+    "label": "PHIL 220 above, 36 inside"
+   },
+   {
+    "chapter": "Northwind",
+    "app_name": "Northwind \u00b7 Dec-Jan 2025",
+    "key": "thread:749740aba2935ce9",
+    "route": "burst",
+    "registry_origin": "burst",
+    "anchor": null,
+    "group": "Northwind Robotics",
+    "placed_through": [],
+    "bar": [
+     "2024-11-06",
+     "2025-02-25"
+    ],
+    "records": 57,
+    "label": "Northwind right, 57 inside"
+   },
+   {
+    "chapter": "Heron",
+    "app_name": "Heron \u00b7 May-Jul 2025",
+    "key": "thread:1b5ee82bfb69e8af",
+    "route": "burst",
+    "registry_origin": "burst",
+    "anchor": null,
+    "group": "Northwind Robotics",
+    "placed_through": [
+     "Software Engineering Intern",
+     "Northwind \u00b7 Dec-Jan 2025"
+    ],
+    "bar": [
+     "2025-05-28",
+     "2025-07-03"
+    ],
+    "records": 31,
+    "label": "Heron right, 31 after the name"
+   },
+   {
+    "chapter": "Tidepool",
+    "app_name": "Tidepool",
+    "key": "profile:ad6eaaed527d2071",
+    "route": "LinkedIn",
+    "registry_origin": "profile",
+    "anchor": null,
+    "group": "on their own",
+    "placed_through": [],
+    "bar": [
+     "2025-02-08",
+     "2026-09-14"
+    ],
+    "records": 53,
+    "label": "Tidepool \u00b7 53 records, inside"
+   },
+   {
+    "chapter": "Lisbon",
+    "app_name": "Lisbon \u00b7 Jan-Mar 2025",
+    "key": "thread:08f15f8027836ae8",
+    "route": "burst",
+    "registry_origin": "burst",
+    "anchor": null,
+    "group": "on their own",
+    "placed_through": [],
+    "bar": [
+     "2025-01-22",
+     "2025-03-20"
+    ],
+    "records": 35,
+    "label": "Lisbon right, 35 inside"
+   },
+   {
+    "chapter": "Iceland",
+    "app_name": "Iceland \u00b7 Apr-Jun 2026",
+    "key": "thread:5feb985f229b8de1",
+    "route": "burst",
+    "registry_origin": "burst",
+    "anchor": null,
+    "group": "on their own",
+    "placed_through": [],
+    "bar": [
+     "2026-03-18",
+     "2026-06-16"
+    ],
+    "records": 32,
+    "label": "Iceland left, 32 inside"
+   }
+  ],
+  "routes": {
+   "course code": 9,
+   "burst": 4,
+   "LinkedIn": 1
+  },
+  "groups": {
+   "Lakeshore University": [
+    "CS 341",
+    "CS 362",
+    "CS 452",
+    "CS 481",
+    "ENVS 210",
+    "CS 375",
+    "ENVS 410",
+    "STAT 315",
+    "PHIL 220"
+   ],
+   "Northwind Robotics": [
+    "Northwind",
+    "Heron"
+   ],
+   "on their own": [
+    "Tidepool",
+    "Lisbon",
+    "Iceland"
+   ]
+  }
+ },
+ "tag": "Synthetic student \u00b7 AI model off",
+ "words": {
+  "tokens_with_a_letter_or_digit": 90,
+  "texts": [
+   "email",
+   "chat",
+   "calendar",
+   "files",
+   "AI chats",
+   "tasks",
+   "Heron",
+   "Northwind",
+   "Tidepool",
+   "23",
+   "3\u00d7 usual",
+   "17",
+   "3\u00d7",
+   "13",
+   "3\u00d7 usual",
+   "60 days",
+   "standup \u00d7226",
+   "= 1 thing",
+   "burst",
+   "5 record types",
+   "burst",
+   "291 records,",
+   "29 things",
+   "LinkedIn",
+   "LinkedIn",
+   "course code",
+   "burst",
+   "Lakeshore University",
+   "77",
+   "CS 341",
+   "73",
+   "CS 362",
+   "64",
+   "CS 452",
+   "55",
+   "CS 481",
+   "44",
+   "ENVS 210",
+   "55",
+   "CS 375",
+   "19",
+   "ENVS 410",
+   "34",
+   "STAT 315",
+   "36",
+   "PHIL 220",
+   "Northwind Robotics",
+   "57",
+   "Northwind",
+   "Heron",
+   "31",
+   "Tidepool \u00b7 53 records",
+   "35",
+   "Lisbon",
+   "32",
+   "Iceland",
+   "on their",
+   "own",
+   "2025",
+   "2026",
+   "Synthetic student \u00b7 AI model off"
+  ]
+ }
+}
