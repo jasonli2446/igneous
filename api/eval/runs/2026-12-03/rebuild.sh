@@ -5,7 +5,7 @@
 # does), so the gated stage, resolve, scores again and every derived stage does all of its work; then three no-op
 # rebuilds, nothing new. Each starts once the 1-minute load average is under 1.5 (after 15 minutes, anyway).
 ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
-: "${SCRATCH:?set SCRATCH to a folder for logs and the key file}"
+: "${SCRATCH:?set SCRATCH to a folder for logs}"
 set -uo pipefail
 P=$SCRATCH
 DB=igneous_scale_eval
