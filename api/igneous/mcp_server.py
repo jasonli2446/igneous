@@ -9,7 +9,8 @@ prompt, so every answer goes through igneous/disclosure.py: text only from the s
 (IGNEOUS_LLM_SOURCES), names only of the people and things those records name, and counts of the rest (`withheld`).
 With nothing opted in, the default, the tools return the graph's structure and counts only.
 
-`ask` and `research` are the tools that call a hosted model (Claude on Bedrock, which costs money). `ask` answers from
+`ask` and `research` are the tools that call a hosted model (Claude, on Bedrock or the Claude API, which costs
+money). `ask` answers from
 opted-in records as Ask does and, like every model call, keeps the model's reading of the question in the model cache.
 `research` runs the research agent (igneous/agent/), which reads the graph through these same tools, so everything its
 model reads went through disclosure.py too; it stores the run, its trace and the briefing, to answer the same question

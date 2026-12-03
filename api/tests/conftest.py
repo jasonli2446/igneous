@@ -1,8 +1,8 @@
 """Every test run is hermetic and has a database of its own.
 
 - Settings start from their defaults. Neither api/.env nor IGNEOUS_* variables in the shell reach the tests (nor the
-  subprocesses they start), and the Bedrock token is removed from the environment, so no test can make a hosted
-  model call or read your data folder. The web app's URL is the test client's (http://testserver), and the zone days
+  subprocesses they start), and the model keys (the Bedrock token, a Claude API key) are removed from the
+  environment, so no test can make a hosted model call or read your data folder. The web app's URL is the test client's (http://testserver), and the zone days
   are counted in is UTC, not the zone of the machine the tests run on.
 - The run's database, igneous_test_<pid>_<key>, lives on the Postgres server your configuration points at, never in
   the database it names. `test_db` creates and migrates it once per run and drops it when the run ends; databases
@@ -50,7 +50,7 @@ uploads.ROOT = Path(DATA_DIR) / "uploads"
 
 # Subprocesses (the CLI, the MCP server) build their own Settings: give them every value explicitly, which takes
 # precedence over api/.env, and nothing else from the shell.
-for _key in [k for k in os.environ if k.startswith("IGNEOUS_")] + ["AWS_BEARER_TOKEN_BEDROCK"]:
+for _key in [k for k in os.environ if k.startswith("IGNEOUS_")] + ["AWS_BEARER_TOKEN_BEDROCK", "ANTHROPIC_API_KEY"]:
     os.environ.pop(_key, None)
 for _name in Settings.model_fields:
     os.environ[f"IGNEOUS_{_name.upper()}"] = str(getattr(settings, _name))

@@ -1,4 +1,5 @@
-"""Model access: local FastEmbed models for embeddings and reranking, and Claude on Amazon Bedrock for chat.
+"""Model access: local FastEmbed models for embeddings and reranking, and Claude for chat: on Amazon Bedrock with a
+Bedrock key, else on the Claude API with a Claude API key.
 
 Embedding and reranking run on this computer and send nothing anywhere. Chat is the one hosted call, in two shapes: one
 answer (`chat`), and one turn of a conversation with tools (`tool_turn`, for the research agent). Every caller reaches
@@ -34,7 +35,7 @@ class ProviderTimeout(ProviderUnavailable):
 
 
 class LLMDisabled(ProviderUnavailable):
-    """Hosted model calls are turned off (IGNEOUS_LLM_ENABLED=false) or not configured (no Bedrock token)."""
+    """Hosted model calls are turned off (IGNEOUS_LLM_ENABLED=false) or not configured (no model key)."""
 
 
 @dataclass(frozen=True)
@@ -134,8 +135,30 @@ def bedrock_key() -> str | None:
     return os.environ.get("AWS_BEARER_TOKEN_BEDROCK") or secrets.load_local("bedrock")
 
 
+def anthropic_key() -> str | None:
+    """A Claude API key, used when there is no Bedrock key: ANTHROPIC_API_KEY in the environment, else the one
+    `igneous connect claude-api` saved (encrypted in the data folder)."""
+    from igneous.connectors import secrets
+
+    return os.environ.get("ANTHROPIC_API_KEY") or secrets.load_local("claude_api")
+
+
+def service() -> str | None:
+    """Which service hosted calls go to: "bedrock" when there is a Bedrock key, else "claude_api" when there is a
+    Claude API key, else None."""
+    return "bedrock" if bedrock_key() else "claude_api" if anthropic_key() else None
+
+
+def api_model(model_id: str) -> str:
+    """The Claude API's id for a Bedrock model id: no region or vendor prefix, no version suffix
+    ("us.anthropic.claude-sonnet-5-5" → "claude-sonnet-5-5"; "…claude-haiku-4-5-20251001-v1:0" → "claude-haiku-4-5-20251001").
+    An id that is already the API's comes back as it is."""
+    return re.sub(r"-v\d+:\d+$", "", re.sub(r"^(?:[a-z]+\.)?anthropic\.", "", model_id))
+
+
 TURNED_OFF = "model calls are turned off (IGNEOUS_LLM_ENABLED=false)"
-NO_KEY = "no Bedrock key: set AWS_BEARER_TOKEN_BEDROCK, or save one with `igneous connect bedrock`"
+NO_KEY = ("no model key: save a Bedrock key with `igneous connect bedrock` or a Claude API key with `igneous connect "
+          "claude-api`, or set AWS_BEARER_TOKEN_BEDROCK or ANTHROPIC_API_KEY")
 
 
 def unavailable() -> str | None:
@@ -143,7 +166,7 @@ def unavailable() -> str | None:
     starts paid work in the background checks before it starts."""
     if not settings.llm_enabled:
         return TURNED_OFF
-    if not bedrock_key():
+    if service() is None:
         return NO_KEY
     return None
 
@@ -163,24 +186,29 @@ def _usage(usage: Any) -> dict[str, int]:
     return out
 
 
-class BedrockProvider:
-    """Claude on Amazon Bedrock through the Anthropic SDK. The SDK retries connection errors and 408, 409, 429 and
+class ClaudeProvider:
+    """Claude through the Anthropic SDK: on Amazon Bedrock with a Bedrock key, else on the Claude API with a Claude API
+    key (the same models, under the API's ids). The SDK retries connection errors and 408, 409, 429 and
     5xx responses, with backoff, up to IGNEOUS_HOSTED_RETRIES times; nothing here retries again."""
 
     def __init__(self, model_name: str, max_retries: int):
         self.model_name = model_name
         self.max_retries = max_retries
-        self._instance: anthropic.AnthropicBedrock | None = None
+        self._instance: anthropic.AnthropicBedrock | anthropic.Anthropic | None = None
+        self._direct = False  # the Claude API rather than Bedrock: model ids take the API's form
 
-    def _client(self) -> anthropic.AnthropicBedrock:
+    def _client(self) -> anthropic.AnthropicBedrock | anthropic.Anthropic:
         if not settings.llm_enabled:
             raise LLMDisabled(TURNED_OFF)
         if self._instance is None:
-            token = bedrock_key()
-            if not token:
+            if token := bedrock_key():
+                self._instance = anthropic.AnthropicBedrock(aws_region=os.environ.get("AWS_REGION", "us-east-1"),
+                                                            api_key=token, max_retries=self.max_retries)
+            elif key := anthropic_key():
+                self._instance = anthropic.Anthropic(api_key=key, max_retries=self.max_retries)
+                self._direct = True
+            else:
                 raise LLMDisabled(NO_KEY)
-            self._instance = anthropic.AnthropicBedrock(aws_region=os.environ.get("AWS_REGION", "us-east-1"),
-                                                        api_key=token, max_retries=self.max_retries)
         return self._instance
 
     def chat(self, messages: list[dict[str, Any]], schema: dict | None = None, *, max_tokens: int = 4000,
@@ -235,25 +263,27 @@ class BedrockProvider:
 
     def _send(self, kwargs: dict[str, Any], retries: int | None = None):
         """messages.create, its failures as the provider's errors; `retries`, when given, for this call only."""
-        model_id = kwargs["model"]
         client = self._client()
+        if self._direct:
+            kwargs = {**kwargs, "model": api_model(kwargs["model"])}
+        model_id, where = kwargs["model"], ("the Claude API" if self._direct else "Bedrock")
         if retries is not None:
             client = client.with_options(max_retries=retries)
         try:
             return client.messages.create(**kwargs)
         except anthropic.APITimeoutError as e:  # the SDK has already retried, unless told not to
-            raise ProviderTimeout(f"{model_id} on Bedrock didn't answer in time") from e
+            raise ProviderTimeout(f"{model_id} on {where} didn't answer in time") from e
         except anthropic.APIConnectionError as e:  # the SDK has already retried, unless told not to
-            raise ProviderUnavailable(f"couldn't reach {model_id} on Bedrock: {e}") from e
+            raise ProviderUnavailable(f"couldn't reach {model_id} on {where}: {e}") from e
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError, anthropic.NotFoundError) as e:
-            raise ProviderUnavailable(f"Bedrock refused {model_id} for these credentials ({e.status_code}): "
+            raise ProviderUnavailable(f"{where} refused {model_id} for these credentials ({e.status_code}): "
                                       f"{e.message}") from e
         except anthropic.RateLimitError as e:
-            raise ProviderUnavailable(f"Bedrock is rate-limiting {model_id}; try again shortly") from e
+            raise ProviderUnavailable(f"{where} is rate-limiting {model_id}; try again shortly") from e
         except anthropic.APIStatusError as e:
             if e.status_code >= 500:
-                raise ProviderUnavailable(f"Bedrock failed on {model_id} ({e.status_code}); try again shortly") from e
-            raise ProviderError(f"Bedrock rejected the request to {model_id} ({e.status_code}): {e.message}") from e
+                raise ProviderUnavailable(f"{where} failed on {model_id} ({e.status_code}); try again shortly") from e
+            raise ProviderError(f"{where} rejected the request to {model_id} ({e.status_code}): {e.message}") from e
         except anthropic.APIError as e:  # a response the SDK couldn't read
             raise ProviderError(f"unreadable response from {model_id}: {e}") from e
 
@@ -269,8 +299,8 @@ def _reranker() -> CrossEncoderProvider:
 
 
 @lru_cache(maxsize=1)
-def _chat_model() -> BedrockProvider:
-    return BedrockProvider(settings.llm_model, settings.hosted_retries)
+def _chat_model() -> ClaudeProvider:
+    return ClaudeProvider(settings.llm_model, settings.hosted_retries)
 
 
 def embed(texts: list[str], *, query: bool = False) -> list[list[float]]:

@@ -8,7 +8,7 @@ person or a project, and correct it. A correction holds through every rebuild. O
 Claude Code or any other MCP client through its MCP server, and LightRAG through an export.
 
 It runs on your computer. Postgres with pgvector holds everything, search and embeddings run locally, and every
-source is read-only. A hosted model (Claude on Amazon Bedrock) is optional. It answers Ask, writes research briefings
+source is read-only. A hosted model (Claude, on Amazon Bedrock or the Claude API) is optional. It answers Ask, writes research briefings
 and sharpens the graph, and it reads only the sources you opt in to it.
 
 You can try it without your own data. Two demo datasets build graphs of their own: the public Enron email corpus,
@@ -145,7 +145,7 @@ privacy](#hosted-models-and-privacy) covers what this means in practice.
 - **Node 22** and npm, for the web app (CI and the web image run 22; Next.js 16 needs at least 20.9).
 - **macOS or Linux.** Everything runs on both, except the sources that read this Mac's apps: Messages, Contacts and
   Apple Notes. The scheduled sync and opening a local file from the record reader are also macOS only.
-- **Optional:** an Amazon Bedrock API key, for Ask, research and the model's judgments in a build
+- **Optional:** an Amazon Bedrock API key or a Claude API key, for Ask, research and the model's judgments in a build
   ([Hosted models and privacy](#hosted-models-and-privacy)). Everything else works without it.
 
 ## Quick start: the Enron demo
@@ -329,24 +329,27 @@ for the model; one at a time, about 210 s.
 
 ### The key
 
-Save the Bedrock key once, and every process finds it: the API, the CLI, and the MCP server its client starts.
+Save a model key once, and every process finds it: the API, the CLI, and the MCP server its client starts. Either an
+Amazon Bedrock key or a Claude API key (from the Claude Console) works; both reach the same models.
 
 ```bash
-cd api && uv run igneous connect bedrock   # type the key at the hidden prompt
+cd api && uv run igneous connect bedrock      # a Bedrock key, typed at the hidden prompt
+cd api && uv run igneous connect claude-api   # or a Claude API key
 ```
 
 The key is stored encrypted in `data/secrets/`, under the key in `data/google/token.key`, which also encrypts
-account tokens in the database. `igneous disconnect bedrock` forgets it. A key exported in the shell wins over the
-saved one:
+account tokens in the database. `igneous disconnect bedrock` (or `claude-api`) forgets it. A key exported in the shell
+wins over the saved one, and a Bedrock key wins over a Claude API key:
 
 ```bash
-export AWS_BEARER_TOKEN_BEDROCK=...   # your Bedrock API key
-export AWS_REGION=us-east-1           # the default when unset
+export AWS_BEARER_TOKEN_BEDROCK=...   # a Bedrock API key
+export AWS_REGION=us-east-1           # Bedrock's region; the default when unset
+export ANTHROPIC_API_KEY=...          # or a Claude API key
 ```
 
-The main model is `IGNEOUS_LLM_MODEL` (`us.anthropic.claude-sonnet-5-5`), for Ask, research, extraction and the
+The main model is `IGNEOUS_LLM_MODEL` (`us.anthropic.claude-sonnet-5-5`, `claude-sonnet-5-5` on the Claude API), for Ask, research, extraction and the
 nuanced judgments. `IGNEOUS_LLM_CHEAP_MODEL` handles the high-volume ones. A build makes up to `IGNEOUS_LLM_WORKERS`
-calls at once (4); lower it if Bedrock answers that it is getting too many requests. The Anthropic SDK retries a failed
+calls at once (4); lower it if the service answers that it is getting too many requests. The Anthropic SDK retries a failed
 call `IGNEOUS_HOSTED_RETRIES` times (2), except the research agent's turns, which stay within its time.
 `IGNEOUS_LLM_ENABLED=false` turns off every hosted call.
 
@@ -373,7 +376,7 @@ by default, which means no model call at all; Ask then says to opt a source in (
 
 | What | Where to | When |
 |---|---|---|
-| Prompts: text from the opted-in sources only, names only of what those records name, counts for the rest | Amazon Bedrock | Ask, research, `--extract`, and a build's judgments, with a key and an opted-in source |
+| Prompts: text from the opted-in sources only, names only of what those records name, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, and a build's judgments, with a key and an opted-in source |
 | MCP tool answers, under the same rule | The model your MCP client runs | When an agent calls a tool |
 | Read-only requests, with your token | Google, GitHub, and a calendar feed's host | When you sync that source |
 | Downloads | Hugging Face (the embedding and reranking models, once); Carnegie Mellon (the Enron corpus, `make enron`); the npm registry (Next.js checking for a newer version of itself) | Once, or when the web app starts |
@@ -486,8 +489,8 @@ cd api
 uv run igneous connect google                       # sign in to a Google account (read-only); repeat to add more
 uv run igneous connect github < token.txt           # a read-only GitHub token (or type it at the hidden prompt)
 uv run igneous connect calendar-feed Canvas         # a calendar's feed link (in Canvas: Calendar, Calendar Feed)
-uv run igneous connect bedrock                      # save the model key, encrypted
-uv run igneous disconnect google you@gmail.com      # forget an account's token (also github LOGIN, calendar-feed NAME, bedrock)
+uv run igneous connect bedrock                      # save the model key, encrypted (or claude-api)
+uv run igneous disconnect google you@gmail.com      # forget an account's token (also github LOGIN, calendar-feed NAME, bedrock, claude-api)
 
 uv run igneous sync gmail                           # every connected account; `igneous sync --help` lists the sources
 uv run igneous sync fs --path ~/Documents/notes     # local files: just this folder (without --path, every root)
@@ -556,7 +559,7 @@ uv run igneous mcp check                   # start it as a client does, with thi
 
 `install` registers this checkout's `api/.venv/bin/igneous mcp`, which starts in about two seconds. It puts no
 credential in Claude Code's configuration: the server reads the database password from `api/.env`, and the model key
-(only `ask` and `research` need it) from `AWS_BEARER_TOKEN_BEDROCK` or what `igneous connect bedrock` saved. For
+(only `ask` and `research` need it) from the environment or what `igneous connect bedrock` (or `claude-api`) saved. For
 another client (Claude Desktop, Cursor), register the command `install` prints. Postgres must be running. A tool given
 the id of nothing fails with a message, and arguments out of range are refused before the database is read. `check`
 starts the server with the environment of the shell it runs in, so it checks what that shell configures (api/.env, and
@@ -598,7 +601,7 @@ Ask's answers as it ships now haven't been graded: that needs the model key.
   again.
 - **"cannot reach database".** Start Postgres (`make db`), or fix `IGNEOUS_DATABASE_URL`.
 - **The Graph page is empty.** Connect or import a source on the Sources page, then press Rebuild.
-- **Ask says the model isn't set up, or to opt a source in.** Save the key (`igneous connect bedrock`) and list a
+- **Ask says the model isn't set up, or to opt a source in.** Save the key (`igneous connect bedrock` or `claude-api`) and list a
   source in `IGNEOUS_LLM_SOURCES` ([Hosted models and privacy](#hosted-models-and-privacy)), then restart the API.
 - **Search finds only exact words right after a sync.** New text is embedded by the next Rebuild; until then, search
   is lexical for it.
@@ -645,7 +648,7 @@ Ask's answers as it ships now haven't been graded: that needs the model key.
 | `api/igneous/pipeline.py` | The stages in order, and the one runner `igneous pipeline` and Rebuild share |
 | `api/igneous/graph/` | The stages and readers: `spine.py`, the graph read from record metadata; `resolve.py`, identity resolution; `threads.py`, `entities.py`, `profile.py`, `organizations.py`, `backbone.py`, your threads, projects and organizations; `verify.py`, the link checks; `corrections.py`, `overrides.py`, `facts.py`, your corrections and facts; `traversal.py`, what the explorer shows; `invariants.py`, `igneous check-graph` |
 | `api/igneous/rag/` | `chunking.py`, `embed.py`, `search.py` (hybrid search), `constraints.py` (the filters a question states), `rerank.py`, `qa.py` (Ask) |
-| `api/igneous/llm.py` | Every model call and the rule for what a model may read; `providers.py` talks to Bedrock and runs the local models |
+| `api/igneous/llm.py` | Every model call and the rule for what a model may read; `providers.py` talks to Bedrock or the Claude API and runs the local models |
 | `api/igneous/mcp_server.py` | The MCP tools; `disclosure.py` applies the model rule to what they return; `mcp_client.py` is `igneous mcp install` and `check` |
 | `api/igneous/agent/` | The research agent: `research.py`, its loop, budget and runs; `tools.py`, the tools it reads through; `report.py`, the cited briefing |
 | `api/igneous/persona/` | The synthetic persona: its people and storylines, the export formats, loading it, and its gold set |
