@@ -548,8 +548,8 @@ cd api
 uv run igneous mcp install                 # the database and opt-ins api/.env names
 uv run igneous mcp install --name igneous-enron --database igneous --sources email   # a second one, on the Enron demo
 uv run igneous mcp install --write         # one whose agent may add facts (remember, link)
-uv run igneous mcp check                   # start it as a client does and call each tool once; --paid also calls
-                                           # ask and research
+uv run igneous mcp check                   # start it as a client does, with this shell's settings, and call each
+                                           # tool once; --paid also calls ask and research
 ```
 
 `install` registers this checkout's `api/.venv/bin/igneous mcp`, which starts in about two seconds. It puts no
@@ -557,7 +557,8 @@ credential in Claude Code's configuration: the server reads the database passwor
 (only `ask` and `research` need it) from `AWS_BEARER_TOKEN_BEDROCK` or what `igneous connect bedrock` saved. For
 another client (Claude Desktop, Cursor), register the command `install` prints. Postgres must be running. A tool given
 the id of nothing fails with a message, and arguments out of range are refused before the database is read. `check`
-lists the write tools a server serves and never calls them.
+starts the server with the environment of the shell it runs in, so it checks what that shell configures (api/.env, and
+any IGNEOUS_* variables over it); it lists the write tools a server serves and never calls them.
 
 **What leaves through MCP.** A tool's answer goes to the model the client runs, so it follows the rule a hosted
 model's prompt follows (`api/igneous/disclosure.py`): text only from the sources in `IGNEOUS_LLM_SOURCES`, names only

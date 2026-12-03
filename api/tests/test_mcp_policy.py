@@ -394,6 +394,17 @@ def test_check_calls_the_paid_tools_when_asked(graph, monkeypatch):
     assert calls["research"].args == {"question": "Brief me on Atlas."} and writer.prompts
 
 
+def test_check_starts_the_server_with_this_shells_settings(graph, monkeypatch):
+    """`igneous mcp check` starts the server as a client does, with this process's environment: a setting only the
+    shell holds (here the opt-in, as the run's database is) reaches the server it checks."""
+    monkeypatch.setenv("IGNEOUS_LLM_SOURCES", "gmail")
+    found = {c.tool: c for c in mcp_client.check(query="Atlas")}["find"]
+    assert found.ok and {"Atlas", "Atlas platform"} <= {r["name"] for r in found.answer["results"]}
+    monkeypatch.setenv("IGNEOUS_LLM_SOURCES", "")
+    hidden = {c.tool: c for c in mcp_client.check(query="Atlas")}["find"]
+    assert hidden.ok and hidden.answer["results"] == [] and hidden.answer["withheld"]["nodes"]
+
+
 def test_install_registers_the_command_and_no_credential(tmp_path, monkeypatch):
     log = tmp_path / "claude.log"
     fake = tmp_path / "claude"

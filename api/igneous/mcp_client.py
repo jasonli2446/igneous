@@ -5,15 +5,17 @@ opted-in sources it should serve when they differ from api/.env. No credential g
 the server reads the database's password from api/.env and the model key from the environment or from what
 `igneous connect bedrock` saved, when it starts.
 
-`check` starts that same command as a client would, calls each tool once over the protocol with arguments it takes from
-the answers before (the owner from `me`, their closest node, a record of it, the person they are closest to), and
-reports each call's time and outcome. `ask` and `research` call a paid model (`PAID`), so they run only when asked for.
+`check` starts that same command with this shell's environment, so it checks the server the shell configures (api/.env
+and any IGNEOUS_* variables set), calls each tool once over the protocol with arguments it takes from the answers
+before (the owner from `me`, their closest node, a record of it, the person they are closest to), and reports each
+call's time and outcome. `ask` and `research` call a paid model (`PAID`), so they run only when asked for.
 The tools that add to the graph (`remember` and `link`, served with writes on) are listed, never called: a check
 changes nothing. The calls also bring what the tools read into the database's memory, so the first question of a demo
 doesn't wait on the disk.
 """
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -150,11 +152,12 @@ async def _calls(target, paid: bool, query: str | None) -> list[Call]:
 
 def check(target=None, database: str | None = None, sources: str | None = None, paid: bool = False,
           query: str | None = None, write: bool | None = None) -> list[Call]:
-    """Call every tool once through `target` (an in-process server in tests), else the server `command` starts. The
-    tools that write are listed, never called."""
+    """Call every tool once through `target` (an in-process server in tests), else the server `command` starts, with
+    this process's environment: the server the shell configures (its IGNEOUS_* settings, the model key), where the MCP
+    SDK alone would pass only HOME, PATH and a few more. The tools that write are listed, never called."""
     if target is None:
         from mcp.client.stdio import StdioServerParameters
 
         exe, *args = command(database, sources, write)
-        target = StdioServerParameters(command=exe, args=args)
+        target = StdioServerParameters(command=exe, args=args, env=dict(os.environ))
     return asyncio.run(_calls(target, paid, query))
