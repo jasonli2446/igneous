@@ -316,8 +316,9 @@ recall and Ask's evidence at that size.
 
 Measured on a 4-CPU, 16 GB virtual machine shared with other jobs the whole time, the build niced below them: sync,
 spine and chunk on 2026-11-23; embedding, a pipeline killed and resumed, and the latencies with every vector in place
-on 2026-12-02. The load average (4 means every core busy) is beside each time; at loads like these an idle machine is
-several times faster.
+on 2026-12-02. The derived stages were timed on 2026-12-03, with the machine otherwise idle and the database in memory.
+The load average (4 means every core busy) is beside each time; at loads like these an idle machine is several times
+faster.
 
 | Step | Result | Time | Load |
 |---|---|---|---|
@@ -325,7 +326,7 @@ several times faster.
 | spine | 51,211 messages, 43,126 threads, 30,521 people; 371,559 RECEIVED edges | 20.7 min | 24 (20 to 30) |
 | chunk | 81,285 chunks | 2.6 min | 17 |
 | embed | 81,285 chunks: 10,084 in 26 min (6.5 chunks/s), then the other 69,406 in 2.0 h (9.6 chunks/s) | about 2.5 h | 4.7 to 5.6 |
-| derived stages, all | self 0.8 s, resolve 3.4 s (2,126 links, 1,245 clusters), thread flags 3 to 46 s, introductions 11 s (186), threads 63 s (none found: mail is one kind of source), the rest under 1 s | 1.4 to 2.1 min | 3.3 to 5 |
+| derived stages, all | self 0.9 s, resolve 3.6 s (2,120 links, 1,245 clusters), thread flags 3.1 s, introductions 14 s (186), threads 20 s (none found: mail is one kind of source), the rest under 1 s | 42 s | 1 |
 
 The database holds 2.2 GB with every vector (source items 804 MB, chunks and their vectors 463 MB, spine support
 656 MB, nodes 162 MB, edges 117 MB). Ten people's mailboxes have no owner, so the stages that start from you

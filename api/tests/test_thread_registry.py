@@ -414,6 +414,89 @@ def test_a_shared_course_code_within_one_term_is_one_thread():
     assert class_code({"id": 4, "terms": ["CS 481"]}, codes) is None  # named so, but its records name another
 
 
+def _pair_threads(n: int) -> list[dict]:
+    """`n` threads as the pair judge reads them (resolve_threads._threads), each with one record a model may read."""
+    from datetime import timedelta
+
+    return [{"id": i, "key": f"thread:{i}", "name": f"Thread {i}", "kind": "project", "items": {i}, "people": set(),
+             "a": at(0), "b": at(0) + timedelta(days=20)} for i in range(1, n + 1)]
+
+
+def _pair_model(answers: dict, asked: list):
+    """A model answering every pair of a question with the relation `answers` gives its model (None: the strong one),
+    noting each call's model and how many pairs it asked about."""
+    import re
+
+    def model(system, user, schema, **options):
+        pairs = re.findall(r"^Pair (\d+): T\d+ and T\d+$", user, re.M)
+        asked.append((options.get("model"), len(pairs)))
+        relation = answers[options.get("model")]
+        return {"pairs": [{"pair": int(j), "relation": relation, "label": "", "container": "", "shared_identity": "",
+                           "confidence": 0.9, "reason": relation} for j in pairs]}, {}
+    return model
+
+
+def test_pairs_are_judged_eight_to_a_call_and_again_only_when_a_thread_or_the_instructions_change(db, monkeypatch):
+    from datetime import timedelta
+
+    from igneous.graph import resolve_threads as rt
+
+    asked: list = []
+    cheap = llm.settings.llm_cheap_model
+    monkeypatch.setattr(llm, "structured", _pair_model({cheap: "related"}, asked))
+    ts = _pair_threads(5)
+    pairs = [(a, b) for i, a in enumerate(ts) for b in ts[i + 1:]]
+    can_see = ({t["id"] for t in ts}, {t["id"]: t["name"] for t in ts})
+    stats: dict = {}
+    assert {v["relation"] for v in rt.judge(db, pairs, can_see, stats).values()} == {"related"}
+    assert sorted(asked) == [(cheap, 2), (cheap, 8)] and stats["judged"] == 10  # the two calls run at once
+    asked.clear()
+    rt.judge(db, pairs, can_see)
+    assert asked == []  # nothing changed: every verdict stands
+    ts[0]["b"] += timedelta(days=40)  # thread 1 runs into another month: its four pairs are asked again
+    rt.judge(db, pairs, can_see)
+    assert asked == [(cheap, 4)]
+    # New instructions make every verdict stale: REJUDGE_BUDGET calls a run judge again the strongest pairs first, and
+    # the others keep theirs until a later run.
+    asked.clear()
+    monkeypatch.setattr(rt, "SYSTEM", rt.SYSTEM + " Be brief.")
+    monkeypatch.setattr(rt, "REJUDGE_BUDGET", 1)
+    stats = {}
+    out = rt.judge(db, pairs, can_see, stats)
+    assert asked == [(cheap, 8)] and stats["waiting"] == 2 and {v["relation"] for v in out.values()} == {"related"}
+    asked.clear()
+    rt.judge(db, pairs, can_see)
+    assert asked == [(cheap, 2)]
+
+
+def test_a_same_is_asked_again_of_the_strong_model_and_a_failed_call_leaves_its_pairs_as_they_were(db, monkeypatch):
+    from igneous.graph import resolve_threads as rt
+    from igneous.providers import LLMDisabled, ProviderUnavailable
+
+    asked: list = []
+    cheap = llm.settings.llm_cheap_model
+    monkeypatch.setattr(llm, "structured", _pair_model({cheap: "same", None: "related"}, asked))
+    ts = _pair_threads(3)
+    pairs = [(ts[0], ts[1]), (ts[0], ts[2])]
+    can_see = ({t["id"] for t in ts}, {t["id"]: t["name"] for t in ts})
+    assert {v["relation"] for v in rt.judge(db, pairs, can_see).values()} == {"related"}  # the strong model's word
+    assert asked == [(cheap, 2), (None, 2)]
+
+    def down(error):
+        def model(*_a, **_k):
+            raise error
+        return model
+
+    ts[0]["kind"] = "trip"  # both verdicts are stale; the call fails, so they stand
+    monkeypatch.setattr(llm, "structured", down(ProviderUnavailable("busy")))
+    assert {v["relation"] for v in rt.judge(db, pairs, can_see).values()} == {"related"}
+    third = [(ts[1], ts[2])]  # a pair never judged: not judged while calls fail, the rule without a model without one
+    assert rt.judge(db, third, can_see)[(2, 3)] == rt.NOT_JUDGED
+    ts[2]["name"] = ts[1]["name"]
+    monkeypatch.setattr(llm, "structured", down(LLMDisabled("no key")))
+    assert rt.judge(db, third, can_see)[(2, 3)]["relation"] == "same"  # one name, and no model
+
+
 def test_a_calendar_series_is_seeded_with_every_occurrence(db):
     """Every occurrence of a repeating event is one of its records: a weekly club's series finds its 20 nights."""
     from igneous.graph import spine
@@ -429,8 +512,8 @@ def test_a_calendar_series_is_seeded_with_every_occurrence(db):
     spine.run(db)
     items = {r.id: r for r in threads._items(db)}
     (seed,) = [sd for sd in threads.name_seeds(db) if sd["how"] == "series"]
-    found = threads._seed_candidate(db, seed, items)
-    assert found is not None and dict(found["sources"]) == {"gcal": 20, "gmail": 2}
+    (found,) = threads._seed_candidates(db, [seed], items)
+    assert dict(found["sources"]) == {"gcal": 20, "gmail": 2}
 
 
 def test_a_repeating_event_counts_once_toward_a_terms_share_and_its_burst():

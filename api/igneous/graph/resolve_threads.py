@@ -6,10 +6,13 @@ Threads are found from bursts of different words, so one real project can surfac
 
   1. Candidate pairs, cheaply and inclusively: threads that share records or people, or name each other, within
      overlapping or adjacent time spans.
-  2. One cached judgment per pair from what each thread is (name, kind, span, people, sample records, as a prompt may
+  2. One judgment per pair from what each thread is (name, kind, span, people, sample records, as a prompt may
      show them): same | part_of (one was done within the other) | related (with the relation in words) | distinct.
-     Without the model, or when either thread has no record a model may read, only threads with the same name are
-     the same, and nothing is linked. Two structures are one thread whatever a model says, and no model is asked:
+     Eight pairs go in one call. A verdict is kept with what it was made on, and asked again only when a thread
+     changes what it is (its name, kind, months or people) or the instructions change; until then it stands
+     (`judge`). Without the model, or when either thread has no record a model may read, only threads with the same
+     name are the same, and nothing is linked. Two structures are one thread whatever a model says, and no model is
+     asked:
      - a shared course code within one term: two threads most of whose records name the same code, with spans that
        overlap or nearly do (a class and its capstone project or its demo day, found under their own names);
      - a named group chat or calendar series and the burst of a word of its name: a thread anchored on the chat or
@@ -45,6 +48,29 @@ MIN_SHARED = 0.15        # Jaccard of records or people for a pair to be judged
 NEAR_DAYS = 45           # spans within this many days of each other count as overlapping
 MAX_PAIRS = 1500         # judgments are cached by thread identity, so a wide net costs once
 SAME = 0.8               # a 'same' this confident merges
+BATCH = 8                # pairs judged in one model call
+REJUDGE_BUDGET = 40      # model calls a run makes for pairs whose verdict changed; the others keep theirs till later
+KEY = "thread-pair:v5:"  # + the two threads' keys, hashed: where a pair's verdict is kept
+
+SYSTEM = (
+    "Threads were found in someone's records (projects, trips, classes, jobs). Below are some of them, then pairs of "
+    "them. For each pair, decide how its two threads relate. 'same' ONLY if they are one and the same thing found "
+    "twice: the same named project or product, the same trip, the same course. You must be able to name what they "
+    "both are; sharing people, a time period, an organization or a topic is NOT enough (two trips in one summer are "
+    "different trips; two projects of one lab are different projects). 'related': different things that belong "
+    "together (one led to the other, same client or lab); give the relation in a few words. 'part_of': one was done "
+    "within or for the other (a project built for a class, a sub-project of a larger project, an interview round of "
+    "a job search); the records must show it, not just a shared topic. For 'part_of', `container` names the larger "
+    "one by its exact name (the class, the larger project, the job search). 'distinct': not meaningfully related. "
+    "When unsure between same and related, choose related. Give a confidence 0-1 and a short reason that names the "
+    "thing if 'same'. Answer for every pair, by its number.")
+VERDICT = {"relation": {"enum": ["same", "part_of", "related", "distinct"]}, "label": {"type": "string"},
+           "container": {"type": "string"}, "shared_identity": {"type": "string"}, "confidence": {"type": "number"},
+           "reason": {"type": "string"}}
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["pairs"], "properties": {"pairs": {
+    "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["pair", *VERDICT],
+                               "properties": {"pair": {"type": "integer"}, **VERDICT}}}}}
+NOT_JUDGED = {"relation": "distinct", "label": "", "confidence": 0.0, "reason": "not judged"}
 
 
 def _threads(s: Session) -> list[dict]:
@@ -216,6 +242,21 @@ def _card(s: Session, t: dict, can_see: tuple[set[int], dict[int, str]]) -> str:
             f"   people: {', '.join(people) or 'none recorded'}\n   records: " + " | ".join(titles))
 
 
+def _identity(t: dict, names: dict[int, str]) -> str:
+    """What a thread is, for keeping a verdict about it: its name as a prompt gives it, its kind, its months and the
+    people a prompt may name. Records joining it change none of these."""
+    people = sorted(names[p] for p in t["people"] if p in names)[:6]
+    months = f"{t['a']:%Y-%m} to {t['b']:%Y-%m}" if t["a"] and t["b"] else "unknown span"
+    return f"{names[t['id']]} | {t['kind'] or 'thread'} | {months} | {', '.join(people)}"
+
+
+def digest(a: dict, b: dict, names: dict[int, str]) -> str:
+    """What a verdict on a pair (A before B, by key) is made on: the judge's instructions and what each thread is
+    (`_identity`)."""
+    return hashlib.sha256("\n".join((SYSTEM, json.dumps(SCHEMA, sort_keys=True), _identity(a, names),
+                                     _identity(b, names))).encode()).hexdigest()
+
+
 def _newest(s: Session, t: dict, limit: int = 3) -> list[int]:
     """A thread's newest titled records: what a link between it and another thread cites."""
     return s.execute(text("""
@@ -223,53 +264,123 @@ def _newest(s: Session, t: dict, limit: int = 3) -> list[int]:
         ORDER BY occurred_at DESC NULLS LAST, id DESC LIMIT :n"""), {"i": sorted(t["items"]), "n": limit}).scalars().all()
 
 
-def judge(s: Session, a: dict, b: dict, can_see: tuple[set[int], dict[int, str]] | None = None) -> dict:
-    """same | part_of | related | distinct, with the relation in words. Cached by the two threads' identities;
-    without the model, or when either thread has no record (or no name) a prompt may show, threads with the same name
-    are the same and nothing is linked. A failed call is not remembered: the pair is judged again next run."""
-    from igneous.llm import LLMDisabled, cache_lookup, cache_store, structured
+def _prompt(batch: list[tuple[dict, dict]], card) -> str:
+    """Pairs of threads as the judge reads them: each thread's card (`card`) once, then the pairs by number."""
+    threads = {t["id"]: t for pair in batch for t in pair}
+    number = {tid: n for n, tid in enumerate(threads, 1)}
+    return ("Threads:\n" + "\n".join(f"T{number[tid]}: {card(t)}" for tid, t in threads.items()) + "\n\nPairs:\n"
+            + "\n".join(f"Pair {j}: T{number[a['id']]} and T{number[b['id']]}" for j, (a, b) in enumerate(batch)))
 
+
+def _answers(out: dict, n: int) -> dict[int, dict]:
+    """The verdicts in a model's answer to `n` pairs, by pair number: none at all when it numbers a pair outside them,
+    or one twice (its verdicts can't be matched to their pairs)."""
+    answers = out.get("pairs") or []
+    numbers = [a.get("pair") for a in answers]
+    if len(set(numbers)) != len(numbers) or any(not isinstance(i, int) or not 0 <= i < n for i in numbers):
+        return {}
+    return {a["pair"]: {k: a.get(k) for k in VERDICT} for a in answers
+            if a.get("relation") in VERDICT["relation"]["enum"]}
+
+
+def _fallback(a: dict, b: dict) -> dict:
+    """The verdict without a model: threads with the same name are the same; nothing is linked."""
     same_name = norm(a["name"]) == norm(b["name"])
-    fallback = {"relation": "same" if same_name else "distinct", "label": "", "confidence": 0.9 if same_name else 0.5,
-                "reason": "same name" if same_name else ""}
-    a, b = sorted((a, b), key=lambda t: t["key"])  # a stable A/B, so the cached direction means the same thing
-    # Keyed by the two threads' identities, not their exact current records: a judgment is reused while the
-    # threads stay the same things, so it doesn't re-roll every time a few records shift.
-    key = "thread-pair:v5:" + hashlib.sha256(f"{a['key']}|{b['key']}".encode()).hexdigest()
-    cached = cache_lookup(key)
-    if cached is not None:
-        return cached
-    can_see = can_see or _readable(s, [a, b])
-    if (not settings.llm_enabled or not (a["items"] & can_see[0] and b["items"] & can_see[0])
-            or a["id"] not in can_see[1] or b["id"] not in can_see[1]):
-        return fallback
-    prompt = f"A: {_card(s, a, can_see)}\n\nB: {_card(s, b, can_see)}"
-    system = ("Two threads were found in someone's records (projects, trips, classes, jobs). Decide how they relate. "
-              "'same' ONLY if they are one and the same thing found twice: the same named project or product, the "
-              "same trip, the same course. You must be able to name what they both are; sharing people, a time "
-              "period, an organization or a topic is NOT enough (two trips in one summer are different trips; two "
-              "projects of one lab are different projects). 'related': different things that belong together (one "
-              "led to the other, same client or lab); give the relation in a few words. 'part_of': one was done "
-              "within or for the other (a project built for a class, a sub-project of a larger project, an interview "
-              "round of a job search); the records must show it, not just a shared topic. For 'part_of', `container` "
-              "names the larger one by its exact name (the class, the larger project, the job search). "
-              "'distinct': not meaningfully related. When unsure between same and related, choose related. "
-              "Give a confidence 0-1 and a short reason that names the thing if 'same'.")
-    schema = {"type": "object", "additionalProperties": False,
-              "required": ["relation", "label", "confidence", "reason", "shared_identity", "container"],
-              "properties": {"relation": {"enum": ["same", "part_of", "related", "distinct"]}, "label": {"type": "string"},
-                             "container": {"type": "string"}, "shared_identity": {"type": "string"},
-                             "confidence": {"type": "number"}, "reason": {"type": "string"}}}
-    try:
-        out, _ = structured(system, prompt, schema, max_tokens=500, model=settings.llm_cheap_model)
-        if out.get("relation") == "same":
-            # A merge is hard to undo: confirm a cheap-model 'same' with the stronger model before trusting it.
-            out, _ = structured(system, prompt, schema, max_tokens=500)
-    except LLMDisabled:
-        return fallback
-    except Exception:  # one failed judgment must not stop the run; the pair stays separate until judged
-        return {"relation": "distinct", "label": "", "confidence": 0.0, "reason": "not judged"}
-    cache_store(key, out)
+    return {"relation": "same" if same_name else "distinct", "label": "", "confidence": 0.9 if same_name else 0.5,
+            "reason": "same name" if same_name else ""}
+
+
+def _pair(a: dict, b: dict) -> tuple[int, int]:
+    return (min(a["id"], b["id"]), max(a["id"], b["id"]))
+
+
+def judge(s: Session, pairs: list[tuple[dict, dict]], can_see: tuple[set[int], dict[int, str]] | None = None,
+          stats: dict | None = None) -> dict[tuple[int, int], dict]:
+    """same | part_of | related | distinct for each pair, with the relation in words, by (lower id, higher id).
+
+    A pair's verdict is kept under the two threads' keys, with the digest of what it was made on (`digest`): it stays
+    the pair's while they are the same things. A pair without one is judged now. One whose digest changed (a thread
+    was renamed or took other months or people, or the instructions changed) keeps its verdict until it is judged
+    again, the strongest pairs first, REJUDGE_BUDGET calls a run, so new instructions are paid for over several runs.
+    BATCH pairs go in one cheap-model call, IGNEOUS_LLM_WORKERS calls at a time, and a 'same' (a merge is hard to
+    undo) is asked again of the strong model the same way. Without the model, or when either thread has no record
+    (or no name) a prompt may show, a pair without a verdict gets `_fallback`'s. A failed call leaves its pairs as
+    they were: a verdict stands, and a pair without one is not judged (distinct) until a later run. `stats` counts
+    the calls made, the pairs judged, and the pairs whose changed verdict waits for a later run."""
+    from igneous.llm import LLMDisabled, cache_lookup_many, cache_store_many, concurrently, structured
+
+    stats = stats if stats is not None else {}
+    pairs = [(a, b) if a["key"] <= b["key"] else (b, a) for a, b in pairs]  # a stable A/B
+    if can_see is None:
+        can_see = _readable(s, list({t["id"]: t for pair in pairs for t in pair}.values()))
+    shown, names = can_see
+    keys = [KEY + hashlib.sha256(f"{a['key']}|{b['key']}".encode()).hexdigest() for a, b in pairs]
+    stored = cache_lookup_many(keys)
+    out: dict[tuple[int, int], dict] = {}
+    new, stale = [], []
+    for (a, b), key in zip(pairs, keys, strict=True):
+        readable = (settings.llm_enabled and a["items"] & shown and b["items"] & shown
+                    and a["id"] in names and b["id"] in names)
+        d = digest(a, b, names) if readable else None
+        if (verdict := stored.get(key)) is not None:
+            out[_pair(a, b)] = verdict
+            if readable and verdict.get("digest") != d:
+                stale.append((a, b, key, d))
+        elif readable:
+            out[_pair(a, b)] = NOT_JUDGED
+            new.append((a, b, key, d))
+        else:
+            out[_pair(a, b)] = _fallback(a, b)
+    stats["waiting"] = stats.get("waiting", 0) + max(0, len(stale) - REJUDGE_BUDGET * BATCH)
+    cards: dict[int, str] = {}
+
+    def card(t: dict) -> str:
+        if t["id"] not in cards:
+            cards[t["id"]] = _card(s, t, can_see)
+        return cards[t["id"]]
+
+    def ask(batch: list[tuple], model: str | None):
+        prompt = _prompt([(a, b) for a, b, _key, _d in batch], card)  # read here, on the caller's thread
+        return lambda: structured(SYSTEM, prompt, SCHEMA, max_tokens=200 + 200 * len(batch), model=model)[0]
+
+    def answered(todo: list[tuple], model: str | None):
+        """(pair, its verdict) for each pair of `todo` the model answered, as the answers come; False after the
+        last when the model can't be used at all (off, or no key)."""
+        batches = [todo[i:i + BATCH] for i in range(0, len(todo), BATCH)]
+        for batch, answer in zip(batches, concurrently(ask(b, model) for b in batches), strict=True):
+            stats["calls"] = stats.get("calls", 0) + 1
+            if isinstance(answer, LLMDisabled):
+                yield False
+                return
+            verdicts = {} if isinstance(answer, Exception) else _answers(answer, len(batch))
+            yield from ((pair, verdicts[j]) for j, pair in enumerate(batch) if j in verdicts)
+
+    def keep(found: list[tuple]) -> None:
+        values = {key: {**v, "digest": d} for (_a, _b, key, d), v in found}
+        for (a, b, key, _d), _v in found:
+            out[_pair(a, b)] = values[key]
+        stats["judged"] = stats.get("judged", 0) + len(found)
+        cache_store_many(values, replace=True)
+
+    confirm, found, usable = [], [], True
+    for got in answered(new + stale[:REJUDGE_BUDGET * BATCH], settings.llm_cheap_model):
+        if got is False:
+            usable = False
+            break
+        (confirm if got[1]["relation"] == "same" else found).append(got)
+    keep(found)
+    if usable:
+        found = []
+        for got in answered([pair for pair, _v in confirm], None):  # the strong model
+            if got is False:
+                usable = False
+                break
+            found.append(got)
+        keep(found)
+    if not usable:  # the model can't be used: a pair without a verdict gets the one made without it
+        for a, b, _key, _d in new:
+            if out[_pair(a, b)] is NOT_JUDGED:
+                out[_pair(a, b)] = _fallback(a, b)
     return out
 
 
@@ -310,22 +421,23 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
         return x
 
     related, stats = [], {"pairs": 0, "same": 0, "related": 0, "distinct": 0, "same_not_merged": 0, "same_course": 0,
-                          "same_anchor": 0}
+                          "same_anchor": 0, "calls": 0, "judged": 0, "waiting": 0}
     verdicts: dict[tuple[int, int], dict] = {}
     can_see = _readable(s, ts)
     codes = _codes(s, ts)
     pairs = candidate_pairs(ts, _mentions(s, ts))
-    judged = {(min(a["id"], b["id"]), max(a["id"], b["id"])) for a, b in pairs}
+    judged = {_pair(a, b) for a, b in pairs}
     pairs += [(a, b) for i, a in enumerate(ts) for b in ts[i + 1:]
-              if (min(a["id"], b["id"]), max(a["id"], b["id"])) not in judged
-              and (same_course(a, b, codes) or same_anchor(a, b))]
+              if _pair(a, b) not in judged and (same_course(a, b, codes) or same_anchor(a, b))]
     for a, b in pairs:
         v = same_course(a, b, codes)
         stats["same_course"] += bool(v)
         if not v and (v := same_anchor(a, b)):
             stats["same_anchor"] += 1
-        v = v or judge(s, a, b, can_see)
-        verdicts[(min(a["id"], b["id"]), max(a["id"], b["id"]))] = v
+        if v:
+            verdicts[_pair(a, b)] = v
+    verdicts |= judge(s, [(a, b) for a, b in pairs if _pair(a, b) not in verdicts], can_see, stats)
+    for v in verdicts.values():
         stats["pairs"] += 1
         stats[v.get("relation", "distinct")] = stats.get(v.get("relation", "distinct"), 0) + 1
 
