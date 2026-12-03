@@ -49,6 +49,13 @@ This is Next.js 16 with React 19 and Tailwind CSS 4. Its APIs differ from older 
   and the project made of it show as whichever is on screen.
 - Jump to and the pickers say who each person is beside their name: where they work or study, else their address's
   domain, else what kind of profile it is, so two people with one name read apart.
+- Every node carries its whole name as a label (broken between words; only a name longer than two lines ends in "…"),
+  and two nodes on screen with one name say what each is. Labels place in order of importance (the centre, the
+  selection, what it lights up, then bigger nodes), each on a free side of its node; one that would cover another
+  label, or sit behind a sphere, waits until zooming or turning makes room, and its node still names itself on hover.
+- The camera frames the whole graph between the search bar and the hint (and beside the panel while it is open) once
+  the layout settles. A node you open is flown to, and once its connections settle the camera frames it with them,
+  unless you have turned or zoomed since.
 - One WebGL renderer lives as long as the Graph page; it is released (with its WebGL context) when the page unmounts
   or is hidden.
 

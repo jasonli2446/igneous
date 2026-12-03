@@ -178,10 +178,12 @@ async function graph(page) {
     return Number(m[1]);
   }
 
-  /** Search for a name and open the best match that carries exactly that name (you are listed as "You"). */
+  /** Search for a name and open the best match that carries exactly that name (you are listed as "You"; anyone else
+   *  may say where they are from before their count). */
   async function open(name) {
     await search.fill(name);
-    await page.getByRole("option", { name: new RegExp(`^${escape(name)} (\\d|You$)`) }).first().click({ timeout: TIMEOUT });
+    await page.getByRole("option", { name: new RegExp(`^${escape(name)} (.+ · )?(\\d|You$)`) }).first()
+      .click({ timeout: TIMEOUT });
     await panel.getByRole("heading", { level: 2, name }).waitFor({ timeout: TIMEOUT });
   }
 
