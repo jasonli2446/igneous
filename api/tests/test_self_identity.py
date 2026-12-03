@@ -11,13 +11,14 @@ from igneous.graph.self_identity import looks_like_person_name
 T0 = datetime(2001, 5, 14, 16, tzinfo=UTC)
 
 
-def filed(s, path, frm, to, title="Forecast", body="see attached", cc=(), x_from=None, names=None,
+def filed(s, path, frm, to, title="Forecast", body="see attached", cc=(), x_from=None, names=None, copy_of=None,
           n=[0]):  # noqa: B006 - a counter across calls
     """An Enron-style record: `path` is <mailbox>/<folder>/<file>, as the maildir connector names it. Enron's address
-    headers carry no names: X-From (`x_from`) names the sender, and `names` gives an address a display name."""
+    headers carry no names: X-From (`x_from`) names the sender, and `names` gives an address a display name.
+    `copy_of`: the path of the record this one is a copy of (one email filed in two folders)."""
     n[0] += 1
     names = names or {}
-    meta = {"from": [{"email": frm, "name": names.get(frm, "")}], "fingerprint": f"fp-{path}",
+    meta = {"from": [{"email": frm, "name": names.get(frm, "")}], "fingerprint": f"fp-{copy_of or path}",
             "to": [{"email": t, "name": names.get(t, "")} for t in to],
             "cc": [{"email": c, "name": names.get(c, "")} for c in cc], "x_from": x_from}
     s.execute(text("""
@@ -117,6 +118,32 @@ def test_the_addresses_the_owners_mail_came_to_are_them_and_no_list_colleague_or
     found = find(db, "allen", types=["Person"])   # Jump to lists you once, and your father as someone else
     assert [r["context"] for r in found if r["id"] == me] == ["You"]
     assert sorted(r["name"] for r in found if r["name"].startswith("Phillip")) == ["Phillip Allen", "Phillip K Allen"]
+
+
+def cites(s) -> dict[str, tuple[str, list[str]]]:
+    """Each address your links join: (what its link says it rests on, the records it cites as 'kind path')."""
+    out: dict[str, tuple[str, list[str]]] = {}
+    for key, why, kind, path in s.execute(text("""
+            SELECT n.key, e.props->>'why', ev.kind, si.external_id FROM edges e
+            JOIN nodes n ON n.id IN (e.src, e.dst) AND n.key <> 'me'
+            JOIN edge_evidence ev ON ev.edge_id = e.id JOIN source_items si ON si.id = ev.source_item_id
+            WHERE e.type = 'SAME_AS' AND e.extractor = 'self' ORDER BY n.key, si.external_id""")):
+        out.setdefault(key, (why, []))[1].append(f"{kind} {path}")
+    return out
+
+
+def test_each_address_your_links_join_cites_what_its_signal_read(db):
+    """The archive's owner cites the mail they sent from its sent folders (the copy filed there, of mail filed twice,
+    and never their chat or a message they sent elsewhere); an address their mail came to cites that mail."""
+    phil_mailbox(db)
+    filed(db, "allen-p/inbox/2", "tim@x.test", ["pallen@x.test"])  # his, by his initial and name alone
+    filed(db, "allen-p/all_documents/3", "phillip.allen@x.test", ["tim@x.test"])  # mail he sent, outside a sent folder
+    filed(db, "allen-p/all_documents/0", "phillip.allen@x.test", ["tim@x.test"], copy_of="allen-p/sent/0")
+    build(db)
+    assert cites(db) == {
+        "pallen@x.test": ("an address your mail went to, under your name", ["received allen-p/inbox/2"]),
+        "phillip.allen@x.test": ("the address that sent your mail archive's sent folders",
+                                 ["sent allen-p/sent/0", "sent allen-p/sent/1", "sent allen-p/sent/2"])}
 
 
 def test_an_owner_without_a_surname_has_no_other_addresses(db):

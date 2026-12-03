@@ -254,13 +254,18 @@ def test_a_project_keeps_its_key_when_its_name_is_read_another_way(db):
 
 
 def test_an_anchor_keeps_every_reason_it_is_part_of_a_project(db):
+    """The series is its Project's anchor, citing the occurrences it is made of, and a record that names it too."""
     for i in range(3):
         event(db, f"acct/cal/gn_{i}", "Gloomhaven Night", day(7 * i), ["kai@y.test"], ME, "gn")
     build(db)
-    why, kinds = db.execute(text("""
-        SELECT e.props->>'why', (SELECT array_agg(ev.kind ORDER BY ev.kind) FROM edge_evidence ev WHERE ev.edge_id = e.id)
+    why, cited = db.execute(text("""
+        SELECT e.props->>'why', (SELECT array_agg(ev.kind || ' ' || si.external_id ORDER BY ev.kind, si.external_id)
+                                 FROM edge_evidence ev JOIN source_items si ON si.id = ev.source_item_id
+                                 WHERE ev.edge_id = e.id)
         FROM edges e JOIN nodes a ON a.id = e.src WHERE e.type = 'PART_OF' AND a.type = 'Event'""")).one()
-    assert why == "event series (3); mentions" and kinds == ["event series (3)", "mentions"]
+    assert why == "event series (3); mentions"
+    assert [c for c in cited if c.startswith("event series")] == [f"event series (3) acct/cal/gn_{i}" for i in range(3)]
+    assert any(c.startswith("mentions ") for c in cited)
 
 
 def test_namesakes_are_one_project_with_its_original_casing(db):

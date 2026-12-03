@@ -243,6 +243,93 @@ def test_every_fact_becomes_one_override_row_and_an_agents_fact_holds_what_it_na
         admin.dispose()
 
 
+def test_reply_links_cite_their_reply_and_an_identity_link_holds_no_identity(test_db, monkeypatch):
+    """Migration 0023 on a database the code before it wrote: a reply a quoted header names lists both copies of the
+    reply it was read from and points at one; a reply inferred within its thread becomes the replies stage's, citing
+    its reply, and the verdict and the correction that name it follow; an identity link holds neither identity.
+    Downgrading puts each back as that code had it, with nothing queued for the spine to delete; upgrading again gives
+    the same rows."""
+    from alembic import command
+    from alembic.config import Config
+
+    revision = next(r for r in dbm._script().walk_revisions() if (r.doc or "").startswith("Every link cites"))
+    name = f"{TEST_DB}_cites"
+    url = make_url(settings.database_url).set(database=name).render_as_string(hide_password=False)
+    admin = create_engine(make_url(settings.database_url).set(database="postgres"), isolation_level="AUTOCOMMIT")
+    config = Config(str(API / "alembic.ini"))
+    config.set_main_option("script_location", str(API / "migrations"))
+    monkeypatch.setattr(settings, "database_url", url)  # migrations/env.py connects to settings.database_url
+    try:
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            c.execute(text(f'CREATE DATABASE "{name}"'))
+        command.upgrade(config, revision.down_revision)
+        engine = create_engine(url)
+        with engine.begin() as c:
+            items = dict(c.execute(text("""
+                INSERT INTO source_items (source, external_id, content_hash, title, occurred_at) VALUES
+                    ('email', 'box/inbox/1', 'h1', 'Plans', '2001-08-20 15:20Z'),
+                    ('email', 'box/inbox/2', 'h2', 'RE: Plans', '2001-08-20 18:20Z'),
+                    ('email', 'box/all_documents/2', 'h2', 'RE: Plans', '2001-08-20 18:20Z'),
+                    ('email', 'box/inbox/3', 'h3', 'Re: Plans', '2001-08-20 19:20Z')
+                RETURNING external_id, id""")).all())
+            ids = dict(c.execute(text("""
+                INSERT INTO nodes (type, key, name, source_item_id) VALUES
+                    ('Message', 'fp-1', 'Plans', :i1), ('Message', 'fp-2', 'RE: Plans', :i2),
+                    ('Message', 'fp-3', 'Re: Plans', :i3), ('Person', 'ann@x.test', 'Ann', NULL),
+                    ('Person', 'ann@y.test', 'Ann', NULL)
+                RETURNING key, id"""), {"i1": items["box/inbox/1"], "i2": items["box/inbox/2"],
+                                        "i3": items["box/inbox/3"]}).all())
+            c.execute(text("""INSERT INTO spine_node_support (node_id, source_item_id, represents)
+                              VALUES (:m1, :i1, true), (:m2, :i2, true), (:m2, :d2, true), (:m3, :i3, true)"""),
+                      {"m1": ids["fp-1"], "m2": ids["fp-2"], "m3": ids["fp-3"], "i1": items["box/inbox/1"],
+                       "i2": items["box/inbox/2"], "d2": items["box/all_documents/2"], "i3": items["box/inbox/3"]})
+            c.execute(text("""INSERT INTO edges (src, dst, type, extractor) VALUES
+                                  (:m2, :m1, 'REPLIES_TO', 'spine-quoted'), (:m3, :m2, 'REPLIES_TO', 'spine-inferred')"""),
+                      {"m1": ids["fp-1"], "m2": ids["fp-2"], "m3": ids["fp-3"]})
+            same = c.execute(text("""INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, 'SAME_AS', 'er')
+                                     RETURNING id"""), {"a": ids["ann@x.test"], "b": ids["ann@y.test"]}).scalar_one()
+            c.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'name')"),
+                      {"e": same, "i": items["box/inbox/1"]})
+            c.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, source)
+                              VALUES ('Message:fp-3', 'Message:fp-2', 'REPLIES_TO', 'spine-inferred', 'user', 'drop',
+                                      'user')"""))
+            c.execute(text("""INSERT INTO overrides (op, node_keys, value, data) VALUES ('unlink',
+                ARRAY['Message:fp-2', 'Message:fp-3'], 'REPLIES_TO',
+                '{"edges": [{"extractor": "spine-inferred"}], "verdicts": [{"extractor": "spine-inferred"}]}')"""))
+        quoted = """SELECT array_agg(si.external_id ORDER BY si.external_id), min(own.external_id) FROM edges e
+                    JOIN spine_edge_support y ON y.edge_id = e.id JOIN source_items si ON si.id = y.source_item_id
+                    LEFT JOIN source_items own ON own.id = e.source_item_id WHERE e.extractor = 'spine-quoted'"""
+        inferred = """SELECT e.extractor, array_agg(si.external_id) FILTER (WHERE si.id IS NOT NULL) FROM edges e
+                      LEFT JOIN edge_evidence ev ON ev.edge_id = e.id LEFT JOIN source_items si ON si.id = ev.source_item_id
+                      WHERE e.type = 'REPLIES_TO' AND e.extractor <> 'spine-quoted' GROUP BY e.extractor"""
+        named = """SELECT (SELECT extractor FROM edge_verdicts), (SELECT data->'edges'->0->>'extractor' FROM overrides),
+                          (SELECT data->'verdicts'->0->>'extractor' FROM overrides)"""
+        for _ in range(2):  # the upgrade, then a downgrade and the upgrade again
+            command.upgrade(config, revision.revision)
+            with engine.connect() as c:
+                assert c.execute(text(quoted)).one() == (["box/all_documents/2", "box/inbox/2"], "box/inbox/2")
+                assert c.execute(text(inferred)).all() == [("replies", ["box/inbox/3"])]
+                assert c.execute(text(named)).one() == ("replies", "replies", "replies")
+                assert c.execute(text("SELECT node_held(:n, NULL)"), {"n": ids["ann@y.test"]}).scalar() is False
+            command.downgrade(config, revision.down_revision)
+            with engine.connect() as c:
+                assert c.execute(text(quoted)).one() == (None, None)
+                assert c.execute(text("SELECT count(*) FROM spine_gc_edges")).scalar() == 0
+                assert c.execute(text(inferred)).all() == [("spine-inferred", None)]
+                assert c.execute(text(named)).one() == ("spine-inferred", "spine-inferred", "spine-inferred")
+                assert c.execute(text("SELECT count(*) FROM edge_evidence")).scalar() == 0
+            with engine.begin() as c:  # a link of entity resolution citing a record holds an identity before 0023
+                c.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'name')"),
+                          {"e": same, "i": items["box/inbox/1"]})
+                assert c.execute(text("SELECT node_held(:n, NULL)"), {"n": ids["ann@y.test"]}).scalar() is True
+        engine.dispose()
+    finally:
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
 def test_schema_status_is_none_at_head(test_db):
     assert dbm.schema_status() is None
 

@@ -73,8 +73,16 @@ export type ItemDetail = {
   meta: Record<string, unknown>; open_url: string | null; open_label: string | null; local_path: string | null;
 };
 /** Another address, number or profile merged into a person, named by its key (never a node id). `own`: one of your own,
- *  by your own identity signals (your account, your sent mail), so it is you whatever else says. */
-export type Identity = { key: string; name: string; own: boolean };
+ *  by your own identity signals (your account, your sent mail), so it is you whatever else says. `joins`: the identity
+ *  links that make it them, each with the records it cites. */
+export type Identity = { key: string; name: string; own: boolean; joins: IdentityJoin[] };
+/** An identity link as an identity's Why shows it: the identity at its other end (`with`, by key), what made it and
+ *  how (`how`, in plain words), what its match rests on (`why`), who checked it, and the records it cites. */
+export type IdentityJoin = {
+  with: string; extractor: string; origin: Origin; stated: boolean; how: string; why: string | null;
+  verdict: "keep" | "drop" | "unsure" | null; reason: string | null; checked_by: "evidence" | "model" | "user" | null;
+  confidence: number | null; evidence: SourceCard[];
+};
 /** A node as the inspector shows it, with its own record (as the reader shows it) when it has one, for a person the
  *  other identities merged into them, and for an organization that stands for a thread found in your records (how you
  *  were hired there) that thread, with its dates. */
@@ -110,6 +118,8 @@ export type WhyEdge = {
 export type Explanation = {
   a: { id: number; name: string };
   b: { id: number; name: string };
+  /** Two identities of one person: `direct` or `path` are the identity links that make them one. */
+  same_person?: boolean;
   /** Every message the two share, and how many conversations hold them; `conversations` lists the busiest. */
   messages: number;
   conversation_count: number;

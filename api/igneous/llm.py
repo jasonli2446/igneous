@@ -176,7 +176,8 @@ def visible_nodes(s: Session, ids, sources: frozenset[str] | None = None) -> set
 _STATED_BY_RECORDS = f"NOT {added_sql('e.extractor')}"
 # The records a node appears in (the node's own record, the record of an edge a record states or of the node at its
 # other end, such an edge's evidence), from allowed sources, as EXISTS clauses over `m`; `{match}` narrows the record
-# `si`.
+# `si`. An identity link's evidence is the records of its two identities (graph/resolve.py, graph/self_identity.py):
+# a person appears in their own identities' records, never in another person's through a link that would join them.
 _APPEARS = f"""(
     EXISTS (SELECT 1 FROM nodes x JOIN source_items si ON si.id = x.source_item_id
             WHERE x.id = m AND si.source = ANY(CAST(:src AS text[])) {{match}})
@@ -190,7 +191,7 @@ _APPEARS = f"""(
                WHERE e.dst = m AND {_STATED_BY_RECORDS} AND si.source = ANY(CAST(:src AS text[])) {{match}})
     OR EXISTS (SELECT 1 FROM edges e JOIN edge_evidence ev ON ev.edge_id = e.id
                JOIN source_items si ON si.id = ev.source_item_id
-               WHERE (e.src = m OR e.dst = m) AND {_STATED_BY_RECORDS}
+               WHERE (e.src = m OR e.dst = m) AND {_STATED_BY_RECORDS} AND e.type <> 'SAME_AS'
                  AND si.source = ANY(CAST(:src AS text[])) {{match}}))"""
 # ...whose text holds the name being checked (:name per row, lowercase).
 _HOLDS = ("AND strpos(lower(coalesce(si.title, '') || ' ' || coalesce(si.body_text, '') || ' ' || "

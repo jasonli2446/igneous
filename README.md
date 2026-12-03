@@ -2,7 +2,7 @@
 
 Igneous reads your email, calendar, documents, chats and contacts into one knowledge graph on your own computer. Its
 nodes are the people you know; the trips, classes, jobs and projects your life is made of; the schools and companies
-behind them; and the messages, events and files they come from. Every link cites the records it was read from. You
+behind them; and the messages, events and files they come from. Every link cites the records it rests on. You
 explore the graph in 3D, search it, ask it questions that are answered with citations, get a cited briefing on a
 person or a project, and correct it. A correction holds through every rebuild. Other tools can read the graph too:
 Claude Code or any other MCP client through its MCP server, and LightRAG through an export.
@@ -81,16 +81,23 @@ content hash they last read), so a record is read again only when it changes. Th
 own (their own rows) and publish together in one transaction: readers see the previous graph until the new one is
 complete, and a build killed partway leaves nothing half-written.
 
+Every link cites at least one record it rests on: its own record, an evidence row (`edge_evidence`), or the records
+the spine read it from (`spine_edge_support`). A link inferred from several records cites them; two identities joined
+as one person cite the record that names each and the messages each exchanged with the correspondents they share. The
+one exception is a link you or an agent add, which rests on your word. `igneous check-graph` reports any other link that
+cites none.
+
 | Stage | What it does |
 |---|---|
 | redact | Removes credentials from records stored under older rules |
-| spine | Reads records into people, conversations, messages, events, files and places, noting which records support each |
+| spine | Reads records into people, conversations, messages, events, files and places, and replies into the messages they name, noting which records support each |
 | chunk | Splits text into searchable pieces, each opening with its record's title |
 | embed | Embeds each piece on this computer (`BAAI/bge-small-en-v1.5`, 384 dimensions) |
 | extract | Only with `--extract N`: reads the N newest messages with the model for the people, topics and promises they mention, each with the span it was read from |
-| self | Works out which person is you |
-| resolve | Merges the identities that are one person (it runs only when a source changed) |
+| self | Works out which person is you, citing the records that show each of your addresses is yours |
+| resolve | Merges the identities that are one person (it runs only when a source changed), citing the records each match rests on |
 | thread_flags | Finds your group conversations |
+| replies | Infers which earlier message a "Re:" that names none answers, within its conversation |
 | introductions | Finds who introduced whom |
 | topics | Merges duplicate topics |
 | profile | Reads your resume and LinkedIn: where you worked and studied, and when |
@@ -535,9 +542,9 @@ The exception is `research`, which also keeps its run.
 | Tool | What it returns |
 |---|---|
 | `me()` | Who you are: where you worked and studied, each role with its dates as stated ("2022", "2025-01": your resume, LinkedIn and corrections), and the explorer's first ring, weighted by how much each is your life now: the organizations you're part of now, sustained projects and trips, closest people. Start here. |
-| `find(name)` | A name to node ids: people (every address and number they use), projects, trips, classes, organizations, conversations, events, places, files. Each says what it is in a line: how many messages a person shares with you, what a conversation is (an email thread, a group chat, a chat, an AI chat, a code discussion) and how many take part. A person's `detail` tells them apart from a namesake: where they work or study, when the records shared with the client name it, else the kind of identity they are (a LinkedIn profile, a phone number); never their address's domain |
+| `find(name)` | A name to node ids: people (every address and number they use, each other one listed with what joined it and the records it rests on), projects, trips, classes, organizations, conversations, events, places, files. Each says what it is in a line: how many messages a person shares with you, what a conversation is (an email thread, a group chat, a chat, an AI chat, a code discussion) and how many take part. A person's `detail` tells them apart from a namesake: where they work or study, when the records shared with the client name it, else the kind of identity they are (a LinkedIn profile, a phone number); never their address's domain |
 | `open_node(node_id)` | What a node is made of, as the explorer opens it; apart from that, the neighbours it adds for context when it has few things of its own (`nearby`); what it is part of; and its activity (message counts and dates). A thread that is an organization's own records (how you were hired there) says it stands for the organization, which names it as its own |
-| `why_connected(a, b)` | Each link between two nodes (its kind; what it says where its kind alone would say it wrong, such as a degree "studied at" a school, and who introduced two people; the rule, AI check or person that made it; who checked it: its own records, the AI checker or you; its reason and records), every message they share and how many conversations hold them, the busiest of those and the events they share, your corrections to the pair; else the shortest path |
+| `why_connected(a, b)` | Each link between two nodes (its kind; what it says where its kind alone would say it wrong, such as a degree "studied at" a school, and who introduced two people; the rule, AI check or person that made it; who checked it: its own records, the AI checker or you; its reason and records), every message they share and how many conversations hold them, the busiest of those and the events they share, your corrections to the pair; else the shortest path. For two identities of one person, the identity links that make them one, each with its records |
 | `timeline(node_id, other_node_id, limit)` | Dated activity, one entry per record and counterpart with every link between them (a chat day you wrote in and read is one entry), or a pair's history: the links between the two and the records both are on (a mail one sent the other, a chat day both were in). Kinds, directions, dates, record ids and who made an introduction; no record text |
 | `commitments(node_id, status, limit)` | Promises the model found in a node's records (`open`, `resolved` or `all`), each with the span it was read from |
 | `sources(node_id, limit, offset)` | The records a node is made of, newest first, with item ids and snippets |
@@ -626,9 +633,9 @@ Ask's answers as it ships now haven't been graded: that needs the model key.
 ## Known limits
 
 - **Enron has no `In-Reply-To` or `References` headers.** Its threads are keyed on subject and participants.
-  `REPLIES_TO` comes from quoted "Original Message" headers that name exactly one message; otherwise it is inferred
-  within the thread. Mail that has those headers (the persona, any other archive) is threaded by its reply chain, and
-  Gmail threads are Gmail's own conversations.
+  `REPLIES_TO` is read from quoted "Original Message" headers that name exactly one message; otherwise the replies
+  stage infers it within the thread (`docs/decisions/0003-reply-links.md`). Mail that has those headers (the persona,
+  any other archive) is threaded by its reply chain, and Gmail threads are Gmail's own conversations.
 - **Enron stores one email in several folders, with different Message-IDs.** Messages dedupe on a content fingerprint,
   and the message stays while any copy remains.
 - **Assistants send some of a mailbox owner's mail.** The owner is whoever sent most of its sent folders, so an
@@ -651,7 +658,7 @@ Ask's answers as it ships now haven't been graded: that needs the model key.
 | `api/igneous/connectors/` | `base.py`, the connector contract and the resumable sync runner; `redact.py`, the credential rules; one module per source (`gmail.py`, `gcal.py`, `drive.py`, `github.py`, `calendar_feed.py`, `imessage.py`, `ai_chats.py`, `filesystem.py`, `takeout.py`, `linkedin.py`, ...); `secrets.py`, the encrypted store |
 | `api/igneous/sources.py` | The Sources page's registry: each source's entry, steps, status and connector |
 | `api/igneous/pipeline.py` | The stages in order, and the one runner `igneous pipeline` and Rebuild share |
-| `api/igneous/graph/` | The stages and readers: `spine.py`, the graph read from record metadata; `resolve.py`, identity resolution; `threads.py`, `entities.py`, `profile.py`, `organizations.py`, `backbone.py`, your threads, projects and organizations; `verify.py`, the link checks; `corrections.py`, `overrides.py`, `facts.py`, your corrections and facts; `traversal.py`, what the explorer shows; `invariants.py`, `igneous check-graph` |
+| `api/igneous/graph/` | The stages and readers: `spine.py`, the graph read from record metadata; `replies.py`, the replies no record names; `resolve.py`, identity resolution; `threads.py`, `entities.py`, `profile.py`, `organizations.py`, `backbone.py`, your threads, projects and organizations; `verify.py`, the link checks; `corrections.py`, `overrides.py`, `facts.py`, your corrections and facts; `traversal.py`, what the explorer shows; `invariants.py`, `igneous check-graph` |
 | `api/igneous/rag/` | `chunking.py`, `embed.py`, `search.py` (hybrid search), `constraints.py` (the filters a question states), `rerank.py`, `qa.py` (Ask) |
 | `api/igneous/llm.py` | Every model call and the rule for what a model may read; `providers.py` talks to Bedrock or the Claude API and runs the local models |
 | `api/igneous/mcp_server.py` | The MCP tools; `disclosure.py` applies the model rule to what they return; `mcp_client.py` is `igneous mcp install` and `check` |

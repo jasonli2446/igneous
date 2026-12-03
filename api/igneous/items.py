@@ -138,16 +138,25 @@ def item_view(row: dict, named: dict[str, str] | None = None) -> dict:
             "local_path": str(local) if local else None}
 
 
+def _join(link: dict, node: int) -> dict:
+    """An identity link as an identity's Why shows it: the identity at its other end (`with`, by key), what made it
+    and how (`how`, `origin`, `stated`), what its match rests on (`why`), its check, and the records it cites."""
+    return {"with": link["dst_key"] if link["src"] == node else link["src_key"],
+            **{k: link[k] for k in ("extractor", "origin", "stated", "how", "why", "verdict", "reason", "checked_by",
+                                    "confidence", "evidence")}}
+
+
 def node_detail(s: Session, node_id: int) -> dict:
     """A node as the inspector shows it (a person as their identity head), with its own record when it has one, and
     for a conversation what it is (`conversation`: traversal.conversation). A person's `identities` are the other
     addresses, numbers and profiles merged into them, each by its key (an identity merged into someone is never named
     by its node id), for "not the same person"; `own` marks one your own identity signals join to you
-    (graph/self_identity.py: your account, your sent mail), which is you whatever else says so. An organization that
-    stands for a thread found in your records (graph/backbone.py: how you were hired there) names it, with its dates
+    (graph/self_identity.py: your account, your sent mail), which is you whatever else says so, and `joins` are the
+    identity links that make it them (`_join`: each with the records it cites). An organization that stands for a
+    thread found in your records (graph/backbone.py: how you were hired there) names it, with its dates
     (`own_thread`). Raises identity.NotFound."""
     from igneous.graph.self_identity import EXTRACTOR as SELF_EXTRACTOR
-    from igneous.graph.traversal import category, conversation, label, names
+    from igneous.graph.traversal import category, conversation, identity_links, label, names
 
     n = identity.node(s, node_id)
     named = names(s)
@@ -164,8 +173,9 @@ def node_detail(s: Session, node_id: int) -> dict:
             SELECT x FROM edges e, unnest(ARRAY[e.src, e.dst]) x
             WHERE e.type = 'SAME_AS' AND e.extractor = :self AND (e.src = ANY(:i) OR e.dst = ANY(:i))"""),
             {"i": [r["id"] for r in others], "self": SELF_EXTRACTOR}).scalars()) if others else set()
-        identities = [{"key": r["key"], "name": label(r["name"], "Person", named), "own": r["id"] in own}
-                      for r in others]
+        joins = identity_links(s, n["id"], named) if others else {}
+        identities = [{"key": r["key"], "name": label(r["name"], "Person", named), "own": r["id"] in own,
+                       "joins": [_join(link, r["id"]) for link in joins.get(r["id"], [])]} for r in others]
     own_thread = None
     if n["type"] == "Organization" and props.get("thread"):
         t = s.execute(text("""SELECT id, name, props->>'start' AS start, props->>'end' AS end FROM nodes
@@ -258,7 +268,9 @@ def open_item(item_id: int = PathParam(ge=1), s: Session = Depends(get_session))
 
 @router.get("/graph/node/{node_id}")
 def graph_node(node_id: int = PathParam(ge=1), s: Session = Depends(get_session)):
-    """A node as the inspector shows it, with its own record (text, safe metadata, where it opens) when it has one."""
+    """A node as the inspector shows it, with its own record (text, safe metadata, where it opens) when it has one, and
+    for a person, the other identities merged into them, each with the links that make it them and the records those
+    cite (`node_detail`)."""
     return node_detail(s, node_id)
 
 

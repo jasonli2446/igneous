@@ -8,9 +8,15 @@
 The quoted Sent time pins the parent to the minute; a subject or sender-name check confirms it. Precision over
 recall: no link without both, when both are known, and none when two different messages match equally well.
 
+The link is read from the reply: its own text names the message it answers, by sender, minute and subject, as an
+In-Reply-To header names it by Message-ID (docs/decisions/0003-reply-links.md). So it is the spine's, like the links
+headers give: its records are the reply's (`spine_edge_support`, every copy of the reply, and its `source_item_id`
+one of them), and it goes with them.
+
 Incremental: the spine stores each message's outermost quote in `spine_quotes` (`store`) and calls `run` for the
 messages whose quote or candidate parents changed: those it just built, and those whose quoted time window covers a
-message it just built or deleted (`quoting`). `run` replaces each one's previous link.
+message it just built or deleted (`quoting`). `run` replaces each one's previous link and records which records it was
+read from.
 """
 import re
 from collections import defaultdict
@@ -135,8 +141,9 @@ def _confidence(q: dict, cand) -> float | None:
 
 
 def run(s: Session, children: Iterable[int]) -> set[int]:
-    """Link each of these messages to the one message its outermost quote names, replacing any earlier link. A
-    quote two messages match equally well links nothing. Returns the messages whose link changed."""
+    """Link each of these messages to the one message its outermost quote names, replacing any earlier link, read from
+    the reply's records (`support`). A quote two messages match equally well links nothing. Returns the messages whose
+    link changed."""
     ids = sorted(set(children))
     if not ids:
         return set()
@@ -174,7 +181,31 @@ def run(s: Session, children: Iterable[int]) -> set[int]:
         rows = [{"c": c, "p": want[c][0], "conf": want[c][1], "at": when.get(c)} for c in sorted(changed) if c in want]
         if rows:
             s.execute(text("""
-                INSERT INTO edges (src, dst, type, valid_from, valid_to, extractor, confidence)
-                VALUES (:c, :p, 'REPLIES_TO', :at, :at, :ex, :conf)
+                INSERT INTO edges (src, dst, type, valid_from, valid_to, extractor, confidence, source_item_id)
+                SELECT :c, :p, 'REPLIES_TO', :at, :at, :ex, :conf, n.source_item_id FROM nodes n WHERE n.id = :c
             """), [{**r, "ex": EXTRACTOR} for r in rows])
+    if linked := sorted(c for c in ids if c in want):
+        support(s, linked)
     return changed
+
+
+def support(s: Session, children: list[int]) -> None:
+    """Record that each of these replies' quoted links was read from the reply: one support row for every record the
+    reply is (copies of one email included), as the spine records a link a header gives (graph/spine.py), and the
+    link's interval spans them, as spine.span sets it. Building a record first removes its rows, so a reply rebuilt
+    keeps its link's rows only through this."""
+    s.execute(text("""
+        INSERT INTO spine_edge_support (edge_id, source_item_id, represents, valid_from, valid_to)
+        SELECT e.id, ns.source_item_id, true, si.occurred_at, si.occurred_at FROM edges e
+        JOIN spine_node_support ns ON ns.node_id = e.src AND ns.represents
+        JOIN source_items si ON si.id = ns.source_item_id
+        WHERE e.src = ANY(:ids) AND e.type = 'REPLIES_TO' AND e.extractor = :ex
+        ON CONFLICT (edge_id, source_item_id) DO NOTHING
+    """), {"ids": children, "ex": EXTRACTOR})
+    s.execute(text("""
+        UPDATE edges e SET valid_from = x.f, valid_to = x.t
+        FROM (SELECT y.edge_id, min(y.valid_from) AS f, max(y.valid_to) AS t FROM spine_edge_support y
+              JOIN edges r ON r.id = y.edge_id
+              WHERE r.src = ANY(:ids) AND r.type = 'REPLIES_TO' AND r.extractor = :ex GROUP BY y.edge_id) x
+        WHERE e.id = x.edge_id AND (e.valid_from IS DISTINCT FROM x.f OR e.valid_to IS DISTINCT FROM x.t)
+    """), {"ids": children, "ex": EXTRACTOR})
