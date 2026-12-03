@@ -551,13 +551,14 @@ def test_relationship_claims_require_verifiable_quotes_and_stay_derived():
     body = "I will send the draft by Friday. We decided to use Postgres."
     item = type("Item", (), {"id": 3, "node_id": 4, "occurred_at": datetime(2026, 1, 1)})()
     session = Session()
-    stats = store_claims(session, item, body, {
+    stats, keys = store_claims(session, item, body, {
         "commitments": [{"who": "sender", "what": "send the draft", "by_when": "Friday",
                            "quote": "I will send the draft by Friday."}],
         "decisions": [{"what": "use Postgres", "quote": "We decided to use Postgres."},
                       {"what": "unsupported", "quote": "not in body"}],
     }, "test-model")
     assert stats == {"commitments": 1, "decisions": 1, "dropped_claims": 1}
+    assert [k.split(":")[:2] for k in keys] == [["commitment", "3"], ["decision", "3"]]
     node_sql, node_params = session.calls[0]
     assert "'derived'" not in node_sql and node_params["props"].find('"derived": true') >= 0
     edge_sql, edge_params = session.calls[1]

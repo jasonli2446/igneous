@@ -21,9 +21,11 @@ def _key(kind: str, source_item_id: int, quote: str) -> str:
     return f"{kind}:{source_item_id}:{digest}"
 
 
-def store_claims(s: Session, item, body: str, out: dict, model: str) -> dict:
-    """Store only claims whose model-supplied quote resolves against stored text."""
+def store_claims(s: Session, item, body: str, out: dict, model: str) -> tuple[dict, list[str]]:
+    """Store only claims whose model-supplied quote resolves against stored text. Returns the counts and the keys of
+    the claims stored (each kind, record and quote is one claim)."""
     stats = {"commitments": 0, "decisions": 0, "dropped_claims": 0}
+    keys: list[str] = []
     for kind, node_type, edge_type, values in (
         ("commitment", "Commitment", "HAS_COMMITMENT", out.get("commitments", [])),
         ("decision", "Decision", "HAS_DECISION", out.get("decisions", [])),
@@ -35,6 +37,7 @@ def store_claims(s: Session, item, body: str, out: dict, model: str) -> dict:
                 stats["dropped_claims"] += 1
                 continue
             key = _key(kind, item.id, quote)
+            keys.append(key)
             props = {"derived": True, "origin": "model", "quote": quote,
                      "what": value.get("what", "").strip()}
             if kind == "commitment":
@@ -60,7 +63,16 @@ def store_claims(s: Session, item, body: str, out: dict, model: str) -> dict:
                      "extractor": EXTRACTOR, "version": VERSION, "model": model, "sid": item.id,
                      "start": span[0], "end": span[1]})
             stats[f"{kind}s"] += 1
-    return stats
+    return stats, keys
+
+
+def forget_claims(s: Session, source_item_id: int, keep: list[str] = ()) -> int:
+    """Drop the promises and decisions read from one record, but those keyed `keep` (what a new reading of it found
+    again keeps its node, and with it its status and its cached checks). Returns how many went."""
+    return s.execute(text("""
+        DELETE FROM nodes WHERE type IN ('Commitment', 'Decision') AND source_item_id = :i AND props->>'origin' = 'model'
+          AND key <> ALL(CAST(:keep AS text[]))
+    """), {"i": source_item_id, "keep": list(keep)}).rowcount or 0
 
 
 def refresh_commitment_status(s: Session) -> int:

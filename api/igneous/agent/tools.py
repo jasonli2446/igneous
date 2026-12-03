@@ -28,6 +28,7 @@ from functools import lru_cache
 from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
 
 from igneous import mcp_server
+from igneous.items import sender
 from igneous.rag.chunking import own_text
 
 log = logging.getLogger(__name__)
@@ -36,7 +37,7 @@ TOOLS = ("me", "find", "open_node", "why_connected", "sources", "read_item", "se
          "correspondents", "topics")
 # The most one call may return, so that a few calls can't spend the budget: (argument, largest value). The model sees
 # the cap as the argument's maximum, and a larger value is lowered to it.
-CAPS = {"read_item": ("max_chars", 8000), "sources": ("limit", 20), "search": ("k", 10),
+CAPS = {"read_item": ("max_chars", 8000), "sources": ("limit", 50), "search": ("k", 10),
         "commitments": ("limit", 30), "timeline": ("limit", 30), "correspondents": ("limit", 20),
         "topics": ("limit", 6)}
 
@@ -123,9 +124,9 @@ def _day(value) -> str | None:
     return str(value)[:10] if value else None
 
 
-def _card(r: dict, text: str | None) -> dict:
+def _card(r: dict, text: str | None, sender: str | None = None) -> dict:
     return {"item_id": r["item_id"], "source": r["source"], "title": r.get("title"), "date": _day(r.get("date")),
-            "text": text}
+            "from": sender or r.get("from"), "text": text}
 
 
 def _promise(c: dict) -> str:
@@ -151,9 +152,10 @@ def _header(meta: dict | None) -> str:
 
 
 def records(tool: str, answer: dict) -> Iterator[dict]:
-    """The records a tool's answer showed text of, each {item_id, source, title, date, text}. A record read in full
-    keeps who it is from and to above its text. A timeline names records (an item_id for each link) without their
-    text, and a conversation's excerpt has no record id: neither is a record read."""
+    """The records a tool's answer showed text of, each {item_id, source, title, date, from, text}: `from` is who the
+    record is from, as its header says (None when it names no one). A record read in full keeps who it is from and to
+    above its text. A timeline names records (an item_id for each link) without their text, and a conversation's
+    excerpt has no record id: neither is a record read."""
     if tool == "search":
         for r in answer.get("results") or []:
             yield _card(r, r.get("excerpt"))
@@ -161,12 +163,13 @@ def records(tool: str, answer: dict) -> Iterator[dict]:
         for r in answer.get("items") or []:
             yield _card(r, r.get("snippet"))
     elif tool == "read_item" and "text" in answer:
-        yield _card(answer, "\n".join(filter(None, (_header(answer.get("meta")), answer["text"]))))
+        yield _card(answer, "\n".join(filter(None, (_header(answer.get("meta")), answer["text"]))),
+                    sender(answer.get("meta")))
     elif tool == "commitments":
         for c in answer.get("commitments") or []:
             ev = c["evidence"]
             yield {"item_id": ev["source_item_id"], "source": ev["source"], "title": None,
-                   "date": _day(ev.get("occurred_at")), "text": _promise(c)}
+                   "date": _day(ev.get("occurred_at")), "from": None, "text": _promise(c)}
     elif tool == "why_connected":
         for r in answer.get("shared") or []:
             yield _card(r, r.get("snippet"))
@@ -202,11 +205,13 @@ def _flat(text: str | None) -> str:
 
 @dataclass
 class Read:
-    """A record the agent read: what it is, and each passage of it the results showed, in the order they came."""
+    """A record the agent read: what it is, who it is from (`sender`, as its header says), and each passage of it the
+    results showed, in the order they came."""
     item_id: int
     source: str
     title: str | None
     date: str | None
+    sender: str | None = None
     texts: list[str] = field(default_factory=list)
 
     def _own(self, text: str | None) -> str:
@@ -250,11 +255,12 @@ class Ledger:
         for r in records(outcome.tool, outcome.answer):
             read = self.items.get(r["item_id"])
             if read is None:
-                read = self.items[r["item_id"]] = Read(r["item_id"], r["source"], r["title"], r["date"])
+                read = self.items[r["item_id"]] = Read(r["item_id"], r["source"], r["title"], r["date"], r["from"])
                 read.take(r["text"])
                 learned.items.append(read)
                 continue
             read.title, read.date = read.title or r["title"], read.date or r["date"]
+            read.sender = read.sender or r["from"]
             learned.passages += read.take(r["text"])
         for node_id, name, type_ in named(outcome.tool, outcome.answer):
             if node_id not in self.nodes:

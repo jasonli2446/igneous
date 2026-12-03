@@ -5,6 +5,7 @@ import asyncio
 import itertools
 import json
 import os
+import re
 import time
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -261,6 +262,7 @@ def test_the_offered_tools_are_the_mcp_read_tools_with_caps():
         assert prop["maximum"] == cap and prop["default"] <= cap
     assert tools._capped("read_item", {"item_id": 1, "max_chars": 50_000})["max_chars"] == 8000
     assert tools._capped("timeline", {"node_id": 1})["limit"] == 30
+    assert tools.CAPS["sources"] == ("limit", 50)  # a node's records the tool's own page at a time, to read it through
 
 
 # ---- the ledger and the briefing's citations ----
@@ -347,6 +349,27 @@ def test_a_promise_is_an_open_item_citing_the_record_it_was_read_from(project, m
     assert [r["item_id"] for r in shown(writer.prompts[0])] == [m3] and f"{promise}." in writer.prompts[0]
     assert [(e["item"], e["cites"]) for e in briefing["open_items"]] == [(promise, [m3])]
     assert [s["item_id"] for s in briefing["sources"]] == [m3] and briefing["checked"]["records_read"] == 1
+
+
+def test_the_writer_sees_who_each_record_is_from_and_whom_you_means(project, model):
+    """A record the agent saw only in a list of a node's records still says who it is from (its header's sender), so
+    the writer can tell your reply from someone else's; and the writer knows whom "you" means, by the name a prompt
+    may give the user."""
+    g = project
+
+    def listed_only(turn, results):
+        if turn == 1:
+            return [("find", {"name": "Harbor Survey"})]
+        return [("sources", {"node_id": results[0]["results"][0]["node_id"]})] if turn == 2 else "done"
+
+    _agent, writer = model(listed_only)
+    research.brief(QUESTION)
+    prompt = writer.prompts[0]
+    heads = {int(m.group(1)): m.group(2) for m in re.finditer(r"^\[i(\d+)\] \(([^)]*)\)", prompt, re.M)}
+    assert heads.keys() == set(g["items"].values())
+    assert heads[g["items"]["m3"]].endswith(", from Mira Castellanos")
+    assert heads[g["items"]["m2"]].endswith(", from Theo Marsh")
+    assert 'You ("you" in the briefing): Mira Castellanos' in prompt
 
 
 def test_a_search_excerpt_and_the_record_read_in_full_are_one_passage(project):

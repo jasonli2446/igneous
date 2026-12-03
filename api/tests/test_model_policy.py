@@ -623,6 +623,11 @@ def test_the_research_agent_reads_only_opted_in_records_and_names(graph, monkeyp
     assert not [marker for p in prompts for marker in PRIVATE if marker in p]
     assert "Atlas status from the Robotics Lab" in writer.prompts[0] and "Sam Shared" in agent.prompts()[-1]
     assert not [marker for marker in PRIVATE if marker in json.dumps(out)]
+    # The writer is told whom "you" means only by a name a prompt may give the user: the opted-in mail names them,
+    # and with only a source that never mentions them opted in, there is no name to give.
+    assert 'You ("you" in the briefing): Me Myself' in writer.prompts[0]
+    monkeypatch.setattr(llm.settings, "llm_sources", "drive")
+    assert research._you() is None
 
 
 def test_brief_me_names_a_node_only_when_the_model_may(graph, monkeypatch):

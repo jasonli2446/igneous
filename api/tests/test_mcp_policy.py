@@ -157,6 +157,37 @@ def test_what_is_opted_in_is_shared_and_the_rest_is_counted(graph):
     assert call("why_connected", a=g["me"], b=g["sam"])["b"]["name"] == "Sam Shared"
 
 
+def test_a_record_says_who_it_is_from_only_where_it_may_be_read(graph):
+    """`sources`, `search` and `why_connected` give each record they show the sender its own header names (`from`):
+    part of the record's text, so a record outside the opt-in, here a text whose header names Pat Private, is
+    counted and its sender with it."""
+    g = graph
+    with SessionLocal() as s:
+        for ref, sender in (("g7", {"name": "Sam Shared", "email": "sam@shared.test"}),
+                            ("g6", {"name": "", "email": "sam@shared.test"}),
+                            ("i7", {"name": "Pat Private", "email": "PRIVATEMARKER@x.test"})):
+            s.execute(text("UPDATE source_items SET raw_meta = CAST(:m AS jsonb) WHERE id = :i"),
+                      {"m": json.dumps({"from": [sender]}), "i": _source_item(s, g["items"][ref])})
+        s.commit()
+    senders = {r["title"]: r["from"] for r in call("sources", node_id=g["platform"], limit=50)["items"]}
+    assert senders["Robotics Lab: Atlas update 7"] == "Sam Shared"
+    assert senders["Robotics Lab: Atlas update 6"] == "sam@shared.test"  # a header without a name gives its address
+    assert senders["Robotics Lab: Atlas update 5"] is None  # a header that names no one
+    shared = call("why_connected", a=g["me"], b=g["sam"])["shared"]
+    assert {r["title"]: r["from"] for r in shared}["Robotics Lab: Atlas update 7"] == "Sam Shared"
+    found = call("search", query="Atlas status", k=20)["results"]
+    assert {r["item_id"]: r["from"] for r in found}[_source_item_id(g["items"]["g7"])] == "Sam Shared"
+    for tool, args in every_call(g):
+        if tool in ("sources", "search", "why_connected"):
+            answer = said(tool, **args)
+            assert not [marker for marker in PRIVATE if marker in answer], (tool, args, answer)
+
+
+def _source_item_id(node_id: int) -> int:
+    with SessionLocal() as s:
+        return _source_item(s, node_id)
+
+
 def test_a_record_or_a_node_an_answer_leaves_out_twice_is_counted_once(graph):
     """Pat's eight texts are one chat. `why_connected` leaves the chat out (its eight records), and the latest five
     records you and Pat share, which are five of those texts again: eight records withheld, not thirteen. The lab only
