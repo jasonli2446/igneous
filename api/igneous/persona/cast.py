@@ -87,6 +87,23 @@ SPRING_2026 = Term("Spring 2026", date(2026, 1, 12), date(2026, 5, 8), ((date(20
 TERMS = (FALL_2024, SPRING_2025, FALL_2025, SPRING_2026)
 GRADUATION = date(2026, 5, 16)
 
+
+def term(day: date) -> Term | None:
+    """The term that teaches on `day`: None on a break, between terms and after graduation."""
+    return next((t for t in TERMS if t.teaching(day)), None)
+
+
+def midterms(day: date) -> bool:
+    """Whether `day` is in a term's midterm weeks (its sixth to ninth)."""
+    t = term(day)
+    return t is not None and 35 <= (day - t.start).days < 63
+
+
+def finals(day: date) -> bool:
+    """Whether `day` is in a term's last two weeks, when its finals are."""
+    t = term(day)
+    return t is not None and (t.end - day).days < 14
+
 # The job: part-time during the school year, full-time in summer 2025, full-time for good after graduation.
 JOB_START = date(2025, 1, 21)
 SUMMER_START, SUMMER_END = date(2025, 6, 2), date(2025, 8, 15)
@@ -94,6 +111,8 @@ FULL_TIME_START = date(2026, 7, 6)
 
 LISBON = (date(2025, 3, 8), date(2025, 3, 15))
 ICELAND = (date(2026, 6, 6), date(2026, 6, 14))
+THEO_LEAVES = date(2025, 7, 5)  # Theo starts at Brightline in Chicago (his mail of July 7)
+MOVE_OUT = date(2026, 7, 31)  # the move-out walkthrough: until then Mira and Dana share 418 Linden Ave
 
 
 # ---- people ----

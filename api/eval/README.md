@@ -246,7 +246,7 @@ IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous
   uv run python eval/persona_eval.py
 ```
 
-On the default seed with the model off (measured 2026-12-02), after `make persona` (one pipeline run) and after a
+On the default seed with the model off (measured 2026-12-03), after `make persona` (one pipeline run) and after a
 second run:
 
 | | One run | Two runs |

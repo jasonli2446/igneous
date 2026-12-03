@@ -1,10 +1,11 @@
 """The synthetic persona: one seed writes the same bytes, every importer reads every file the generator writes, the
-gold set names records that exist and quotes them exactly, and a slice of the persona builds its graph end to end
-through the Sources registry and the pipeline, with a stubbed model."""
+gold set names records that exist and quotes them exactly, any seed's chats read as one life and its records agree with
+each other, and a slice of the persona builds its graph end to end through the Sources registry and the pipeline, with
+a stubbed model."""
 import json
 import re
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -153,6 +154,82 @@ def test_the_gold_set_names_records_the_generator_writes_and_quotes_them(full):
     assert {_key(k) for t in threads for k in t.get("must_include", [])} <= tagged
     people = persona.load_gold("people.json")
     assert all(len(p["identities"]) >= 2 for p in people["people"]) and people["distinct"]
+
+
+@pytest.mark.parametrize("seed", [persona.DEFAULT_SEED, 7, 2027])
+def test_each_life_says_each_chat_line_once_and_on_a_day_it_can(seed):
+    """For any seed, the chats read as one life: no line of three words or more is said on two days of one
+    conversation, no ChatGPT question is asked twice, and what belongs to a date is said on it: a birthday greeting on
+    the birthday, a course team's talk within its term, Theo at the barn after his move only on his visit."""
+    from collections import defaultdict
+    from itertools import pairwise
+
+    from igneous.persona.cast import TERMS, THEO_LEAVES, local
+
+    lf = persona.life(seed)
+    said: dict[tuple[str, str], set] = defaultdict(set)
+    for x in lf.lines:
+        if len(x.text.split()) >= 3:
+            said[(x.space, x.text)].add(local(x.at).date())
+    assert {k: sorted(v) for k, v in said.items() if len(v) > 1} == {}
+    questions = [c.turns[0][2] for c in lf.conversations]
+    assert len(questions) == len(set(questions))
+    terms = {"cs362": TERMS[1], "cs452": TERMS[2], "cs481": TERMS[3]}
+    for x in lf.lines:
+        day = local(x.at).date()
+        if x.text.startswith(("happy birthday", "happy 22nd")):  # Theo's, Rafael's or Mira's
+            born = (2, 20) if "Theo" in x.text else (10, 9) if x.space == "dm-rafael" else (4, 14)
+            assert (day.month, day.day) == born, (x.space, day, x.text)
+        if x.space in terms:
+            assert terms[x.space].start - timedelta(days=14) <= day <= terms[x.space].end, (x.space, day, x.text)
+        if x.space == "climbing" and x.sender.key == "theo" and day >= THEO_LEAVES:
+            assert x.text in ("Chicago gyms are so crowded, I miss the barn", "back at the barn for one day!!"), x.text
+    # Work goes the way work goes: a ticket is taken up before its PR (for the same part of the system), a standup
+    # finishes what the last one started, and a piece of Tidepool is started, reviewed and merged before a bug in it.
+    lines = sorted(lf.lines, key=lambda x: x.at)
+    taken: dict[str, str] = {}
+    for x in lines:
+        if x.space == "northwind" and (m := re.match(r"morning! today: (WL-\d+), (.+)$", x.text)):
+            assert m[1] not in taken, x.text
+            taken[m[1]] = m[2]
+        if x.space == "northwind" and (m := re.match(r"PR for (WL-\d+) is up \((.+)\), small one$", x.text)):
+            assert taken.get(m[1]) == m[2], x.text
+    standups = [re.match(r"standup notes: finished (.+), starting on (.+)$", x.text) for x in lines
+                if x.space == "northwind" and x.text.startswith("standup notes:")]
+    assert all(a[2] == b[1] for a, b in pairwise(standups)), "a standup finishes what the last one started"
+    steps = {"starting on ": 0, "PR for ": 1, "merged ": 2, "found a bug in ": 3, "pushed a fix for ": 4}
+    done: dict[str, int] = {}
+    for x in lines:
+        for start, n in steps.items():
+            if x.space == "dm-rafael" and x.text.startswith(start):
+                piece = re.sub(r" is up$| into Tidepool$", "", x.text[len(start):])
+                assert done.get(piece, -1) == n - 1, (x.text, done.get(piece))
+                done[piece] = n
+
+
+def test_the_lisbon_settlement_agrees_with_the_spreadsheet():
+    """Who owes whom, worked out from expenses.xlsx to the cent, is what the settlement email says, and the chat that
+    evening says the same."""
+    from decimal import ROUND_HALF_UP, Decimal
+
+    from igneous.persona.cast import local
+
+    lf = persona.life()
+    (sheet,) = [doc for doc in lf.docs if doc.path.endswith("Lisbon 2025/expenses.xlsx")]
+    rows = [r for r in sheet.body["Expenses"][1:] if r[0]]
+    paid = {who: sum(Decimal(str(r[3])) for r in rows if r[2] == who) for who in ("Mira", "Rafael", "Dana", "Sofia")}
+    share = sum(paid.values()) / 4
+    owed = {who: (paid[who] - share).quantize(Decimal("0.01"), ROUND_HALF_UP) for who in paid}
+    assert {who: str(x) for who, x in owed.items()} == {
+        "Mira": "-0.38", "Rafael": "-64.28", "Dana": "31.33", "Sofia": "33.33"}
+    (settled,) = [m for m in lf.mails if m.subject == "Lisbon expenses: who owes what"]
+    assert ("EUR 314.70 total, EUR 78.68 each. Rafael owes Sofia EUR 33.33 and Dana EUR 30.95, and I owe Dana EUR 0.38"
+            in " ".join(settled.text.split()))
+    assert Decimal("33.33") + Decimal("30.95") == -owed["Rafael"] and Decimal("30.95") + Decimal("0.38") == owed["Dana"]
+    evening = [(x.sender.first, x.text) for x in lf.lines if local(x.at).date() == date(2025, 3, 20)
+               and x.space == "lisbon"]
+    assert evening[0] == ("Mira", "expenses are in the email, 78.68 each and it's all in the spreadsheet")
+    assert ("Dana", "and you owe me 38 cents, don't think I didn't see that") in evening
 
 
 def test_the_persona_has_its_own_database(db, monkeypatch, full):

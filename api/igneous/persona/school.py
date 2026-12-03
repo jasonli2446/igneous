@@ -276,11 +276,11 @@ CONTENT: dict[str, dict] = {
                 (d(2025, 12, 1), "10:12", "me", ["kowalski", "jordan", "achen"], "Thank you, we'll be there."),
             ]),
             ("CS 452 recommendation letter", [
-                (d(2026, 1, 20), "15:00", "me", ["kowalski"],
+                (d(2026, 2, 17), "15:00", "me", ["kowalski"],
                  "Dear Professor Kowalski,\n\nWould you be willing to write a short reference for me? Northwind "
                  "Robotics is considering me for a full-time role on their distributed telemetry system, and CS 452 "
                  "is the course that prepared me for it.\n\nThank you,\nMira"),
-                (d(2026, 1, 21), "08:10", "kowalski", ["me"],
+                (d(2026, 2, 18), "08:10", "kowalski", ["me"],
                  "Mira, happily. Send me the contact and the deadline.\n\nMK"),
             ]),
         ],
@@ -505,44 +505,82 @@ def semester_tasks(life: Life) -> None:
 
 
 def study_chats(life: Life) -> None:
-    """The CS 362 study group, the CS 452 Raft team and the CS 481 capstone team, each in a chat space."""
+    """The CS 362 study group, the CS 452 Raft team and the CS 481 capstone team, each in a chat space, saying what the
+    course's own dates call for: a lab question before it is due, the grade once it is out, the demo on its day."""
     me, rafael, leah, jordan, achen = ME, p("rafael"), p("leah"), p("jordan"), p("achen")
     life.space("cs362", "CS 362 study group", [me, leah, rafael])
     life.space("cs452", "CS 452 Raft team", [me, jordan, achen])
     life.space("cs481", "Harborline capstone", [me, rafael, jordan, leah])
     rng = life.rng("chat:study")
-    week_lines = {
-        "cs362": [[(leah, "Study group tonight? 7 in Marrow 3B"), (rafael, "yes"), (me, "I'll bring snacks")],
-                  [(rafael, "anyone finish the B+ tree split?"), (me, "mine fails when the root splits"),
-                   (leah, "you have to make a new root and push the middle key up"), (me, "ohh. thank you")],
-                  [(me, "CS 362 midterm covers through chapter 12 right?"), (leah, "through 13, hash joins too")],
-                  [(leah, "A3 optimizer is brutal"), (rafael, "left-deep only, Hale said"), (me, "phew")],
-                  [(rafael, "practice final is up"), (leah, "doing it Saturday, join?"), (me, "yes")]],
-        "cs452": [[(jordan, "lab 2 timeouts randomized 300-600ms?"), (me, "yes and heartbeats every 100"),
-                   (achen, "pushed persistence, please pull")],
-                  [(me, "two leaders in term 7 again"), (jordan, "votedFor isn't persisted before the reply"),
-                   (me, "you're right, fixing")],
-                  [(achen, "CS 452 lab 3 passing 30/32 locally"), (me, "figure 8 still flaky"),
-                   (jordan, "let's pair on it thursday")],
-                  [(jordan, "office hours with Grace at 4?"), (achen, "can't, work"), (me, "I'll go and report back")],
-                  [(me, "shard migration works if the old owner stays up"), (achen, "and if it doesn't?"),
-                   (me, "then we hang. tomorrow's problem")],
-                  [(jordan, "demo script draft in the doc"), (me, "looks good, I'll do the partition part")]],
-        "cs481": [[(me, "standup: map matching done for the inbound route"), (rafael, "arrival model v1 is in"),
-                   (leah, "UI for the stop list"), (jordan, "transit feed keys came through")],
-                  [(jordan, "the shuttle disappears under the bridge again"), (me, "interpolate up to 90s, like we "
-                                                                                    "said in the design review")],
-                  [(leah, "alpha demo went well!"), (rafael, "Adeyemi liked the offline mode"), (me, "🎉")],
-                  [(me, "Harborline beta is live on the test URL"), (jordan, "sharing with the transit folks")],
-                  [(rafael, "Demo Day poster printed"), (leah, "table 6!"), (me, "see you at 12:30 to set up")]],
+    said = {
+        "cs362": [  # A2 (B+ trees) due Feb 19, the midterm Mar 5, A3 (the optimizer) Apr 9, the final May 7
+            (d(2025, 1, 22), [(leah, "made the space, wednesdays it is"), (me, "🙌")]),
+            (d(2025, 2, 12), [(rafael, "anyone finish the B+ tree split?"), (me, "mine fails when the root splits"),
+                              (leah, "you have to make a new root and push the middle key up"), (me, "ohh. thank you")]),
+            (d(2025, 2, 26), [(me, "CS 362 midterm covers through chapter 12 right?"),
+                              (leah, "through 13, hash joins too")]),
+            (d(2025, 4, 2), [(leah, "A3 optimizer is brutal"), (rafael, "bushy plans or left-deep?"),
+                             (me, "asking Hale tomorrow")]),
+            (d(2025, 4, 3), [(me, "Hale says left-deep only, bushy is extra credit"), (leah, "phew")]),
+            (d(2025, 4, 23), [(leah, "study group tonight? 7 in Marrow 3B"), (rafael, "yes"),
+                              (me, "I'll bring snacks")]),
+            (d(2025, 4, 30), [(rafael, "practice final is up"), (leah, "doing it Saturday, join?"), (me, "yes")]),
+        ],
+        "cs452": [  # Lab 1 due Sep 12, Lab 2 Oct 3, the midterm Oct 16, Lab 3 Oct 31, Lab 4 Dec 5, the demo Dec 10
+            (d(2025, 8, 29), [(me, "repo is up, invites sent"), (jordan, "got it"), (achen, "cloned 👍")]),
+            (d(2025, 9, 9), [(achen, "mapreduce workers keep timing out on the big input"),
+                             (me, "bump the task timeout to 10s"), (jordan, "that fixed it here")]),
+            (d(2025, 9, 11), [(jordan, "lab 1 submitted"), (me, "🎉"), (achen, "all tests green")]),
+            (d(2025, 9, 23), [(jordan, "lab 2 timeouts randomized 300-600ms?"), (me, "yes and heartbeats every 100"),
+                              (achen, "pushed persistence, please pull")]),
+            (d(2025, 9, 25), [(me, "two leaders in term 7 again"), (jordan, "votedFor isn't persisted before the reply"),
+                              (me, "you're right, fixing")]),
+            (d(2025, 10, 2), [(me, "lab 2 passes 100 runs in a row"), (jordan, "ship it"), (achen, "submitting now")]),
+            (d(2025, 10, 14), [(jordan, "midterm study session tomorrow in Marrow?"), (achen, "7pm works"),
+                               (me, "I'll bring the Raft notes")]),
+            (d(2025, 10, 21), [(achen, "CS 452 lab 3 passing 30/32 locally"), (me, "figure 8 still flaky"),
+                               (jordan, "let's pair on it thursday")]),
+            (d(2025, 10, 30), [(me, "figure 8 fails 2 of 50 runs, submitting anyway"), (jordan, "agreed"),
+                               (achen, "🫡")]),
+            (d(2025, 11, 4), [(jordan, "office hours with Grace at 4?"), (achen, "can't, work"),
+                              (me, "I'll go and report back")]),
+            (d(2025, 11, 25), [(me, "shard migration works if the old owner stays up"), (achen, "and if it doesn't?"),
+                               (me, "then we hang. tomorrow's problem")]),
+            (d(2025, 12, 4), [(achen, "lab 4 passes the partition test"), (me, "submitting before midnight"),
+                              (jordan, "🙏")]),
+            (d(2025, 12, 9), [(jordan, "demo script draft in the doc"), (me, "looks good, I'll do the partition part")]),
+            (d(2025, 12, 10), [(me, "demo done, the store survived the partition!"), (jordan, "we did it"),
+                               (achen, "🎉")]),
+        ],
+        "cs481": [  # the charter Jan 23, the design review Feb 20, alpha Mar 27, beta Apr 17, Demo Day May 1
+            (d(2026, 1, 20), [(jordan, "charter draft is in the folder, comments by thursday"), (rafael, "on it")]),
+            (d(2026, 1, 22), [(leah, "charter is submitted"), (me, "🎉")]),
+            (d(2026, 1, 27), [(me, "who wants the transit feed?"), (jordan, "me, I'll ask the authority for keys")]),
+            (d(2026, 2, 5), [(jordan, "transit feed keys came through"), (rafael, "nice, I can start on arrivals")]),
+            (d(2026, 2, 17), [(rafael, "design review slides by thursday?"), (leah, "I'll do the UI part"),
+                              (me, "map matching and the filter are mine")]),
+            (d(2026, 2, 19), [(me, "design doc is in the folder"), (jordan, "reading tonight")]),
+            (d(2026, 2, 24), [(jordan, "the shuttle disappears under the bridge again"),
+                              (me, "interpolate up to 90s, like we said in the design review")]),
+            (d(2026, 3, 3), [(me, "emailed the transit authority about the feed terms"), (jordan, "🙏")]),
+            (d(2026, 3, 19), [(me, "standup: map matching done for the inbound route"),
+                              (rafael, "arrival model v1 is in"), (leah, "UI for the stop list"),
+                              (jordan, "outbound route next")]),
+            (d(2026, 3, 26), [(rafael, "alpha demo tomorrow, dry run tonight?"), (me, "8pm in Hollis")]),
+            (d(2026, 3, 27), [(leah, "alpha demo went well!"), (rafael, "Adeyemi liked the offline mode"),
+                              (me, "🎉")]),
+            (d(2026, 4, 7), [(jordan, "arrival predictions are off by 3 minutes at the pier"),
+                             (rafael, "it's the ferry crossing, I'll add a segment")]),
+            (d(2026, 4, 16), [(me, "Harborline beta is live on the test URL"), (jordan, "sharing with the transit folks")]),
+            (d(2026, 4, 30), [(rafael, "Demo Day poster printed"), (leah, "table 6!"),
+                              (me, "see you at 12:30 to set up")]),
+            (d(2026, 5, 1), [(jordan, "the transit authority wants to keep it running this summer"), (me, "!!!"),
+                             (rafael, "best demo day")]),
+            (d(2026, 5, 6), [(leah, "final report submitted"), (me, "we're done!!"), (jordan, "proud of this team")]),
+        ],
     }
-    spans = {"cs362": ("Spring 2025", "W"), "cs452": ("Fall 2025", "TR"), "cs481": ("Spring 2026", "TR")}
-    for key, (term_name, weekdays) in spans.items():
-        term = next(t for t in TERMS if t.name == term_name)
-        for day in days(term.start + timedelta(days=7), term.end, weekdays):
-            if not term.teaching(day) or rng.random() < 0.45:
-                continue
-            lines = rng.choice(week_lines[key])
+    for key, days_said in said.items():
+        for day, lines in days_said:
             life.chat(key, at(day, f"{rng.randint(17, 22):02d}:{rng.randint(0, 59):02d}"), lines)
 
 

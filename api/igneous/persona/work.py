@@ -19,7 +19,7 @@ from igneous.persona.cast import (
     days,
     p,
 )
-from igneous.persona.life import Life, Task, TaskList
+from igneous.persona.life import Life, Talk, Task, TaskList
 
 PAYSTUB = ("Paystub", "statements@paystub.example.com")
 LAST_CHAT_DAY = date(2026, 5, 29)  # her last part-time day: from July 6 she works from a Northwind account
@@ -35,9 +35,27 @@ def d(y: int, m: int, day: int) -> date:
     return date(y, m, day)
 
 
+SAMPLES = 214  # water samples in the June 2025 field trials, as the wrap-up and the trial log both count them
+
+
+def shares(rng, total: int, n: int, lo: int, hi: int) -> list[int]:
+    """`n` counts between `lo` and `hi` that add up to `total`: random, then evened out one at a time."""
+    out = [rng.randint(lo, hi) for _ in range(n)]
+    while sum(out) != total:
+        i = rng.randrange(n)
+        step = 1 if sum(out) < total else -1
+        if lo <= out[i] + step <= hi:
+            out[i] += step
+    return out
+
+
+# Weekdays she doesn't work: the Fourth of July, her cousin's wedding (her mail to Lucia of May 13), Labor Day.
+DAYS_OFF = {date(2025, 7, 4), date(2025, 7, 25), date(2026, 9, 7)}
+
+
 def shift(day: date) -> str | None:
     """Whether Mira works that day: "full" (summer 2025, and from July 2026), "part" (an afternoon) or None."""
-    if day.weekday() >= 5 or day < JOB_START:
+    if day.weekday() >= 5 or day < JOB_START or day in DAYS_OFF:
         return None
     if SUMMER_START <= day <= SUMMER_END or day >= FULL_TIME_START:
         return "full"
@@ -184,24 +202,29 @@ def field_trials(life: Life) -> None:
     ])
     life.thread("Heron field trials: wrap-up", [
         (at(d(2025, 7, 3), "17:00"), jonah, [ME, priya, alex, owen],
-         "Field trials done: 9 missions, 214 water samples, zero lost boats. The Kalman filter Mira wrote cut "
+         f"Field trials done: 9 missions, {SAMPLES} water samples, zero lost boats. The Kalman filter Mira wrote cut "
          "depth noise by 70%. Debrief Monday at 10.\n\nJonah", (), "heron.wrapup"),
         (at(d(2025, 7, 3), "17:22"), owen, [jonah, ME, priya, alex], "Great work, everyone. Pizza at the debrief."),
     ])
     trial_days = [x for x in days(d(2025, 6, 9), d(2025, 6, 27), "MWF")]
     rng = life.rng("heron")
+    # Each mission's morning in the team's chat: the launch, what Mira saw on the telemetry laptop, the battery.
+    seen = ["telemetry looks good", "dashboard is live on the big screen", "packets every 2s, all green",
+            "GPS lock in 20 seconds, streaming", "first sample logged at 7:12", "depth and temperature both streaming",
+            "battery model says 6 hours of mission", "all nine sensors reporting", "link is solid even at the far buoy"]
+    battery = rng.sample(range(86, 100), len(trial_days))
     for i, day in enumerate(trial_days):
         life.visit("beach", at(day, "06:45"), rng.randint(200, 280))
         life.chat("northwind", at(day, "07:05"), [
-            (jonah, f"Heron in the water, mission {i + 1}"),
-            (ME, rng.choice(["telemetry looks good", "dashboard is live on the big screen",
-                             "packets every 2s, all green"])),
-            (alex, rng.choice(["👍", "battery at 96%", "nice"]))], gap=(1, 4))
-    log = "\n".join(f"- {day:%a %b %d}: mission {i + 1}, {rng.randint(18, 30)} samples, wind {rng.randint(3, 14)} kt"
-                    + (", depth drift (sensor fw 2.1)" if i == 4 else "") for i, day in enumerate(trial_days))
+            (jonah, f"Heron in the water, mission {i + 1}"), (ME, seen[i % len(seen)]),
+            (alex, f"battery at {battery[i]}%")], gap=(1, 4))
+    samples = shares(rng, SAMPLES, len(trial_days), 18, 30)  # the wrap-up's 214 water samples, mission by mission
+    log = "\n".join(f"- {day:%a %b %d}: mission {i + 1}, {n} samples, wind {rng.randint(3, 14)} kt"
+                    + (", depth drift (sensor fw 2.1)" if i == 4 else "")
+                    for i, (day, n) in enumerate(zip(trial_days, samples, strict=True)))
     life.doc("Work/Northwind/heron-field-trial-log.md", at(d(2025, 7, 3), "18:30"),
-             "# Heron field trials, Lake Avalon, June 2025\n\n" + log + "\n\nTotal: 214 samples. Kalman filter on "
-                                                                         "depth from mission 6.\n",
+             "# Heron field trials, Lake Avalon, June 2025\n\n" + log + f"\n\nTotal: {SAMPLES} samples. Kalman filter "
+                                                                         "on depth from mission 6.\n",
              tag="doc.heron-log")
     life.doc("Work/Northwind/depth-kalman.py", at(d(2025, 6, 20), "22:10"),
              '"""Heron depth smoothing: a 1-D Kalman filter over pressure-sensor depth readings."""\n\n\n'
@@ -237,7 +260,7 @@ def routine(life: Life) -> None:
     team = [ME, owen, priya, jonah, alex]
     life.space("northwind", "Northwind software", team)
     life.space("dm-priya", "", [ME, priya])
-    rng = life.rng("northwind")
+    rng, calls = life.rng("northwind"), life.rng("northwind-calls")  # the chat's stream; the Meet calls' own
     # A repeating event starts on its first day: the first Monday, Wednesday or Friday of the job.
     first_standup = days(JOB_START, JOB_START + timedelta(days=6), "MWF")[0]
     standup = life.event("Northwind standup (remote)", at(first_standup, "09:30"), 15, location="Google Meet",
@@ -247,21 +270,26 @@ def routine(life: Life) -> None:
                             attendees=(priya,), organizer=priya, rrule="FREQ=WEEKLY;INTERVAL=2;BYDAY=TH")
     life.event("Northwind (in office)", at(JOB_START, "13:00"), 300, location="22 Pier Rd",
                rrule="FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20250530T235900Z")
-    ticket = 212
+    team_talk, mentor_talk = life.talk("northwind"), life.talk("dm-priya")
+    for day, (hhmm, lines) in PRIYA_DAYS.items():
+        life.chat("dm-priya", at(day, hhmm), lines)
+    work = {"ticket": 212, "open": None, "next": None, "finished": []}  # where Mira's work stands (work_day)
     day = JOB_START
     while day <= d(2026, 10, 30):
-        if shift(day) and day <= LAST_CHAT_DAY:
-            ticket += rng.randint(0, 3)
-            comp = rng.choice(COMPONENTS)
+        # Her first day is the welcome's, her last part-time day its goodbye's (return_offer).
+        if shift(day) and day <= LAST_CHAT_DAY and day not in (JOB_START, LAST_CHAT_DAY):
             start = at(day, f"{rng.randint(9, 15):02d}:{rng.randint(0, 59):02d}")
-            life.chat("northwind", start, work_day(rng, team, comp, ticket), gap=(2, 25))
-            if rng.random() < 0.3:
-                life.chat("dm-priya", start + timedelta(hours=rng.randint(1, 3)), mentor_day(rng, comp))
+            lines = TEAM_DAYS.get(day) or work_day(team_talk, team, day, work)
+            if lines:
+                life.chat("northwind", start, lines, gap=(2, 25))
+            if rng.random() < 0.15 and day not in PRIYA_DAYS and (lines := mentor_day(mentor_talk, day)):
+                life.chat("dm-priya", start + timedelta(hours=rng.randint(1, 3)), lines)
         if JOB_START <= day <= LAST_CHAT_DAY:
-            if day.weekday() in (0, 2, 4) and (shift(day) or rng.random() < 0.5) and rng.random() < 0.55:
-                life.meet(at(day, "09:30") + timedelta(minutes=rng.randint(0, 3)), rng.randint(9, 17), event=standup)
+            if day.weekday() in (0, 2, 4) and (shift(day) or calls.random() < 0.5) and calls.random() < 0.55:
+                life.meet(at(day, "09:30") + timedelta(minutes=calls.randint(0, 3)), calls.randint(9, 17),
+                          event=standup)
             if day.weekday() == 3 and (day - d(2025, 1, 30)).days % 14 == 0:
-                life.meet(at(day, "16:00"), rng.randint(24, 34), event=one_on_one)
+                life.meet(at(day, "16:00"), calls.randint(24, 34), event=one_on_one)
             if day.weekday() == 4 and (day - d(2025, 1, 24)).days % 14 == 0:
                 life.mail(at(day, "06:10"), PAYSTUB, [ME], f"Your Northwind Robotics paystub for {day:%B} {day.day}",
                           f"Your paystub for the pay period ending {day:%B} {day.day}, {day.year} is ready.\n\n"
@@ -287,8 +315,10 @@ def routine(life: Life) -> None:
          "Thanks Lucia! I'll be out Friday July 25 for my cousin's wedding."),
         (d(2025, 8, 14), owen, "Thank you for a great summer",
          "Mira,\n\nThank you for a great summer: the depth filter, the trial dashboard, and the alert rules are all "
-         "in production. We'd like you to keep going part-time this fall, same schedule as spring.\n\nOwen",
-         "Thank you, Owen! Yes, I'd love to keep going. Tuesdays and Thursdays again."),
+         "in production. We'd like you to keep going part-time this fall, on the days your classes leave free."
+         "\n\nOwen",
+         "Thank you, Owen! Yes, I'd love to keep going. My classes are Tuesday to Thursday this fall, so Mondays "
+         "and Fridays?"),
         (d(2025, 10, 7), priya, "Wavelink alert rules: false alarms",
          "Mira, the low-oxygen alerts fired 14 times last week, all on B-03 at night. Can you look at it Thursday?\n\n"
          "Priya",
@@ -301,9 +331,10 @@ def routine(life: Life) -> None:
          "Mira, can you run the rollback test on Heron 3 Thursday? I'll leave the test firmware on the bench.\n\n"
          "Alex", "Will do, I'll post results in the chat."),
     ]
+    mail = life.rng("northwind-mail")
     for day, who, subject, body, reply in mail_beats:
-        t = at(day, f"{rng.randint(8, 16):02d}:{rng.randint(0, 59):02d}")
-        life.thread(subject, [(t, who, [ME], body), (t + timedelta(minutes=rng.randint(25, 170)), ME, [who], reply)])
+        t = at(day, f"{mail.randint(8, 16):02d}:{mail.randint(0, 59):02d}")
+        life.thread(subject, [(t, who, [ME], body), (t + timedelta(minutes=mail.randint(25, 170)), ME, [who], reply)])
     tasks = [Task("Set up Wavelink dev environment", at(d(2025, 1, 21), "13:30"), d(2025, 1, 23),
                   at(d(2025, 1, 23), "17:00")),
              Task("v3 packet parser PR", at(d(2025, 1, 23), "17:30"), d(2025, 2, 14), at(d(2025, 2, 13), "16:40")),
@@ -319,46 +350,234 @@ def routine(life: Life) -> None:
     life.task_lists.append(TaskList("Northwind", tasks, tag="tasks.northwind"))
 
 
-def work_day(rng, team, comp: str, ticket: int) -> list:
+# What went wrong once, found and fixed the day it came up: (who noticed, what they saw, what Mira found, the fix).
+INCIDENTS = [
+    ("jonah", "anyone seeing B-05 report twice?", "yes, duplicate packets since 10:40, looking",
+     "fixed: dedupe on sequence number. deploying"),
+    ("priya", "B-03's battery reads 0% but it's reporting fine", "the parser reads the voltage nibble backwards",
+     "fixed the bit order, it's 87%"),
+    ("jonah", "B-08's timestamps are an hour off", "it's daylight saving, the buoy sends local time",
+     "now we store UTC and convert in the dashboard"),
+    ("nwchen", "the map shows B-11 in the parking lot", "that fix had two satellites",
+     "dropping fixes with fewer than four satellites"),
+    ("owen", "B-02 stopped reporting at noon", "the cell modem hung", "rebooted it over SMS, it's back"),
+    ("priya", "ingest lag is 9 minutes this morning", "one partition is stuck on a bad packet",
+     "malformed packets go to a dead letter topic now"),
+    ("jonah", "boat 2's depth graph is flat", "the sensor cable came loose", "Alex reseated it, readings are back"),
+    ("nwchen", "OTA update failed on boat 3", "the image was signed with the old key",
+     "re-signed and pushed, boat 3 is on 2.4"),
+    ("priya", "the dashboard is slow for the city folks", "the sample query scans every reading",
+     "added an index on sensor and time, it's instant"),
+    ("owen", "alerts fired twice for the same reading", "two workers took the same message",
+     "alerts are idempotent by reading id now"),
+    ("jonah", "B-09 says the water is 41 degrees", "it's Fahrenheit from the old firmware",
+     "converting on ingest until Alex flashes it"),
+    ("priya", "disk on the ingest box is at 92%", "the raw packet logs never rotate",
+     "rotating daily now, kept for 30 days"),
+]
+FLAKY = ["it's a timezone thing, the test assumes UTC", "it depends on dict order", "two tests share a temp file",
+         "it sleeps 100ms and hopes", "the mock clock never advances", "it races the cleanup thread",
+         "the fixture reuses a port", "it reads the real config file"]
+RETRY = [("the telemetry parser", "drop the packet and count it, a bad packet never gets better"),
+         ("the buoy dashboard", "show the last good value, greyed out, after one failed refresh"),
+         ("the mission planner", "never retry silently, ask Jonah"),
+         ("Wavelink ingest", "give up after 5 and raise an alert, otherwise a dead buoy floods the queue"),
+         ("the alert rules", "retry once, then page whoever is on call"),
+         ("the battery model", "fall back to the voltage curve"),
+         ("the OTA updater", "retry 3 times with backoff, then roll back"),
+         ("the sample-log exporter", "retry forever, it's a nightly job, but log each failure")]
+
+
+def anytime(_day: date) -> bool:
+    return True
+
+
+def on_the_water(day: date) -> bool:  # the boats and buoys are out from May to October; the lake freezes in winter
+    return 5 <= day.month <= 10
+
+
+# Why a deploy freeze: what happens the next work day (a freeze is called Monday to Thursday).
+DEPLOY_WHY = {"city demo tomorrow": anytime, "field day tomorrow": on_the_water, "I'm out tomorrow": anytime,
+              "board meeting in the morning": anytime, "Jonah takes the boats out at 7": on_the_water}
+# What her standups say she finished and starts: the city's daily summary email once it is hers (TEAM_DAYS).
+WORK_STEPS = {"the export": anytime, "the battery model": anytime, "the alert rules": anytime,
+              "the parser tests": anytime, "the dashboard filters": anytime, "the OTA rollback": anytime,
+              "the buoy map": anytime, "the docs": anytime, "the ingest metrics": anytime,
+              "the city's summary email": lambda day: day > d(2025, 6, 13)}
+# The office's small talk, said by a colleague: Mira's replies, when.
+EXTRAS = {"lunch at the market?": (["in", "yes!", "12:30?"], anytime),
+          "coffee run, anyone?": (["me!", "oat latte please"], anytime),
+          "the lake is flat today, good sampling weather": (["🌊", "nice"], on_the_water),
+          "heads up, the office wifi restarts at 5": (["thanks", "👍"], anytime),
+          "someone brought donuts to the kitchen": (["omw", "🍩"], anytime),
+          "the parking lot is being repaved tomorrow": (["thanks", "noted"], anytime),
+          "fire drill at 2, take your laptops": (["thanks", "noted"], anytime),
+          "the new monitors came in": (["finally", "🙌"], anytime),
+          "who took the good HDMI cable": (["not me", "check the conference room"], anytime),
+          "pizza for the release, kitchen at 6": (["yes!", "🍕"], anytime),
+          "the boat lift is making a noise again": (["ugh", "again?"], on_the_water),
+          "Lucia says expense reports by friday": (["thanks", "noted"], lambda day: day.weekday() < 3),
+          "a family of ducks moved onto the dock": (["😍", "pics"], lambda day: 5 <= day.month <= 8),
+          "the coffee machine is fixed!": (["finally", "🙏"], anytime),
+          "storm warning tonight, boats are in": (["thanks", "👍"], on_the_water),
+          "the city folks are visiting at 3": (["thanks", "noted"], anytime)}
+TEAM_EVERY = {"incident": 7, "flash": 10, "retry": 14, "samples": 7, "flaky": 14, "standup": 3}
+# What the team said once, on its day.
+TEAM_DAYS = {d(2025, 6, 13): [(p("owen"), "city wants daily summaries by email, who wants it?"), (ME, "I'll take it"),
+                              (p("owen"), "thanks Mira, it's yours")]}
+
+
+def work_day(talk: Talk, team: list, day: date, work: dict) -> list | None:
+    """What the team says on one of Mira's work days, or None: an exchange none of their days has said. `work` is
+    where her work stands: her open ticket (taken up at a kickoff, then reviewed and merged on a later day, or merged
+    before a deploy freeze), the last ticket number, what her last standup said she'd start next and what her
+    standups said she finished."""
     me, owen, priya, jonah, alex = team
-    a = rng.choice([
-        [(priya, f"morning! today: WL-{ticket}, {comp}"), (me, f"on it. I'll pair with you on {comp} after lunch?"),
-         (priya, "yes, 2pm")],
-        [(jonah, "anyone seeing B-05 report twice?"), (me, "yes, duplicate packets since 10:40, looking"),
-         (me, f"fixed in {comp}: dedupe on sequence number. deploying"), (jonah, "thank you!")],
-        [(me, f"PR for WL-{ticket} is up ({comp}), small one"), (priya, "approved with one nit"),
-         (me, "merged")],
-        [(alex, "flashing boat 2 at 3, Wavelink will see a reboot"), (me, "noted, I'll mute the alert"),
-         (alex, "👍")],
-        [(owen, "reminder: deploy freeze after 4 today"), (me, f"getting WL-{ticket} in before then"),
-         (priya, "I'll review now")],
-        [(me, f"question: should {comp} retry forever or give up after 5?"),
-         (priya, "give up after 5 and raise an alert, otherwise a dead buoy floods the queue"), (me, "makes sense")],
-        [(jonah, "boat's back, 26 samples today"), (me, "all 26 in the dashboard"), (owen, "nice")],
-        [(priya, f"can someone look at the flaky test in {comp}?"), (me, "it's a timezone thing, the test assumes "
-                                                                         "UTC"), (priya, "classic")],
-        [(me, "standup notes: finished the export, starting on the battery model"),
-         (alex, "battery model needs the new cell curves, sending them"), (me, "thanks")],
-        [(owen, "city wants daily summaries by email, who wants it?"), (me, "I'll take it"),
-         (owen, f"WL-{ticket + 1}, thanks Mira")],
-    ])
-    extra = rng.choice([[], [], [(rng.choice([priya, jonah, alex]), rng.choice(
-        ["lunch at the market?", "coffee run, anyone?", "the lake is flat today, good sampling weather",
-         "heads up, the office wifi restarts at 5"])), (me, rng.choice(["yes!", "in", "😊", "thanks"]))]])
-    return a + extra
+    by = {"owen": owen, "priya": priya, "jonah": jonah, "nwchen": alex}
+    after: dict = {}  # situation -> how `work` changes if it is the one said
+
+    def kickoff(_day):
+        if work["open"]:
+            return None
+        n, comp = work["ticket"] + talk.rng.randint(1, 4), talk.rng.choice(COMPONENTS)
+        after["kickoff"] = {"open": (n, comp, day), "ticket": n}
+        return [(priya, f"morning! today: WL-{n}, {comp}"), (me, f"on WL-{n} now")]
+
+    def incident(_day):
+        left = [x for x in INCIDENTS if x[1] not in talk.said]
+        if not left:
+            return None
+        noticed, what, found, fix = talk.rng.choice(left)
+        return [(by[noticed], what), (me, found), (me, fix), (by[noticed], "thank you!")]
+
+    def review(_day):
+        if not work["open"] or work["open"][2] == day:
+            return None
+        n, comp, _ = work["open"]
+        after["review"] = {"open": None}
+        return [(me, f"PR for WL-{n} is up ({comp}), small one"), (priya, f"WL-{n} approved"), (me, "merged")]
+
+    def flash(_day):
+        hour = talk.rng.choice([10, 11, 1, 2, 3, 4])
+        boat = talk.rng.randint(1, 4)
+        said = talk.pick([f"flashing boat {boat} at {hour}, Wavelink will see a reboot"])
+        return said and [(alex, said), (me, f"muting boat {boat}'s alerts till {hour}:30"), (alex, "👍")]
+
+    def freeze(_day):
+        if not work["open"] or day.weekday() > 3:
+            return None
+        n, _comp, _ = work["open"]
+        said = talk.pick([f"deploy freeze after {t} today, {why}" for t in (3, 4, 5)
+                          for why, when in DEPLOY_WHY.items() if when(day)])
+        after["freeze"] = {"open": None}
+        return said and [(owen, said), (me, f"getting WL-{n} in before then"), (priya, "reviewing now")]
+
+    def retry(_day):
+        left = [(c, a) for c, a in RETRY if f"question: should {c} retry forever or give up?" not in talk.said]
+        if not left:
+            return None
+        c, answer = talk.rng.choice(left)
+        return [(me, f"question: should {c} retry forever or give up?"), (priya, answer), (me, "makes sense")]
+
+    def samples(_day):
+        n = talk.rng.randint(12, 40)
+        said = talk.pick([f"boat's back, {n} samples today"]) if on_the_water(day) else None
+        return said and [(jonah, said), (me, f"all {n} in the dashboard"), (owen, "nice")]
+
+    def flaky(_day):
+        said = talk.pick(FLAKY)
+        comp = work["open"][1] if work["open"] else talk.rng.choice(COMPONENTS)
+        return said and [(priya, f"can someone look at the flaky test in {comp}?"), (me, said), (priya, "classic")]
+
+    def standup(_day):  # finishes what the last one started, starts what she hasn't lately
+        steps = [s for s, when in WORK_STEPS.items() if when(day)]
+        done = work["next"] or talk.rng.choice(steps)
+        start = talk.rng.choice([s for s in steps if s != done and s not in work["finished"][-5:]])
+        after["standup"] = {"next": start, "finished": [*work["finished"], done]}
+        return [(me, f"standup notes: finished {done}, starting on {start}"), (alex, "👍")]
+
+    lines = talk.one(day, [kickoff, kickoff, incident, review, review, flash, freeze, retry, samples, flaky,
+                           standup], TEAM_EVERY)
+    work.update(after.get(talk.chosen, {}))
+    if lines and talk.rng.random() < 0.33:
+        said = talk.pick([line for line, (_replies, when) in EXTRAS.items() if when(day)])
+        if said:
+            lines = [*lines, (talk.rng.choice([priya, jonah, alex, owen]), said),
+                     (me, talk.rng.choice(EXTRAS[said][0]))]
+    return lines
 
 
-def mentor_day(rng, comp: str) -> list:
+# Mira's questions to her mentor, each with Priya's answer, and Priya's check-ins: each said once, when it can be.
+ASK_PRIYA = [
+    ("is it worth caching the dashboard queries?", "only the city's view, it's the one they refresh all day"),
+    ("how do you decide when something needs a design doc?", "when two people would build it differently"),
+    ("should the parser log every unknown field?", "count them, log the first of each kind"),
+    ("how long should a PR be?", "short enough to review before lunch"),
+    ("what do you read to get better at Go?", "the standard library, honestly"),
+    ("do you write tests first?", "for parsers always, for UI never"),
+    ("how do you say no to Owen?", "with a date for when you can say yes"),
+    ("is it ok that I don't know Kubernetes?", "neither do I, we don't use it"),
+    ("how do you estimate a ticket?", "guess, double it, then tell Jonah"),
+    ("should I learn Rust for the firmware stuff?", "ask Alex, but I'd say C first"),
+    ("what's the scariest bug you've shipped?", "a buoy that reported the lake as dry"),
+    ("how do you keep up with all the alerts?", "I fix the noisy ones first"),
+    ("is it weird to ask questions in the team chat?", "it's what it's for"),
+    ("how do I get better at code review?", "review one PR a day, even ones not assigned to you"),
+    ("how do you plan a field day?", "ask Jonah, then add an hour"),
+    ("should we move the exporter to a cron job?", "yes, and alert when it doesn't run"),
+    ("how do you write a good postmortem?", "what happened, minute by minute, and no names in the why"),
+    ("when do I ask for help vs keep digging?", "after an hour stuck, always"),
+    ("how do you prepare for a demo?", "practice it twice and record a backup video"),
+    ("what makes a good ticket?", "what's wrong, how to see it, and what done looks like"),
+]
+FUNNY = {"what's the scariest bug you've shipped?", "how do you estimate a ticket?"}  # answers that get a laugh
+FROM_PRIYA = {  # Priya's check-in: Mira's reply, when
+    "how's the week going?": ("good! busy", anytime),
+    "anything blocking you?": ("nope, all good", anytime),
+    "want to pair on your next shift?": ("yes please", anytime),
+    "I left comments on your doc": ("thank you, reading now", anytime),
+    "reminder: our 1:1 moves to friday": ("noted", lambda day: day.weekday() < 3),
+    "proud of how you ran standup": ("thank you!", anytime),
+    "can you take the city's question about sampling hours?": ("on it", on_the_water),
+    "lunch at the market thursday?": ("yes!", lambda day: day.weekday() < 3),
+    "you should present the filter at lunch and learn": ("ok, signing up", lambda day: day > d(2025, 6, 20)),
+    "nice catch in that review": ("thanks!", anytime),
+    "your parser has had zero errors this month": ("🥹", lambda day: d(2025, 4, 1) <= day <= d(2025, 7, 31)),
+    "Owen mentioned your dashboard in the board meeting": ("!!!", lambda day: day > d(2025, 4, 17)),
+}
+PRIYA_DAYS = {
+    d(2025, 1, 23): ("17:40", [(p("priya"), "how was your first week?"),
+                               (ME, "a lot, but good. the parser makes sense now")]),
+    d(2025, 2, 13): ("16:20", [(ME, "parser PR is up, be gentle"), (p("priya"), "never")]),
+    d(2025, 4, 17): ("15:10", [(p("priya"), "you did great in the city demo"), (ME, "thank you, I was nervous")]),
+    d(2025, 5, 15): ("14:30", [(ME, "should I take the on-call rotation this summer?"),
+                               (p("priya"), "shadow me for two weeks first, then yes")]),
+    d(2025, 6, 20): ("13:05", [(p("priya"), "the filter looks great on mission 6"), (ME, "!!!")]),
+    d(2025, 10, 9): ("16:45", [(ME, "the false alarms are the wiper, not the sensor"),
+                               (p("priya"), "nice detective work")]),
+    d(2026, 3, 9): ("16:10", [(p("priya"), "congrats on the offer!! so happy you're staying"),
+                              (ME, "couldn't have done it without you")]),
+}
+
+
+def mentor_day(talk: Talk, day: date) -> list | None:
+    """Mira and Priya, one-on-one: a question and its answer, or a check-in, never one said before; or None."""
     priya = p("priya")
-    return rng.choice([
-        [(priya, "how's the week going?"), (ME, f"good, a bit stuck on {comp}"),
-         (priya, "bring it to our 1:1, we'll whiteboard it")],
-        [(ME, "do you have time to look at my design doc?"), (priya, "tomorrow morning, leave comments?"),
-         (ME, "perfect")],
-        [(priya, "you did great in the city demo"), (ME, "thank you, I was nervous")],
-        [(ME, "should I take the on-call rotation this summer?"),
-         (priya, "shadow me for two weeks first, then yes")],
-    ])
+
+    def question(_day):
+        left = [(q, a) for q, a in ASK_PRIYA if q not in talk.said
+                and (q != "how do you plan a field day?" or on_the_water(day))]
+        if not left:
+            return None
+        q, a = talk.rng.choice(left)
+        thanks = ["😂", "lol"] if q in FUNNY else ["thank you!", "makes sense", "ok!", "🙏"]
+        return [(ME, q), (priya, a), (ME, talk.rng.choice(thanks))]
+
+    def check_in(_day):
+        said = talk.pick([line for line, (_reply, when) in FROM_PRIYA.items() if when(day)])
+        return said and [(priya, said), (ME, FROM_PRIYA[said][0])]
+
+    return talk.one(day, [question, question, check_in])
 
 
 def return_offer(life: Life) -> None:

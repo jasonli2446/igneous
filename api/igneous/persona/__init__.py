@@ -1,13 +1,15 @@
 """A synthetic persona: one fictional person's two years, in the export formats the real importers read.
 
 Mira Castellanos studies computer science at Lakeshore University (a fictional school in a fictional lakeside city,
-Port Avalon) from August 2024 to her graduation in May 2026, works part-time and then full-time at Northwind
-Robotics, travels to Lisbon (spring break 2025) and Iceland (June 2026), and builds Tidepool, an open-source beach
-water-quality app, with a friend. Her mailbox, Google Takeout, LinkedIn, ChatGPT and contacts exports and her
-documents folder carry the shapes the derived stages look for: classes named by course code over a semester, trips
-that burst across mail, chat, tasks and documents, a job with colleagues in mail and chat, a repository-style project
-folder, introductions, promises that later mail confirms, people who write from two addresses, and people known by a
-phone number as well as an address.
+Port Avalon) from 2022 to her graduation in May 2026, works part-time and then full-time at Northwind Robotics, travels
+to Lisbon (spring break 2025) and Iceland (June 2026), and builds Tidepool, an open-source beach water-quality app,
+with a friend. Her records cover August 2024, the start of her junior year, to October 2026. Her mailbox, Google
+Takeout, LinkedIn, ChatGPT and contacts exports and her documents folder carry the shapes the derived stages look for:
+classes named by course code over a semester, trips that burst across mail, chat, tasks and documents, a job with
+colleagues in mail and chat, a repository-style project folder, introductions, promises that later mail confirms,
+people who write from two addresses, and people known by a phone number as well as an address. Its chats read as one
+life, whatever the seed: what happens once is said on its day, and no line of three words or more is said twice in
+one conversation (life.Talk).
 
 Everything is invented and generated deterministically from a seed, with no network and no model calls: the same
 seed writes the same bytes. `generate` writes the exports and a manifest; `load.py` imports them through the
