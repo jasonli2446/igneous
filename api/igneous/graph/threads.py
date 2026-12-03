@@ -15,7 +15,9 @@ once. So a thread is found, not configured:
      calendar series, a named group chat); a seed's window follows its anchor, and a course's anchor is its term: when
      it was taught (`_course_terms`), which mail about it weeks later doesn't move.
   3. Members: records that name one of its defining terms (inside its span, give or take a month, unless it is
-     ongoing); people who took part (its group chat, its events) or talk about it in its small conversations.
+     ongoing), never your resume or LinkedIn profile, which describe you: they show you took a class, they aren't part
+     of it (only the thread of a project they list holds them); people who took part (its group chat, its events) or
+     talk about it in its small conversations.
      Evidence: a notice sent to you (a booking, a confirmation; never marketing), a search, a page you visited or a
      place you went that names it while it happened shows it happened, without being part of it (`evidence`).
   4. Overlapping candidates (same window, mostly the same records) merge into one. A shared course code within one
@@ -972,11 +974,14 @@ def _rows(s: Session) -> list:
     return list(s.execute(text("SELECT * FROM thread_registry ORDER BY key")).all())
 
 
-def _build(w: Writer, row, rows: list, found: dict[str, dict]) -> set[int]:
+def _build(w: Writer, row, rows: list, found: dict[str, dict], profile_docs: frozenset[int]) -> set[int]:
     """Build one active row's thread from its records and those of its facets (the rows merged into it), and return
     the records it holds (none when it has too few to be built: fewer than 3, or none for a pinned row). A group chat
     or calendar series that resolution folded into a thread with a window of its own adds only its records from inside
-    that window: the trip's chat goes on after the trip ("remember Lisbon?"), and that isn't the trip."""
+    that window: the trip's chat goes on after the trip ("remember Lisbon?"), and that isn't the trip. Your resume and
+    LinkedIn profile (`profile_docs`: graph/profile.py `documents`) describe you and list everything you did: they show
+    you took a class, they aren't part of it. Only a project they list, standing on its own (a pinned row), holds
+    them; a thread found from your records never does, nor through such a project folded into it as its part."""
     into = {r.key: r.merged_into for r in rows if r.status == "merged" and r.merged_into}
     # The entities stage's rows (an anchor this thread is about) add their records themselves, after this stage.
     facets = sorted((r for r in rows if r.status == "merged" and r.origin != "entities"
@@ -993,6 +998,8 @@ def _build(w: Writer, row, rows: list, found: dict[str, dict]) -> set[int]:
                 members[iid] = it
                 if f.merged_by == "user":
                     facet_of[iid] = f"Project:{f.key}"
+    if row.origin != "profile":
+        members = {iid: it for iid, it in members.items() if iid not in profile_docs}
     if len(members) < 3 and not (row.pinned and members):
         return set()
     span = _span(row, members.values())
@@ -1019,8 +1026,14 @@ def run(s: Session, log=print, report=None) -> dict:
     def step(note: str) -> None:  # a new part of the stage: its note, and no count yet
         report()
         report(note=note)
+    from igneous.graph.profile import documents
+
     items = _items(s)
     items_by_id = {r.id: r for r in items}
+    # Your resume and LinkedIn profile describe you: no thread is found from them or made of them, though a project they
+    # list is found by them (a pinned row of the profile stage holds the document that lists it: `_build`).
+    profile_docs = frozenset(d.id for d in documents(s))
+    life = [r for r in items if r.id not in profile_docs]
     # Only this stage's own links; a fact you or an agent added is not its to delete.
     s.execute(text("DELETE FROM edges WHERE extractor IN (:x, 'hierarchy', 'thread-resolution')"), {"x": EXTRACTOR})
     w = Writer(s, EXTRACTOR, VERSION)
@@ -1044,7 +1057,8 @@ def run(s: Session, log=print, report=None) -> dict:
     tried: dict = {}  # questions asked ahead whose call failed (`_ahead`)
     if unjudged:
         found = registered(unjudged, items)
-        asked = [_candidate_from(row, members) if (members := list(found.get(row.key, {}).values())) else None
+        asked = [_candidate_from(row, members) if (members := [r for r in found.get(row.key, {}).values()
+                                                                if r.id not in profile_docs]) else None
                  for row in unjudged]
         for i, (row, c, _) in enumerate(zip(unjudged, asked, _ahead(asked, stats, tried), strict=True), 1):
             report(count=i, total=len(unjudged), note="judging threads named without the model")
@@ -1081,7 +1095,7 @@ def run(s: Session, log=print, report=None) -> dict:
     for row in sorted((r for r in rows if r.status == "active"), key=lambda r: (not r.pinned, r.key)):
         if _unjudged(row) and _waits(row.terms[0], firsts) and row.key not in yours_:
             continue  # someone you know by that name, and no judge has said it is a thread: none until one does
-        members = _build(w, row, rows, found)
+        members = _build(w, row, rows, found, profile_docs)
         if members:
             built.append(row.key)
             claimed |= members
@@ -1093,8 +1107,8 @@ def run(s: Session, log=print, report=None) -> dict:
     # project, its demo day: `_course_part`) is a facet of the class from the start, whose term finds its records for it.
     step("finding new threads")
     courses = [c for key in built if (c := _course(by_key[key]))]
-    cands = _seed_candidates(s, name_seeds(s), items_by_id)
-    cands += candidates(s, items)
+    cands = _seed_candidates(s, name_seeds(s), {r.id: r for r in life})
+    cands += candidates(s, life)
 
     def as_judged(c: dict) -> dict | None:
         """The candidate as it is judged now: the records no known thread covers; None when it isn't (a part of a
@@ -1132,7 +1146,7 @@ def run(s: Session, log=print, report=None) -> dict:
                 # The class again, with its new part.
                 s.execute(text("""DELETE FROM edges e USING nodes t WHERE t.id = e.dst AND t.type = 'Project'
                                   AND t.key = :k AND e.extractor = :x"""), {"k": part, "x": EXTRACTOR})
-                held[part] = _build(w, by_key[part], rows, found)
+                held[part] = _build(w, by_key[part], rows, found, profile_docs)
                 claimed |= held[part]
                 stats["parts"] += 1
             continue
@@ -1171,7 +1185,7 @@ def run(s: Session, log=print, report=None) -> dict:
         if not keep:
             stats["rejected"] += 1
             continue
-        held[key] = _build(w, row, rows, found)
+        held[key] = _build(w, row, rows, found, profile_docs)
         claimed |= held[key]
         built.append(key)
         courses += [course] if (course := _course(row)) else []  # a class its project and events may be part of
@@ -1189,7 +1203,7 @@ def run(s: Session, log=print, report=None) -> dict:
         for row in (r for r in rows if r.key in survivors):
             s.execute(text("""DELETE FROM edges e USING nodes t WHERE t.id = e.dst AND t.type = 'Project'
                               AND t.key = :k AND e.extractor = :x"""), {"k": row.key, "x": EXTRACTOR})
-            held[row.key] = _build(w, row, rows, found)
+            held[row.key] = _build(w, row, rows, found, profile_docs)
     stats["evidence"] = evidence(s, w, _rows(s), held, items_by_id)
     w.refresh()  # threads folded into others: a rejection of either holds for the survivor
     w.prune()
