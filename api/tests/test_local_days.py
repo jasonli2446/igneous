@@ -209,3 +209,44 @@ def test_a_linkedin_connection_day_is_date_only():
     from igneous.connectors.linkedin import day_dt
 
     assert day_dt("02 Jun 2025") == datetime(2025, 6, 2, tzinfo=UTC)
+
+
+def test_a_date_a_document_states_keeps_its_precision():
+    """A year, a month or a day, as a resume or LinkedIn states it: it covers every day it states, and reads as it was
+    written, a year never as its January or December."""
+    from igneous.connectors.linkedin import stated
+
+    assert [stated(v) for v in ("2026", "May 2026", "05/2026", "09 Mar 2024", "", "Spring")] == [
+        "2026", "2026-05", "2026-05", "2024-03-09", None, None]
+    assert [when.stated(v) for v in ("2022", "2025-1", "2025-01-21", "present", "2025-13", "2025-02-30")] == [
+        "2022", "2025-01", "2025-01-21", None, None, None]
+    assert (when.stated_first("2022"), when.stated_last("2026")) == (date(2022, 1, 1), date(2026, 12, 31))
+    assert (when.stated_first("2024-02"), when.stated_last("2024-02")) == (date(2024, 2, 1), date(2024, 2, 29))
+    assert [when.stated_month(v) for v in ("2022", "2025-01", "2025-01-21", "2025-01-21T23:00:00-05:00", "Spring")] == [
+        "2022", "Jan 2025", "Jan 2025", None, None]
+
+
+def test_a_roles_dates_read_as_stated_in_every_zone(db, monkeypatch):
+    """A role your LinkedIn gives as Jan 2025 to May 2026 reads so in New York, where the first of January at midnight
+    UTC is still December 31; a degree it gives as years reads as years, and spans them whole."""
+    from test_backbone import linkedin, me
+
+    from igneous.graph import backbone, profile, summary
+
+    monkeypatch.setattr(settings, "timezone", "America/New_York")
+    mine = me(db)
+    linkedin(db, positions=[("Acme Robotics", "Engineer", "2026-07", ""), ("Acme Robotics", "Intern", "2025-01", "2026-05")],
+             education=[("State University", "Bachelor of Science - BS, Computer Science", "2022", "2026")])
+    db.commit()
+    profile.run(db, log=None)
+    backbone.run(db, log=None)
+    held = {h["title"]: (h["start"], h["end"]) for h in profile.history(db, mine)}
+    assert held == {"Engineer": ("2026-07", None), "Intern": ("2025-01", "2026-05"),
+                    "Bachelor of Science - BS, Computer Science": ("2022", "2026")}
+    degree = db.execute(text("""SELECT valid_from, valid_to FROM edges e JOIN nodes o ON o.id = e.dst
+                                WHERE e.src = :me AND o.name = 'State University'"""), {"me": mine}).one()
+    assert (degree.valid_from.date(), degree.valid_to.date()) == (date(2022, 1, 1), date(2026, 12, 31))
+    intern = db.execute(text("SELECT id FROM nodes WHERE type = 'Project' AND props->>'title' = 'Intern'")).scalar_one()
+    assert summary.fallback(summary.gather(db, intern)).startswith(
+        "Intern is your role at Acme Robotics, Jan 2025 to May 2026.")
+    assert TestClient(app).get(f"/graph/entity/{intern}").json()["start"] == "2025-01"

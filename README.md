@@ -525,7 +525,7 @@ The exception is `research`, which also keeps its run.
 
 | Tool | What it returns |
 |---|---|
-| `me()` | Who you are: where you worked and studied, each role with its own dates (your resume, LinkedIn and corrections), and the explorer's first ring: your organizations, sustained projects and trips, closest people. Start here. |
+| `me()` | Who you are: where you worked and studied, each role with its dates as stated ("2022", "2025-01": your resume, LinkedIn and corrections), and the explorer's first ring, weighted by how much each is your life now: the organizations you're part of now, sustained projects and trips, closest people. Start here. |
 | `find(name)` | A name to node ids: people (every address and number they use), projects, trips, classes, organizations, group chats, events, places, files |
 | `open_node(node_id)` | What a node is made of, as the explorer opens it; apart from that, the neighbours it adds for context when it has few things of its own (`nearby`); what it is part of; and its activity (message counts and dates). A thread that is an organization's own records (how you were hired there) says it stands for the organization, which names it as its own |
 | `why_connected(a, b)` | Each link between two nodes (its kind; what it says where its kind alone would say it wrong, such as a degree "studied at" a school, and who introduced two people; the rule, AI check or person that made it; who checked it: its own records, the AI checker or you; its reason and records), every message they share and how many conversations hold them, the busiest of those and the events they share, your corrections to the pair; else the shortest path |

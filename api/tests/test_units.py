@@ -764,12 +764,11 @@ def test_person_merge_is_a_trusted_user_link(db):
 
 
 def test_profile_only_counts_documents_about_you():
-    from igneous.graph.profile import _date, _is_me
+    from igneous.graph.profile import _is_me
 
     assert _is_me("Jane Q. Doe", {"jane doe", "jdoe"})
     assert not _is_me("John Smith", {"jane doe"})           # a friend's resume in your Drive isn't yours
     assert not _is_me("Jane", {"jane doe"})                 # a first name alone isn't proof
-    assert _date("2026-06") == "2026-06-01" and _date("present") is None
 
 
 def test_earned_cut_keeps_the_strong_ones():
