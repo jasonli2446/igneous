@@ -7,7 +7,6 @@ so every stored edge points at real text.
 import json
 import re
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -21,7 +20,6 @@ EXTRACTOR = "llm-extract"
 VERSION = "2"
 MIN_CHARS = 200     # short notes ("Thanks!", "See attached") aren't worth a call
 MAX_CHARS = 6000
-WORKERS = 4
 
 SYSTEM = """You extract a knowledge graph from one email. Return:
 - people: individuals named in the BODY (not just the From/To header) with what they are doing in it.
@@ -179,28 +177,32 @@ def run(s: Session, limit: int = 200, log=print, progress: Callable[[int, int], 
     bodies = {r.id: own_text(r.body_text) for r in rows}
     totals = {"mentions": 0, "dropped": 0, "topics": 0, "commitments": 0, "decisions": 0,
               "dropped_claims": 0, "input_tokens": 0, "output_tokens": 0, "failed": 0}
-    with ThreadPoolExecutor(WORKERS) as pool:
-        futures = {r.id: pool.submit(extract_one, bodies[r.id].strip()) for r in rows
-                   if len(bodies[r.id].strip()) >= MIN_CHARS}
-        for done, r in enumerate(rows, 1):
-            f = futures.get(r.id)
-            if f is not None:
-                try:
-                    out, usage = f.result()
-                except Exception as e:  # one bad item shouldn't sink the batch
-                    totals["failed"] += 1
-                    log(f"  item {r.id}: {type(e).__name__}: {str(e)[:100]}")
-                    continue
-                for k, v in store(s, r, bodies[r.id], out).items():
-                    totals[k] += v
-                for k in ("input_tokens", "output_tokens"):
-                    totals[k] += usage[k]
-            # Mark processed even when nothing was found, so it isn't retried every run.
-            s.execute(text("UPDATE source_items SET raw_meta = raw_meta || CAST(:m AS jsonb) WHERE id = :id"),
-                      {"m": json.dumps({f"extracted_v{VERSION}": True}), "id": r.id})
-            s.commit()
-            if progress:
-                progress(done, len(rows))
+    def ask(body: str):
+        return (lambda: extract_one(body)) if len(body) >= MIN_CHARS else (lambda: None)
+
+    # IGNEOUS_LLM_WORKERS calls at a time, each answer stored as it comes, in order.
+    for done, (r, answer) in enumerate(zip(rows, llm.concurrently(ask(bodies[r.id].strip()) for r in rows),
+                                           strict=True), 1):
+        if isinstance(answer, llm.LLMDisabled):
+            totals["failed"] += len(rows) - done + 1
+            log(f"  extraction stopped: {answer}")
+            break  # off or not configured: every other call would fail the same way
+        if isinstance(answer, Exception):  # one bad item shouldn't sink the batch
+            totals["failed"] += 1
+            log(f"  item {r.id}: {type(answer).__name__}: {str(answer)[:100]}")
+            continue
+        if answer is not None:
+            out, usage = answer
+            for k, v in store(s, r, bodies[r.id], out).items():
+                totals[k] += v
+            for k in ("input_tokens", "output_tokens"):
+                totals[k] += usage[k]
+        # Mark processed even when nothing was found, so it isn't retried every run.
+        s.execute(text("UPDATE source_items SET raw_meta = raw_meta || CAST(:m AS jsonb) WHERE id = :id"),
+                  {"m": json.dumps({f"extracted_v{VERSION}": True}), "id": r.id})
+        s.commit()
+        if progress:
+            progress(done, len(rows))
     # Conservative and cached: only explicit later confirmation can resolve a derived promise.
     from igneous.graph.history import refresh_commitment_status
     totals["resolved"] = refresh_commitment_status(s)

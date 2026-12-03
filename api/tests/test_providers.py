@@ -271,3 +271,42 @@ def test_the_key_comes_from_the_environment_else_from_what_connect_saved(monkeyp
     assert runner.invoke(cli.app, ["disconnect", "bedrock"]).exit_code == 0
     assert providers.bedrock_key() is None
     assert runner.invoke(cli.app, ["disconnect", "bedrock"]).exit_code != 0
+
+
+def test_hosted_calls_run_several_at_once_and_come_back_in_order_with_their_failures(monkeypatch):
+    import threading
+
+    monkeypatch.setattr(llm.settings, "llm_workers", 3)
+    together = threading.Barrier(3)  # passes only when three calls are under way at once
+
+    def call(i):
+        def run():
+            if i < 3:
+                together.wait(timeout=10)
+            if i == 4:
+                raise ProviderUnavailable("busy")
+            return i
+        return run
+
+    out = list(llm.concurrently(call(i) for i in range(6)))
+    assert out[:4] == [0, 1, 2, 3] and isinstance(out[4], ProviderUnavailable) and out[5] == 5
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_leaving_the_loop_starts_no_more_hosted_calls(monkeypatch, workers):
+    import threading
+
+    monkeypatch.setattr(llm.settings, "llm_workers", workers)
+    started, where = [], set()
+
+    def call(i):
+        def run():
+            started.append(i)
+            where.add(threading.current_thread() is threading.main_thread())
+            return i
+        return run
+
+    for _first in llm.concurrently(call(i) for i in range(100)):
+        break
+    assert len(started) <= 2 * workers + 1  # the first, and those started ahead of it
+    assert where == {workers == 1}  # one at a time runs on the caller's thread

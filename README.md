@@ -317,10 +317,13 @@ build also names them and checks each placement. Its gold set makes it an evalua
 | A node's summary, topic names | Written from the graph's facts and a topic's distinctive words | Written by the cheap model, cached |
 
 How many calls a build makes depends on the data, and every answer is cached: a rebuild of unchanged data makes none.
-On a first build with every source opted in, the persona made 82 (30 batches of link checks, 31 for its threads, 19
-for its folders and series, 2 reading the resume). The Enron demo made 7 (6 batches of link checks, 1 naming an
-organization), plus one per message `--extract` reads. These were counted with a stand-in for the model. A real
-model's "unsure" verdicts are asked once more of the main model, which adds a few calls.
+On a first build with every source opted in, the persona made 112: 86 batches of link checks, 13 judgments of its
+threads, 8 asking whether a name several threads share is an organization over them, 2 batches of thread pairs, 1
+batch of its folders and series, and 2 reading the resume. The Enron demo made 7 (6 batches of link checks, 1 naming an organization), plus one
+per message `--extract` reads. These were counted with a stand-in for the model that answers as a careful reader of the
+persona would. A real model's "unsure" verdicts are asked once more of the main model, which adds a few calls. With
+four calls at a time, if each took 1.5 s on the cheap model and 5 s on the main one, the persona's first build would
+wait 80 s for the model; one at a time, it would wait 275 s.
 
 ### The key
 
@@ -340,8 +343,9 @@ export AWS_REGION=us-east-1           # the default when unset
 ```
 
 The main model is `IGNEOUS_LLM_MODEL` (`us.anthropic.claude-sonnet-5-5`), for Ask, research, extraction and the
-nuanced judgments. `IGNEOUS_LLM_CHEAP_MODEL` handles the high-volume ones. The Anthropic SDK retries a failed call
-`IGNEOUS_HOSTED_RETRIES` times (2), except the research agent's turns, which stay within its time.
+nuanced judgments. `IGNEOUS_LLM_CHEAP_MODEL` handles the high-volume ones. A build makes up to `IGNEOUS_LLM_WORKERS`
+calls at once (4); lower it if Bedrock answers that it is getting too many requests. The Anthropic SDK retries a failed
+call `IGNEOUS_HOSTED_RETRIES` times (2), except the research agent's turns, which stay within its time.
 `IGNEOUS_LLM_ENABLED=false` turns off every hosted call.
 
 To check the providers, run `cd api && uv run python scripts/provider_smoke.py`. Without flags it exercises the local

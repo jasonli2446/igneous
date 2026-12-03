@@ -336,3 +336,28 @@ def test_a_chat_the_threads_records_name_joins_it_though_its_name_carries_none_o
     assert rows(db, "SELECT name, merged_into FROM thread_registry WHERE origin = 'entities'") == [
         ("Harborline capstone", "thread:cs481")]
     assert "Harborline capstone" in held(db, "thread:cs481")
+
+
+def test_names_are_screened_together_and_one_whose_call_fails_is_kept_and_asked_next_run(db, monkeypatch):
+    """The names the model may see go to it together, once each: a failed call keeps them and the stage goes on; the
+    model's verdicts are kept, so the next run asks nothing. A name no opted-in record shows is kept unasked."""
+    from igneous import llm
+    from igneous.graph.entities import _screened
+    from igneous.providers import ProviderUnavailable
+
+    asked: list[list[str]] = []
+    down = True
+
+    def screen(system, user, schema, **options):
+        names = [line[2:] for line in user.splitlines() if line.startswith("- ")]
+        asked.append(names)
+        if down:
+            raise ProviderUnavailable("busy")
+        return {"keep": [n for n in names if n != "lunch crew"]}, {}
+
+    monkeypatch.setattr(llm, "structured", screen)
+    names, shown = ["atlas", "lunch crew", "zephyr"], {"atlas", "lunch crew"}
+    assert _screened(names, shown) == set(names) and asked == [["atlas", "lunch crew"]]
+    down = False
+    assert _screened(names, shown) == {"atlas", "zephyr"} and asked[1:] == [["atlas", "lunch crew"]]
+    assert _screened(names, shown) == {"atlas", "zephyr"} and len(asked) == 2

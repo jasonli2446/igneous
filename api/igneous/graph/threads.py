@@ -43,8 +43,10 @@ runs attach new records to it by its defining terms, with no model call, and jud
             it hold for the thread.
 
 A failed model call writes no row (the candidate is judged on a later run), and the budget (JUDGE_BUDGET model calls)
-is spent only on candidates that are new. Profile projects (graph/profile.py) are pinned rows: built whenever a record
-names them. Terms, candidates, keys and names come out the same whatever the order of the records or the hash seed.
+is spent only on candidates that are new. The calls for the next few candidates are made while earlier ones are
+handled, IGNEOUS_LLM_WORKERS at a time (`_ahead`). Profile projects (graph/profile.py) are pinned rows: built whenever
+a record names them. Terms, candidates, keys and names come out the same whatever the order of the records or the hash
+seed.
 
 Writes `Project` nodes (props.derived 'threads', through graph/derived.py's Writer, so a name you gave one stays and a
 link you rejected is never written), PART_OF item -> thread and INVOLVED_IN person -> thread with their evidence; a
@@ -58,6 +60,7 @@ import json
 import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from types import SimpleNamespace
 
 from sqlalchemy import text
@@ -104,6 +107,7 @@ NOT_DEPARTMENTS = MONTHS | {
     "phase", "part", "item", "order", "vol", "fig"}
 COURSE = r"([A-Za-z]{2,5})\s?(\d{3})"
 COURSE_CODE = re.compile(rf"\b{COURSE}\b")
+COURSE_WHOLE = re.compile(COURSE)
 # A course code as a class's own titles write it, the department in capitals, as a Postgres regular expression.
 COURSE_TITLE_SQL = r"\m[A-Z]{2,5} ?[0-9]{3}\M"
 COURSE_TITLES = source_catalog.values({"mail", "calendar"})  # where a class is named in titles: mail, calendar
@@ -114,7 +118,7 @@ PART = "part"  # thread_registry.merged_by of a class's part (its project, its d
 
 def course_code(text_: str) -> str | None:
     """The course code `text_` is ("CS 401" for "cs401"), or None."""
-    m = re.fullmatch(COURSE, (text_ or "").strip())
+    m = COURSE_WHOLE.fullmatch((text_ or "").strip())
     return f"{m.group(1).upper()} {m.group(2)}" if m and m.group(1).lower() not in NOT_DEPARTMENTS else None
 
 
@@ -142,20 +146,22 @@ STOP = {
 
 def _terms(text_: str) -> list[str]:
     """The distinct terms in `text_`, sorted."""
-    out = set()
-    for m in TERM.findall(text_ or ""):
-        if re.fullmatch(COURSE, m):
-            if code := course_code(m):  # "JUNE 202" is no course
-                out.add(code)
-            continue
-        words = m.split()
-        while words and words[0] in STOP:
-            words = words[1:]
-        while words and words[-1] in STOP:
-            words = words[:-1]
-        if words and not (len(words) == 1 and len(words[0]) < 4):
-            out.add(" ".join(words))
-    return sorted(out)
+    return sorted({term for m in TERM.findall(text_ or "") if (term := _as_term(m))})
+
+
+@lru_cache(maxsize=1 << 16)
+def _as_term(m: str) -> str | None:
+    """The term a capitalized phrase or course code (a TERM match) stands for, or None: a course code as course_code
+    spells it ("JUNE 202" is no course), or the phrase without stop words at its ends (one short word is none). Most
+    phrases recur across records, so each is worked out once."""
+    if COURSE_WHOLE.fullmatch(m):
+        return course_code(m)
+    words = m.split()
+    while words and words[0] in STOP:
+        words = words[1:]
+    while words and words[-1] in STOP:
+        words = words[:-1]
+    return " ".join(words) if words and not (len(words) == 1 and len(words[0]) < 4) else None
 
 
 def _items(s: Session) -> list:
@@ -195,16 +201,22 @@ def _bursts(its: list) -> list[tuple[int, int]]:
         return []
     span_days = max(1.0, (its[-1].occurred_at - its[0].occurred_at).total_seconds() / 86400)
     background = len(its) / span_days * BURST_DAYS  # mentions per window if they were spread evenly
+    burst = timedelta(days=BURST_DAYS)
     out, lo, best = [], 0, None
+    inside: Counter = Counter()  # the window's records per source, kept as it slides
     for hi in range(len(its)):
-        while its[hi].occurred_at - its[lo].occurred_at > timedelta(days=BURST_DAYS):
+        inside[its[hi].source] += 1
+        while its[hi].occurred_at - its[lo].occurred_at > burst:
+            inside[its[lo].source] -= 1
+            if not inside[its[lo].source]:
+                del inside[its[lo].source]
             lo += 1
         n = hi - lo + 1
-        srcs = len({r.source for r in its[lo:hi + 1]})
+        srcs = len(inside)
         dense = n >= MIN_ITEMS and srcs >= MIN_SOURCES and (n >= 3 * background or n >= 0.5 * len(its))
         if dense and (best is None or (srcs, n) > best[0]):
             best = ((srcs, n), lo, hi)
-        if best and its[hi].occurred_at - its[best[2]].occurred_at > timedelta(days=BURST_DAYS):
+        if best and its[hi].occurred_at - its[best[2]].occurred_at > burst:
             out.append((best[1], best[2]))  # this spike is over; look for the next one
             best = None
     if best:
@@ -246,16 +258,16 @@ def burst_candidates(items: list, excluded: set[str]) -> list[dict]:
     return _merge(out)
 
 
-def candidates(s: Session) -> list[dict]:
-    """Bursts in every record of the life sources, never on a person's name (the owner's own name words included:
-    they are on everything the owner writes)."""
+def candidates(s: Session, items: list) -> list[dict]:
+    """Bursts in `items` (every record of the life sources: `_items`), never on a person's name (the owner's own name
+    words included: they are on everything the owner writes)."""
     people = {r[0] for r in s.execute(text(
         "SELECT lower(name) FROM nodes WHERE type = 'Person' AND name ~ ' '"))}
     people |= {w.lower() for (n,) in s.execute(text("""
         SELECT n.name FROM nodes n WHERE n.type = 'Person' AND (COALESCE((n.props->>'self')::bool, false)
            OR n.id IN (SELECT c.node_id FROM canonical c JOIN nodes h ON h.id = c.canonical_id
                        WHERE COALESCE((h.props->>'self')::bool, false)))""")) for w in (n or "").split() if "@" not in w}
-    return burst_candidates(_items(s), people)
+    return burst_candidates(items, people)
 
 
 def _merge(cands: list[dict]) -> list[dict]:
@@ -351,20 +363,32 @@ def _fallback_name(c: dict) -> str:
     return f"{c['terms'][0]} · {month}"
 
 
-def _judge(s: Session, c: dict, may_call: bool = True) -> tuple[dict | None, bool]:
-    """Decide what the candidate is, which of its records belong, and which words define it: (verdict, whether a
-    model call was made). A model only reads opted-in records, and only the shared terms those records contain;
-    judgments are cached per question. Without a model (or a readable record) the verdict is the fallback: its seed
-    term defines it, judged=False. None when the call failed, or a call was needed and `may_call` is False: the
-    candidate waits for a later run. Cached per candidate: all its terms and the records shown."""
-    from igneous.llm import LLMDisabled, allowed_sources, cache_lookup, cache_store, structured
+JUDGE_SYSTEM = (
+    "You find the threads of someone's life in their records: a trip, a class, a job or internship, a hobby, a project, "
+    "a club, an event they planned. These records were grouped because they share some words within a time window, "
+    "but sharing a word doesn't make them one thing. Decide: is there a real thread here? If yes: name it the way the "
+    "person would say it ('weekend trip', 'CS 401', 'Gloomhaven Night'), say what kind of thing it is, list the words "
+    "that actually identify it (its name, nicknames, codes, not generic words like 'other', 'meeting', 'notes'), and "
+    "list the numbers of ONLY the records that are about it. Leave out records that merely share a word (an unrelated "
+    "meeting, a newsletter). If there is no single thread, keep=false.")
+JUDGE_SCHEMA = {"type": "object", "additionalProperties": False,
+                "required": ["keep", "kind", "name", "confidence", "defining_terms", "members"],
+                "properties": {"keep": {"type": "boolean"}, "kind": {"type": "string"}, "name": {"type": "string"},
+                               "confidence": {"type": "number"},
+                               "defining_terms": {"type": "array", "items": {"type": "string"}},
+                               "members": {"type": "array", "items": {"type": "integer"}}}}
+
+
+def _question(c: dict) -> dict | None:
+    """What the judge is asked about a candidate: {prompt, key, shown}, from titles and short snippets of a sample of
+    its opted-in records, and the terms those records contain (counts for the rest); the key covers all its terms and
+    the records shown. None when the model is off or may read none of its records."""
+    from igneous.llm import allowed_sources
 
     allowed = allowed_sources()
-    fallback = {"keep": True, "kind": "thread", "name": _fallback_name(c), "confidence": 0.6,
-                "judged": False, "defining_terms": [c["terms"][0]], "members": None}
     shown = _sample([r for r in c["items"].values() if r.source in allowed])
     if not settings.llm_enabled or not shown:
-        return fallback, False
+        return None
     lines = [f"{i}. [{r.source}, {when.record_day(r.occurred_at, getattr(r, 'date_only', False))}] {r.title[:120]} :: "
              f"{' '.join(r.body.split())[:240]}" for i, r in enumerate(shown)]
     others = {src: n for src, n in sorted(c["sources"].items()) if src not in allowed}
@@ -374,39 +398,86 @@ def _judge(s: Session, c: dict, may_call: bool = True) -> tuple[dict | None, boo
                 f" ({len(c['items'])} records; a sample is listed)\nRecords:\n" + "\n".join(lines) +
                 (f"\nAlso, records not shown (counts only): {json.dumps(others)}" if others else ""))
     seen = " ".join(f"{r.title} {r.body}" for r in shown).lower()
-    prompt = prompt_with([t for t in c["terms"][:8] if t.lower() in seen])  # terms mined elsewhere stay out
-    key = "threads-judge:v2:" + hashlib.sha256(prompt_with(c["terms"][:8]).encode()).hexdigest()
-    cached = cache_lookup(key)
+    return {"prompt": prompt_with([t for t in c["terms"][:8] if t.lower() in seen]),  # terms mined elsewhere stay out
+            "key": "threads-judge:v2:" + hashlib.sha256(prompt_with(c["terms"][:8]).encode()).hexdigest(),
+            "shown": shown}
+
+
+def _ask(question: dict) -> dict:
+    """The model's judgment of a candidate (`_question`). Raises the providers' errors."""
+    from igneous.llm import structured
+
+    return structured(JUDGE_SYSTEM, question["prompt"], JUDGE_SCHEMA, max_tokens=1200)[0]
+
+
+def _judge(s: Session, c: dict, may_call: bool = True, tried: dict | None = None) -> tuple[dict | None, bool]:
+    """Decide what the candidate is, which of its records belong, and which words define it: (verdict, whether a
+    model call was made). A model only reads opted-in records, and only the shared terms those records contain
+    (`_question`); judgments are cached per question. Without a model (or a readable record) the verdict is the
+    fallback: its seed term defines it, judged=False. None when the call failed, or a call was needed and `may_call`
+    is False: the candidate waits for a later run. `tried`: questions asked ahead this run whose call failed
+    (`_ahead`), by key, with the error; they aren't asked again this run."""
+    from igneous.llm import LLMDisabled, cache_lookup, cache_store
+
+    fallback = {"keep": True, "kind": "thread", "name": _fallback_name(c), "confidence": 0.6,
+                "judged": False, "defining_terms": [c["terms"][0]], "members": None}
+    question = _question(c)
+    if question is None:
+        return fallback, False
+    cached = cache_lookup(question["key"])
     called = False
     if cached is None:
-        if not may_call:
+        if tried and question["key"] in tried:
+            answer: dict | Exception = tried[question["key"]]
+        elif not may_call:
             return None, False
-        called = True
-        try:
-            cached, _ = structured(
-                "You find the threads of someone's life in their records: a trip, a class, a job or internship, a "
-                "hobby, a project, a club, an event they planned. These records were grouped because they share "
-                "some words within a time window, but sharing a word doesn't make them one thing. Decide: is "
-                "there a real thread here? If yes: name it the way the person would say it ('weekend trip', "
-                "'CS 401', 'Gloomhaven Night'), say what kind of thing it is, list the words that actually identify "
-                "it (its name, nicknames, codes, not generic words like 'other', 'meeting', 'notes'), and list "
-                "the numbers of ONLY the records that are about it. Leave out records that merely share a word "
-                "(an unrelated meeting, a newsletter). If there is no single thread, keep=false.",
-                prompt,
-                {"type": "object", "additionalProperties": False,
-                 "required": ["keep", "kind", "name", "confidence", "defining_terms", "members"],
-                 "properties": {"keep": {"type": "boolean"}, "kind": {"type": "string"}, "name": {"type": "string"},
-                                "confidence": {"type": "number"},
-                                "defining_terms": {"type": "array", "items": {"type": "string"}},
-                                "members": {"type": "array", "items": {"type": "integer"}}}},
-                max_tokens=1200)
-        except LLMDisabled:
-            return fallback, True
-        except Exception:  # no verdict, no registry row: the candidate is judged again on a later run
-            return None, True
-        cache_store(key, cached)
+        else:
+            called = True
+            try:
+                answer = _ask(question)
+            except Exception as e:  # LLMDisabled: the fallback; anything else: no verdict, judged on a later run
+                answer = e
+        if isinstance(answer, LLMDisabled):
+            return fallback, called
+        if isinstance(answer, Exception):
+            return None, called
+        cached = answer
+        cache_store(question["key"], cached)
+    shown = question["shown"]
     judged_ids = [shown[i].id for i in cached.get("members", []) if isinstance(i, int) and 0 <= i < len(shown)]
     return {**cached, "judged": True, "members": judged_ids, "shown": [r.id for r in shown]}, called
+
+
+def _ahead(cands, stats: dict, tried: dict):
+    """Yield once for each candidate of `cands` (None for one the loop won't judge), after making the calls `_judge`
+    would make for the next few: IGNEOUS_LLM_WORKERS at a time, while the loop handles earlier ones. An answer is
+    cached and a failure noted in `tried`, so `_judge` finds them. A candidate is read as the loop stands when the
+    one 2 * IGNEOUS_LLM_WORKERS before it is taken; one the loop changes after that (an earlier thread took some of its
+    records) is asked by `_judge` itself. Calls count toward JUDGE_BUDGET (`stats['calls']`)."""
+    from igneous.llm import LLMDisabled, cache_lookup, cache_store, concurrently
+
+    def ask(c: dict | None):
+        question = _question(c) if c is not None else None
+        if (question is None or stats["calls"] >= JUDGE_BUDGET or question["key"] in tried
+                or any(isinstance(e, LLMDisabled) for e in tried.values()) or cache_lookup(question["key"]) is not None):
+            return lambda: None
+        stats["calls"] += 1
+
+        def call() -> tuple[str, dict | Exception]:
+            try:
+                return question["key"], _ask(question)
+            except Exception as e:  # `_judge` decides what it means
+                return question["key"], e
+        return call
+
+    for out in concurrently(ask(c) for c in cands):
+        if out is not None:
+            key, answer = out
+            if isinstance(answer, Exception):
+                tried[key] = answer
+            else:
+                cache_store(key, answer)
+        yield
 
 
 def _belongs(c: dict, verdict: dict) -> list:
@@ -462,23 +533,45 @@ def name_seeds(s: Session) -> list[dict]:
     return seeds
 
 
-def _term(s: Session, code: str):
-    """A course's term: the longest run of the records naming its code (its notices too, never marketing) with no gap
-    over TERM_GAP inside (the first of runs as long), as (first, last); None when nothing names it. A planning note
-    months before, or a resume line a year after, is outside it."""
-    dept, num = code.lower().split()
-    runs: list[list] = []
-    for (at,) in s.execute(text("""
-        SELECT si.occurred_at FROM source_items si
+# A course code as a record names it, in lowercased text: a whole word, the number after the department or one space.
+NAMED_CODE = re.compile(r"(?<!\w)([a-z]{2,5}) ?([0-9]{3})(?!\w)")
+
+
+def _course_terms(s: Session, codes) -> dict[str, tuple[datetime, datetime]]:
+    """Each course's term: the longest run of the records naming its code (its notices too, never marketing) with no
+    gap over TERM_GAP inside (the first of runs as long), as (first, last); a course nothing names has none. A planning
+    note months before, or a resume line a year after, is outside it. One scan of the records finds every course's."""
+    wanted = {c.lower(): c for c in codes}
+    if not wanted:
+        return {}
+    dates: dict[str, list] = defaultdict(list)
+    for at, hay in s.execute(text("""
+        SELECT si.occurred_at, lower(coalesce(si.title, '') || ' ' || left(coalesce(si.body_text, ''), 4000))
+        FROM source_items si
         WHERE si.source = ANY(:src) AND si.occurred_at IS NOT NULL AND si.item_class IS DISTINCT FROM 'marketing'
-          AND (coalesce(si.title, '') || ' ' || left(coalesce(si.body_text, ''), 4000)) ~* :code
-        ORDER BY 1"""), {"src": list(SOURCES), "code": rf"\m{dept} ?{num}\M"}):
-        if runs and at - runs[-1][-1] <= TERM_GAP:
-            runs[-1].append(at)
-        else:
-            runs.append([at])
-    term = max(runs, key=len, default=None)
-    return (term[0], term[-1]) if term else None
+          AND (coalesce(si.title, '') || ' ' || left(coalesce(si.body_text, ''), 4000)) ~* :codes
+        ORDER BY 1"""), {"src": list(SOURCES), "codes": r"\m(" + "|".join(
+            rf"{dept} ?{num}" for dept, num in (c.split() for c in sorted(wanted))) + r")\M"}):
+        for code in {f"{dept} {num}" for dept, num in NAMED_CODE.findall(hay)} & wanted.keys():
+            dates[code].append(at)
+    out = {}
+    for code, ats in dates.items():
+        runs: list[list] = []
+        for at in ats:
+            if runs and at - runs[-1][-1] <= TERM_GAP:
+                runs[-1].append(at)
+            else:
+                runs.append([at])
+        term = max(runs, key=len)
+        out[wanted[code]] = (term[0], term[-1])
+    return out
+
+
+def _anchor_spans(s: Session, seeds: list[dict]) -> list:
+    """When each seed's own anchor was active (`_anchor_span`), in the order of `seeds`; every course's term from one
+    scan of the records."""
+    terms = _course_terms(s, {sd["name"] for sd in seeds if sd["how"] == "course"})
+    return [terms.get(sd["name"]) if sd["how"] == "course" else _anchor_span(s, sd) for sd in seeds]
 
 
 def _anchor_span(s: Session, seed: dict):
@@ -486,7 +579,7 @@ def _anchor_span(s: Session, seed: dict):
     course's anchor is its term."""
     name = seed["name"]
     if seed["how"] == "course":
-        return _term(s, name)
+        return _course_terms(s, [name]).get(name)
     if seed["how"] == "series":
         q = "SELECT min(occurred_at), max(occurred_at) FROM source_items WHERE source = 'gcal' AND title = :n"
     elif seed["how"] == "repo":
@@ -501,27 +594,47 @@ def _anchor_span(s: Session, seed: dict):
     return (row[0], row[1]) if row and row[0] else None
 
 
-def _seed_candidate(s: Session, seed: dict, items_by_id: dict) -> dict | None:
-    """Records naming a seed (in title or text), across all time: a long-running candidate."""
-    term = seed["term"]
-    variants = sorted({term, term.replace(" ", "-"), term.replace(" ", "")})
-    q = " OR ".join(f"(si.title ILIKE :v{i} OR left(si.body_text, 4000) ILIKE :v{i})" for i in range(len(variants)))
-    ids = s.execute(text(f"SELECT si.id FROM source_items si WHERE si.source = ANY(:src) AND ({q}) "
-                         "ORDER BY si.id LIMIT 3000"),
-                    {"src": list(SOURCES), **{f"v{i}": f"%{v}%" for i, v in enumerate(variants)}}).scalars().all()
-    items = {i: items_by_id[i] for i in ids if i in items_by_id}
-    # The thread lives when its anchor does: a calendar series' occurrences, a repo's activity, a chat's days.
-    # A one-time hangout is its evening, not every later text naming the neighborhood.
-    anchor = _anchor_span(s, seed)
-    if anchor:
-        lo, hi = anchor
-        items = {k: v for k, v in items.items() if lo - PAD <= v.occurred_at <= hi + PAD}
-    if len(items) < MIN_ITEMS or len({r.source for r in items.values()}) < 2:
-        return None
-    ts = sorted(r.occurred_at for r in items.values())
-    return {"term": term, "terms": [term], "start": ts[0], "end": ts[-1], "items": items,
-            "sources": Counter(r.source for r in items.values()), "seed": seed["how"], "seed_name": seed["name"],
-            "anchor": anchor}
+SEED_ITEMS = 3000  # records a seed's candidate holds at most, the first stored
+
+
+def _literal(text_: str) -> str:
+    """`text_` as a Postgres regular expression that matches it literally."""
+    return "".join(c if c.isalnum() or c == " " else "\\" + c for c in text_)
+
+
+def _seed_candidates(s: Session, seeds: list[dict], items_by_id: dict) -> list[dict]:
+    """Each seed's records (those naming it, in title or text, as `_items` reads them), across all time: long-running
+    candidates, in the order of `seeds`. A seed with fewer than MIN_ITEMS records, or records of one kind of source
+    only, makes none. One scan of the records finds those naming any seed; which seeds each names is read from it."""
+    if not seeds:
+        return []
+    variants = [sorted({v.lower(), v.lower().replace(" ", "-"), v.lower().replace(" ", "")})
+                for v in (sd["term"] for sd in seeds)]
+    pattern = "|".join(_literal(v) for vs in variants for v in vs)
+    named: list[dict] = [{} for _ in seeds]
+    for i in s.execute(text("""SELECT id FROM source_items WHERE source = ANY(:src)
+                               AND (title ~* :p OR left(body_text, 4000) ~* :p) ORDER BY id"""),
+                       {"src": list(SOURCES), "p": pattern}).scalars():
+        if (it := items_by_id.get(i)) is None:
+            continue  # not a record a thread is made of (a notice, a promo, one without a date)
+        title, body = it.title.lower(), it.body.lower()
+        for found, vs in zip(named, variants, strict=True):
+            if len(found) < SEED_ITEMS and any(v in title or v in body for v in vs):
+                found[i] = it
+    out = []
+    for seed, items, anchor in zip(seeds, named, _anchor_spans(s, seeds), strict=True):
+        # The thread lives when its anchor does: a calendar series' occurrences, a repo's activity, a chat's days.
+        # A one-time hangout is its evening, not every later text naming the neighborhood.
+        if anchor:
+            lo, hi = anchor
+            items = {k: v for k, v in items.items() if lo - PAD <= v.occurred_at <= hi + PAD}
+        if len(items) < MIN_ITEMS or len({r.source for r in items.values()}) < 2:
+            continue
+        ts = sorted(r.occurred_at for r in items.values())
+        out.append({"term": seed["term"], "terms": [seed["term"]], "start": ts[0], "end": ts[-1], "items": items,
+                    "sources": Counter(r.source for r in items.values()), "seed": seed["how"],
+                    "seed_name": seed["name"], "anchor": anchor})
+    return out
 
 
 def term_pattern(t: str) -> str:
@@ -807,9 +920,10 @@ def run(s: Session, log=print, report=None) -> dict:
     kept = {k.removeprefix("Project:") for k in yours.merges.values()}  # threads you merged others into
 
     # A name thread's window follows its anchor (a series' occurrences, a repo's activity) as the data grows.
-    for row in s.execute(text("""SELECT key, anchor, anchor_name FROM thread_registry
-                                 WHERE status = 'active' AND origin = 'name' AND anchor IS NOT NULL ORDER BY key""")).all():
-        span = _anchor_span(s, {"how": row.anchor, "name": row.anchor_name})
+    anchored = s.execute(text("""SELECT key, anchor, anchor_name FROM thread_registry
+                                 WHERE status = 'active' AND origin = 'name' AND anchor IS NOT NULL ORDER BY key""")).all()
+    for row, span in zip(anchored, _anchor_spans(s, [{"how": r.anchor, "name": r.anchor_name} for r in anchored]),
+                         strict=True):
         if span:
             s.execute(text("""UPDATE thread_registry SET span_start = :a, span_end = :b WHERE key = :k
                               AND (span_start, span_end) IS DISTINCT FROM (:a, :b)"""),
@@ -817,15 +931,16 @@ def run(s: Session, log=print, report=None) -> dict:
 
     # 1a. Threads named without the model, judged now that their records may be read (unless you named them).
     unjudged = [r for r in _rows(s) if not r.judged and r.status == "active" and r.key not in renamed]
+    tried: dict = {}  # questions asked ahead whose call failed (`_ahead`)
     if unjudged:
         found = registered(unjudged, items)
-        for i, row in enumerate(unjudged, 1):
+        asked = [_candidate_from(row, members) if (members := list(found.get(row.key, {}).values())) else None
+                 for row in unjudged]
+        for i, (row, c, _) in enumerate(zip(unjudged, asked, _ahead(asked, stats, tried), strict=True), 1):
             report(count=i, total=len(unjudged), note="judging threads named without the model")
-            members = list(found.get(row.key, {}).values())
-            if not members:
+            if c is None:
                 continue
-            c = _candidate_from(row, members)
-            verdict, called = _judge(s, c, stats["calls"] < JUDGE_BUDGET)
+            verdict, called = _judge(s, c, stats["calls"] < JUDGE_BUDGET, tried)
             stats["calls"] += called
             if verdict is None or not verdict["judged"]:
                 continue  # still nothing a model may read, the call failed, or the budget is spent
@@ -864,9 +979,21 @@ def run(s: Session, log=print, report=None) -> dict:
     # project, its demo day: `_course_part`) is a facet of the class from the start, whose term finds its records for it.
     step("finding new threads")
     courses = [c for key in built if (c := _course(by_key[key]))]
-    cands = [c for c in (_seed_candidate(s, sd, items_by_id) for sd in name_seeds(s)) if c]
-    cands += candidates(s)
-    for i, c in enumerate(cands, 1):
+    cands = _seed_candidates(s, name_seeds(s), items_by_id)
+    cands += candidates(s, items)
+
+    def as_judged(c: dict) -> dict | None:
+        """The candidate as it is judged now: the records no known thread covers; None when it isn't (a part of a
+        class, too few such records, or judged before)."""
+        if _course_part(c, courses):
+            return None
+        fresh = {k: v for k, v in c["items"].items() if k not in claimed}
+        if len(fresh) < MIN_ITEMS:
+            return None  # already covered by a thread we know
+        c = {**c, "items": fresh, "sources": Counter(r.source for r in fresh.values())}
+        return None if thread_key(c) in by_key else c  # judged before (kept: built above; rejected: stays rejected)
+
+    for i, (c, _) in enumerate(zip(cands, _ahead((as_judged(c) for c in cands), stats, tried), strict=True), 1):
         report(count=i, total=len(cands), note="judging new threads")
         if part := _course_part(c, courses):
             key = thread_key(c)
@@ -895,14 +1022,10 @@ def run(s: Session, log=print, report=None) -> dict:
                 claimed |= held[part]
                 stats["parts"] += 1
             continue
-        fresh = {k: v for k, v in c["items"].items() if k not in claimed}
-        if len(fresh) < MIN_ITEMS:
-            continue  # already covered by a thread we know
-        c = {**c, "items": fresh, "sources": Counter(r.source for r in fresh.values())}
+        if (c := as_judged(c)) is None:
+            continue
         key = thread_key(c)
-        if key in by_key:
-            continue  # judged before (kept: built above; rejected: stays rejected)
-        verdict, called = _judge(s, c, stats["calls"] < JUDGE_BUDGET)
+        verdict, called = _judge(s, c, stats["calls"] < JUDGE_BUDGET, tried)
         stats["calls"] += called
         if verdict is None:
             stats["waiting"] += 1  # the call failed or the budget is spent: judged on a later run
@@ -1002,6 +1125,7 @@ def umbrellas(s: Session, w: Writer) -> int:
         {"yours": list(YOUR_ORGS)}).scalars()]
     sources = allowed_sources()
     names = nameable(s, {t for by_thread in share.values() for t in by_thread}, sources)  # what a prompt may name
+    asked = []  # (term, the threads it is in, its months, the threads' names, the names a prompt may show)
     for term in sorted(share):
         by_thread = share[term]
         if len(by_thread) < UMBRELLA_THREADS:
@@ -1020,7 +1144,10 @@ def umbrellas(s: Session, w: Writer) -> int:
         derived = dict(s.execute(text("SELECT id, COALESCE(props->>'original_name', name) FROM nodes WHERE id = ANY(:i)"),
                                  {"i": list(by_thread)}).all())
         shown = [names[t] for t in sorted(by_thread) if t in names] if shareable else []
-        if not _is_umbrella(term, [derived[t] for t in sorted(by_thread) if t in derived], months, shown):
+        asked.append((term, by_thread, months, [derived[t] for t in sorted(by_thread) if t in derived], shown))
+    umbrella = _are_umbrellas([(term, called, months, shown) for term, _by, months, called, shown in asked])
+    for (term, by_thread, months, _called, _shown), yes in zip(asked, umbrella, strict=True):
+        if not yes:
             continue
         key = "umbrella:" + term.lower()
         found.append(key)
@@ -1041,37 +1168,44 @@ def umbrellas(s: Session, w: Writer) -> int:
     return len(found)
 
 
-def _is_umbrella(term: str, thread_names: list[str], months: int, shown: list[str]) -> bool:
-    """Is `term` the name of an organization, lab, program, club or team these threads belong to? Boilerplate
-    shared across threads ("Zoom", "Best", "Eastern Time") isn't. Cached by the question; without the model, not
-    accepted. `shown` is what the model may read (llm.nameable): the threads among them a prompt may name, and nothing
-    at all when no opted-in record mentions the term."""
-    from igneous.llm import LLMDisabled, cache_lookup, cache_store, structured
+UMBRELLA_SYSTEM = (
+    "Decide whether a term is the name of an organization, lab, program, club, team or company that the listed "
+    "projects/threads belong to (e.g. a university lab running several client projects). Generic words, tools used "
+    "everywhere (Zoom, Canvas), places, times, people's names and email boilerplate are NOT. Answer only from the term "
+    "and the thread names.")
+UMBRELLA_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["umbrella", "confidence"],
+                   "properties": {"umbrella": {"type": "boolean"}, "confidence": {"type": "number"}}}
 
-    def prompt_with(names: list[str]) -> str:
+
+def _are_umbrellas(asked: list[tuple[str, list[str], int, list[str]]]) -> list[bool]:
+    """For each (term, the names of the threads it is in, its months, shown): is the term the name of an organization,
+    lab, program, club or team these threads belong to? Boilerplate shared across threads ("Zoom", "Best", "Eastern
+    Time") isn't. `shown` is what the model may read (llm.nameable): the threads among them a prompt may name, and
+    nothing at all when no opted-in record mentions the term. Cached by the question; the cheap model answers the rest,
+    IGNEOUS_LLM_WORKERS at a time. Without the model, not accepted; one whose call fails is asked again next run."""
+    from igneous.llm import LLMDisabled, cache_lookup_many, cache_store, concurrently, structured
+
+    def prompt_with(term: str, months: int, names: list[str]) -> str:
         return f"Term: {term}\nPresent across {months} months.\nThreads whose records often mention it:\n" + \
             "\n".join(f"- {n}" for n in sorted(names)[:20])
-    key = "threads-umbrella:v1:" + hashlib.sha256(prompt_with(thread_names).encode()).hexdigest()
-    cached = cache_lookup(key)
-    if cached is None:
-        if not settings.llm_enabled or not shown:
-            return False
-        try:
-            cached, _ = structured(
-                "Decide whether a term is the name of an organization, lab, program, club, team or company that "
-                "the listed projects/threads belong to (e.g. a university lab running several client projects). "
-                "Generic words, tools used everywhere (Zoom, Canvas), places, times, people's names and email "
-                "boilerplate are NOT. Answer only from the term and the thread names.",
-                prompt_with(shown),
-                {"type": "object", "additionalProperties": False, "required": ["umbrella", "confidence"],
-                 "properties": {"umbrella": {"type": "boolean"}, "confidence": {"type": "number"}}},
-                max_tokens=120, model=settings.llm_cheap_model)
-        except LLMDisabled:
-            return False
-        except Exception:  # not answered: asked again next run
-            return False
-        cache_store(key, cached)
-    return bool(cached.get("umbrella")) and (cached.get("confidence") or 0) >= 0.7
+
+    def ask(prompt: str):
+        return lambda: structured(UMBRELLA_SYSTEM, prompt, UMBRELLA_SCHEMA, max_tokens=120,
+                                  model=settings.llm_cheap_model)[0]
+
+    keys = ["threads-umbrella:v1:" + hashlib.sha256(prompt_with(term, months, names).encode()).hexdigest()
+            for term, names, months, _shown in asked]
+    answers = cache_lookup_many(keys)
+    todo = [(key, prompt_with(term, months, shown)) for key, (term, _names, months, shown) in zip(keys, asked, strict=True)
+            if key not in answers and settings.llm_enabled and shown]
+    for (key, _prompt), out in zip(todo, concurrently(ask(prompt) for _key, prompt in todo), strict=True):
+        if isinstance(out, LLMDisabled):
+            break
+        if not isinstance(out, Exception):  # a failed call: asked again next run
+            answers[key] = out
+            cache_store(key, out)
+    return [bool(answers.get(key, {}).get("umbrella")) and (answers.get(key, {}).get("confidence") or 0) >= 0.7
+            for key in keys]
 
 
 def stated_hierarchy(s: Session) -> int:
