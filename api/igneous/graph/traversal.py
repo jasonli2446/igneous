@@ -16,6 +16,7 @@ import hashlib
 import math
 import re
 from collections.abc import Iterable
+from datetime import UTC, datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -27,6 +28,8 @@ from igneous.graph.visibility import group_conversation, not_owner, shown, visib
 from igneous.when import answered, date_only_sql
 
 HALF_LIFE_DAYS = 90  # an interaction's weight halves every 90 days: last week ~1, six months ~0.25, 2 years ~0
+NOW_SHARE = 0.5  # an organization this much your life now leads the first ring: you left it in the last 90 days, or
+#                  its people are among your closest
 CONTAINED = 0.8  # share of two people's common records inside one project or group chat that makes it "that's how they know each other"
 MIN_SHOWN = 3   # every node you open shows at least this many connections, if it has them
 GROUP_MAX = 25  # members revealed at once when expanding a group or event
@@ -791,9 +794,10 @@ def empty_view(s: Session) -> dict:
 
 
 def view(s: Session, seed: int | None = None, per: int = 6) -> dict:
-    """The opening view for a centre (default: you): your orgs, then the strongest people, groups and sustained
-    projects, each linked to the centre, with what is part of what and the ties among them. With no seed and no one
-    to open on (no owner, or nothing linked to you), `empty_view`. Raises identity.NotFound for an unknown seed."""
+    """The opening view for a centre (default: you), all of it weighted by how much it is your life now: the
+    organizations you are part of now, then the strongest people, groups, sustained projects and organizations you
+    left, each linked to the centre, with what is part of what and the ties among them. With no seed and no one to
+    open on (no owner, or nothing linked to you), `empty_view`. Raises identity.NotFound for an unknown seed."""
     if seed is None:
         owner = identity.self_id(s)
         if owner is None:
@@ -804,30 +808,47 @@ def view(s: Session, seed: int | None = None, per: int = 6) -> dict:
     return dirty.cached(s, ("view", head, per), lambda: _view(s, head, per))
 
 
+def _lately(until: datetime | None) -> float:
+    """How much an organization you were at is your life now: 1 while you are there (no end, or one still ahead),
+    then halving every HALF_LIFE_DAYS from the day you left, as every interaction does."""
+    if until is None:
+        return 1.0
+    days = (datetime.now(UTC) - until).total_seconds() / 86400
+    return 1.0 if days <= 0 else 0.5 ** (days / HALF_LIFE_DAYS)
+
+
 def _view(s: Session, head: int, per: int) -> dict:
     me = identity.members(s, head)
     cats = dict(scored_members(s, head))
-    # Where you work and study: always part of your graph, at the top.
+    # Where you work and study, by how much it is your life now: one you left fades from the day you left
+    # (`_lately`), unless the people there are still close to you (its strength among the organizations). One that
+    # is still NOW_SHARE part of it leads the first ring; the rest compete for a place like everything else.
     life = your_orgs(s, me)
-    orgs = {o for o, _sch, _to in life}
+    close = {m["id"]: m["strength"] for m in cats.get("Organizations", [])}
+    present = {o: round(max(_lately(until), close.get(o, 0.0)), 3) for o, _sch, until in life}
     if life:
-        cats["Organizations"] = [{"id": o, "strength": 1.0 if to is None else 0.9} for o, _sch, to in life] + \
-            [m for m in cats.get("Organizations", []) if m["id"] not in orgs]
+        cats["Organizations"] = [{"id": o, "strength": st} for o, st in present.items()] + \
+            [m for m in cats.get("Organizations", []) if m["id"] not in present]
+    orgs = {o for o, st in present.items() if st >= NOW_SHARE}
     # Sections by how much they matter: the summed strength of their top members.
     order = sorted(cats, key=lambda c: (-sum(m["strength"] for m in cats[c][:10]), c))
     ranked = sorted(((m, c) for c in order for m in cats[c]), key=lambda mc: -mc[0]["strength"])
     pinned = set(s.execute(text("""
         SELECT n.id FROM nodes n JOIN thread_registry r ON r.key = n.key
         WHERE n.type = 'Project' AND r.pinned AND r.status = 'active'""")).scalars())
+    # A role's dates are as your resume states them ("2025-01", graph/profile.py), not instants: never a sustained run.
     sustained = set(s.execute(text("""
         SELECT id FROM nodes WHERE type = 'Project' AND COALESCE((props->>'records')::int, 0) >= 10
-          AND (props->>'end')::timestamptz - (props->>'start')::timestamptz >= interval '21 days'""")).scalars())
-    # The first ring is the most meaningful things in your life, not the top item of every kind: your orgs; then the
-    # strongest people and things overall, where a project must be sustained (weeks of activity, many of your own
-    # records) or pinned: a single dinner or a one-off flight is reachable by expanding, never up front.
+          AND CASE WHEN props->>'start' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}' AND props->>'end' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}'
+                   THEN (props->>'end')::timestamptz - (props->>'start')::timestamptz >= interval '21 days' END
+    """)).scalars())
+    # The first ring is the most meaningful things in your life now, not the top item of every kind: the organizations
+    # you are part of now; then the strongest people and things overall, where a project must be sustained (weeks of
+    # activity, many of your own records) or pinned: a single dinner or a one-off flight is reachable by expanding,
+    # never up front.
     size = per * 3
     meaningful = [mc for mc in ranked
-                  if mc[0]["id"] in orgs | pinned or mc[1] in ("People", "Groups")
+                  if mc[0]["id"] in present.keys() | pinned or mc[1] in ("People", "Groups")
                   or (mc[0]["id"] in sustained and mc[1] != "Events")]
     backbone = [mc for mc in meaningful if mc[0]["id"] in orgs]
     rest = [mc for mc in meaningful if mc[0]["id"] not in orgs]
