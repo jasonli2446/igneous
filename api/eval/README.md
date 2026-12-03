@@ -289,7 +289,7 @@ partly on another seed, so its retrieval is scored on the default seed alone.
     things ("Lisbon · Jan-Mar 2025", "Heron · May-Jul 2025"): same word, same weeks, same people
     (graph/resolve_threads.py `same_anchor`). The chat's days after the trip stay out of it.
   - The capstone team's chat ("Harborline capstone") joins CS 481, whose own mail and design doc name Harborline.
-  - The hiring ("Northwind · Dec-Jan 2025": the interviews and the offer, mostly mail with northwind.example.com)
+  - The hiring ("Northwind · Nov 2024-Feb 2025": the interviews and the offer, mostly mail with northwind.example.com)
     is Northwind Robotics' own thread, the one the company stands for, and holds both roles.
 - Every gold thread holds all of its gold records, and none holds a record that must stay out: the "remember
   Lisbon?" chat six months after the trip isn't in the trip.

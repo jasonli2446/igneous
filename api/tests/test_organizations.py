@@ -67,6 +67,32 @@ def test_a_sustained_two_way_exchange_with_three_people_is_where_you_worked(db):
     assert (start.date(), end.date()) == (day(0).date(), day(22).date())
 
 
+def test_an_exchange_by_chat_is_one_and_its_reason_says_so(db):
+    """Three people at acme.test chat with you on Google Chat over three weeks, and never mail: that is a sustained
+    two-way exchange, whose reason says it came through chat and which cites the chat days. Once you mail one of them
+    too, it says messages, which holds for whichever of them it cites; mail alone says mail."""
+    def reason() -> tuple:
+        return db.execute(text("""
+            SELECT e.props->'why', (SELECT array_agg(DISTINCT si.source) FROM edge_evidence ev
+                                    JOIN source_items si ON si.id = ev.source_item_id WHERE ev.edge_id = e.id)
+            FROM edges e JOIN nodes p ON p.id = e.src WHERE e.extractor = 'organizations' AND p.key = 'me'""")).one()
+
+    mail(db, "hello", ME, ["pal@gmail.com"], "Hello", day(0), sent=True)  # your address, at a mail provider
+    for p in ACME:
+        for d in (0, 10, 21):
+            put(db, "takeout_chat", f"chat/dm-{p}/{d}", p, {"group": f"dm-{p}", "conversation": p,
+                                                            "participants": [ME, p], "senders": [ME, p]},
+                day(d), "standup notes")
+    build(db)
+    assert worked_at(db) == {("me", "acme.test"), *((p, "acme.test") for p in ACME)}
+    assert tuple(reason()) == (["two-way chat with 3 people at acme.test"], ["takeout_chat"])
+    exchange(db, ACME[:1], [30])
+    build(db)
+    why, cited = reason()
+    assert why == ["two-way messages with 3 people at acme.test"] and sorted(cited) == ["gmail", "takeout_chat"]
+    assert organizations._carried_by({"gmail", "email"}) == "mail"
+
+
 @pytest.mark.parametrize(("people", "days"), [(ACME[:2], [0, 10, 21]), (ACME, [0, 1, 2]), (ACME, [0])])
 def test_fewer_people_or_a_shorter_exchange_says_nothing(db, people, days):
     exchange(db, people, days)

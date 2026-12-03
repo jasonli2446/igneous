@@ -305,8 +305,9 @@ make persona CLEAN=1  # the same, replacing an igneous_persona that exists
 Point the API at it with `IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_persona`.
 The persona database takes no other source and stores no account. The build places her classes under Lakeshore
 University, her job's threads under Northwind Robotics and the Heron field trials under her internship, and leaves
-her trips and her side project on their own. Without a model, threads are named by their term and months ("Lisbon ·
-Jan-Mar 2025"). With a key and the persona's sources opted in
+her trips and her side project on their own. Without a model, a thread is named by its term and the months it is
+shown with, each year where its months are ("Lisbon · Jan-Mar 2025", "Northwind · Nov 2024-Feb 2025"); a class's
+months are its term. With a key and the persona's sources opted in
 (`IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard`, `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`), a
 build also names them and checks each placement. Its gold set makes it an evaluation too (`api/eval/README.md`), and
 `docs/final-demo.md` is the demo that runs on it.
@@ -541,7 +542,7 @@ The exception is `research`, which also keeps its run.
 | `find(name)` | A name to node ids: people (every address and number they use, each other one listed with what joined it and the records it rests on), projects, trips, classes, organizations, conversations, events, places, files. Each says what it is in a line: how many messages a person shares with you, what a conversation is (an email thread, a group chat, a chat, an AI chat, a code discussion) and how many take part. A person's `detail` tells them apart from a namesake: where they work or study, when the records shared with the client name it, else the kind of identity they are (a LinkedIn profile, a phone number); never their address's domain |
 | `open_node(node_id)` | What a node is made of, as the explorer opens it; apart from that, the neighbours it adds for context when it has few things of its own (`nearby`); what it is part of; and its activity (message counts and dates). A thread that is an organization's own records (how you were hired there) says it stands for the organization, which names it as its own |
 | `why_connected(a, b)` | Each link between two nodes (its kind; what it says where its kind alone would say it wrong, such as a degree "studied at" a school, and who introduced two people; the rule, AI check or person that made it; who checked it: its own records, the AI checker or you; its reason and records), every message they share and how many conversations hold them, the busiest of those and the events they share, your corrections to the pair; else the shortest path. For two identities of one person, the identity links that make them one, each with its records |
-| `timeline(node_id, other_node_id, limit)` | Dated activity, one entry per record and counterpart with every link between them (a chat day you wrote in and read is one entry), or a pair's history: the links between the two and the records both are on (a mail one sent the other, a chat day both were in). Kinds, directions, dates, record ids and who made an introduction; no record text |
+| `timeline(node_id, other_node_id, limit)` | Dated activity, one entry per record and counterpart with every link between them (a chat day you wrote in and read is one entry), or a pair's history: the links between the two and the records both are on (a mail one sent the other, a chat day both were in). Kinds, directions, dates as written (a date-only record's day, a role's "2025-01"), record ids and who made an introduction; no record text |
 | `commitments(node_id, status, limit)` | Promises the model found in a node's records (`open`, `resolved` or `all`), each with the span it was read from |
 | `sources(node_id, limit, offset)` | The records a node is made of, newest first, with item ids and snippets |
 | `read_item(item_id, offset, max_chars)` | One record in full, in pages |
