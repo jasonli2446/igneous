@@ -291,12 +291,13 @@ function ModelPanel({ model }: { model: ModelStatus }) {
     state = "Hosted model calls are off (IGNEOUS_LLM_ENABLED=false). Search and the graph work; Ask and Brief me are "
       + "unavailable.";
   } else if (!model.configured) {
-    state = "No Bedrock key is set, so no model is called and Ask and Brief me are unavailable: save one with "
-      + "`igneous connect bedrock`, or set AWS_BEARER_TOKEN_BEDROCK in the API's environment. Search and the graph "
-      + "work without it.";
+    state = "No model key is set, so no model is called and Ask and Brief me are unavailable: save an Amazon Bedrock "
+      + "key with `igneous connect bedrock` or a Claude API key with `igneous connect claude-api`, or set "
+      + "AWS_BEARER_TOKEN_BEDROCK or ANTHROPIC_API_KEY in the API's environment. Search and the graph work without it.";
   } else {
+    const where = model.service === "claude_api" ? "the Claude API" : "Amazon Bedrock";
     state = "Ask, Brief me (the research agent), AI extraction, summaries, naming your life threads and projects, "
-      + "reading your resume, and the checks on each connection send text to a model on Amazon Bedrock. They read "
+      + `reading your resume, and the checks on each connection send text to a model on ${where}. They read `
       + "only the sources opted in here; everything else stays on this computer and reaches the model only as a "
       + "count. Search may also send your question, never your records, to pick out names and dates.";
   }

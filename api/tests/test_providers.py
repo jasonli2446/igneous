@@ -1,4 +1,4 @@
-"""What the Bedrock provider sends and how it fails, against a fake Anthropic client: no network, no credentials."""
+"""What the Claude provider sends and how it fails, against a fake Anthropic client: no network, no credentials."""
 import json
 from types import SimpleNamespace
 
@@ -8,7 +8,7 @@ import pytest
 
 from igneous import llm, providers
 from igneous.providers import (
-    BedrockProvider,
+    ClaudeProvider,
     LLMDisabled,
     ProviderError,
     ProviderTimeout,
@@ -46,7 +46,7 @@ class FakeMessages:
 def bedrock(monkeypatch):
     """A provider whose client is a fake; `connect(*outcomes)` sets what each request gets back."""
     monkeypatch.setattr(providers.settings, "llm_enabled", True)
-    provider = BedrockProvider(SONNET, max_retries=2)
+    provider = ClaudeProvider(SONNET, max_retries=2)
 
     def connect(*outcomes) -> FakeMessages:
         messages = FakeMessages(*outcomes)
@@ -88,7 +88,7 @@ def test_the_sdk_is_the_only_retry_layer(bedrock, monkeypatch):
         bedrock.chat([{"role": "user", "content": "U"}])
     assert len(sent) == 1  # the SDK already retried underneath; the provider adds no attempts
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "dummy-not-a-real-token")
-    client = BedrockProvider(SONNET, max_retries=3)._client()
+    client = ClaudeProvider(SONNET, max_retries=3)._client()
     assert client.max_retries == 3
 
 
@@ -124,12 +124,13 @@ def test_failures_are_explicit_provider_errors(bedrock, outcome, error, words):
 
 def test_no_token_or_the_kill_switch_is_llm_disabled(monkeypatch):
     monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.setattr(providers.settings, "llm_enabled", True)
     with pytest.raises(LLMDisabled, match="no model key"):
-        BedrockProvider(SONNET, 2).chat([{"role": "user", "content": "U"}])
+        ClaudeProvider(SONNET, 2).chat([{"role": "user", "content": "U"}])
     monkeypatch.setattr(providers.settings, "llm_enabled", False)
     with pytest.raises(LLMDisabled, match="IGNEOUS_LLM_ENABLED"):
-        BedrockProvider(SONNET, 2).chat([{"role": "user", "content": "U"}])
+        ClaudeProvider(SONNET, 2).chat([{"role": "user", "content": "U"}])
     assert issubclass(LLMDisabled, ProviderUnavailable) and issubclass(ProviderUnavailable, ProviderError)
 
 
@@ -254,11 +255,13 @@ def test_the_claude_api_stands_in_when_there_is_no_bedrock_key(bedrock, monkeypa
     key, when there is one, wins."""
     monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "dummy-not-a-real-key")
-    assert providers.unavailable() is None and llm.model_status()["configured"] is True
-    client = BedrockProvider(SONNET, max_retries=2)._client()
+    assert providers.unavailable() is None
+    assert llm.model_status()["configured"] is True and llm.model_status()["service"] == "claude_api"
+    client = ClaudeProvider(SONNET, max_retries=2)._client()
     assert type(client) is anthropic.Anthropic and client.max_retries == 2
     monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "dummy-not-a-real-token")
-    assert type(BedrockProvider(SONNET, max_retries=2)._client()) is anthropic.AnthropicBedrock
+    assert type(ClaudeProvider(SONNET, max_retries=2)._client()) is anthropic.AnthropicBedrock
+    assert llm.model_status()["service"] == "bedrock"
     assert providers.api_model(SONNET) == "claude-sonnet-5-5"
     assert providers.api_model("us.anthropic.claude-haiku-4-5-20251001-v1:0") == "claude-haiku-4-5-20251001"
     assert providers.api_model("claude-sonnet-5-5") == "claude-sonnet-5-5"
@@ -268,9 +271,14 @@ def test_the_claude_api_stands_in_when_there_is_no_bedrock_key(bedrock, monkeypa
     assert sent[0]["model"] == "claude-sonnet-5-5"
 
 
-def test_the_key_comes_from_the_environment_else_from_what_connect_saved(monkeypatch):
-    """`igneous connect bedrock` saves the key encrypted in the data folder, for processes a client starts with nothing
-    from your shell (the MCP server); the environment wins; `disconnect bedrock` forgets it."""
+@pytest.mark.parametrize(("name", "stored", "variable", "lookup", "service"), [
+    ("bedrock", "bedrock", "AWS_BEARER_TOKEN_BEDROCK", providers.bedrock_key, "bedrock"),
+    ("claude-api", "claude_api", "ANTHROPIC_API_KEY", providers.anthropic_key, "claude_api"),
+])
+def test_the_key_comes_from_the_environment_else_from_what_connect_saved(monkeypatch, name, stored, variable,
+                                                                        lookup, service):
+    """`igneous connect bedrock` (or `claude-api`) saves the key encrypted in the data folder, for processes a client
+    starts with nothing from your shell (the MCP server); the environment wins; `disconnect` forgets it."""
     from typer.testing import CliRunner
 
     from igneous import cli
@@ -278,19 +286,21 @@ def test_the_key_comes_from_the_environment_else_from_what_connect_saved(monkeyp
     from igneous.connectors import secrets
 
     monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     runner = CliRunner()
-    assert providers.bedrock_key() is None and llm.model_status()["configured"] is False
-    assert runner.invoke(cli.app, ["connect", "bedrock"], input="saved-key-value\n").exit_code == 0
-    stored = secrets._local("bedrock")
-    assert stored.is_relative_to(settings.data_dir) and b"saved-key-value" not in stored.read_bytes()
-    assert oct(stored.stat().st_mode & 0o777) == "0o600"
-    assert providers.bedrock_key() == "saved-key-value" and llm.model_status()["configured"] is True
-    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "environment-key")
-    assert providers.bedrock_key() == "environment-key"
-    monkeypatch.delenv("AWS_BEARER_TOKEN_BEDROCK")
-    assert runner.invoke(cli.app, ["disconnect", "bedrock"]).exit_code == 0
-    assert providers.bedrock_key() is None
-    assert runner.invoke(cli.app, ["disconnect", "bedrock"]).exit_code != 0
+    assert lookup() is None and llm.model_status()["configured"] is False and llm.model_status()["service"] is None
+    assert runner.invoke(cli.app, ["connect", name], input="saved-key-value\n").exit_code == 0
+    saved = secrets._local(stored)
+    assert saved.is_relative_to(settings.data_dir) and b"saved-key-value" not in saved.read_bytes()
+    assert oct(saved.stat().st_mode & 0o777) == "0o600"
+    assert lookup() == "saved-key-value"
+    assert llm.model_status()["configured"] is True and llm.model_status()["service"] == service
+    monkeypatch.setenv(variable, "environment-key")
+    assert lookup() == "environment-key"
+    monkeypatch.delenv(variable)
+    assert runner.invoke(cli.app, ["disconnect", name]).exit_code == 0
+    assert lookup() is None and providers.unavailable() == providers.NO_KEY
+    assert runner.invoke(cli.app, ["disconnect", name]).exit_code != 0
 
 
 def test_hosted_calls_run_several_at_once_and_come_back_in_order_with_their_failures(monkeypatch):

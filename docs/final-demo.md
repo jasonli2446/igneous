@@ -36,7 +36,7 @@ What is in them, so you know what to click:
    IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true                 # its documents (resumes, notes) too
    IGNEOUS_TIMEZONE=America/New_York                        # Mira's days, as make persona keyed them
    ```
-3. **Let the model read it** (needs `AWS_BEARER_TOKEN_BEDROCK` in the API's shell): start the API and press
+3. **Let the model read it** (needs a model key: `igneous connect bedrock` or `claude-api`): start the API and press
    **Rebuild** on the Sources page once (or run `cd api && uv run igneous pipeline`). The model names the threads
    ("Lisbon trip", "CS 452") and says what kind each is, reads the resumes for where Mira studied and worked, and
    checks every derived link, the placements under her school and job among them. Without a key the graph still
@@ -57,7 +57,7 @@ What is in them, so you know what to click:
    uv run igneous mcp install --database igneous_persona --sources email,fs,takeout,gcal,linkedin,ai_chats,vcard
    uv run igneous mcp install --name igneous-enron --database igneous --sources email
    uv run igneous mcp install --name igneous-write --database igneous_persona --sources email,fs,takeout,gcal,linkedin,ai_chats,vcard --write
-   uv run igneous connect bedrock     # for `ask` and `research`: the model key, saved where the server finds it
+   uv run igneous connect bedrock     # for `ask` and `research`: the model key (or claude-api), saved where the server finds it
    claude mcp list | grep igneous     # -> ✔ Connected, three times
    ```
    The persona's documents also need `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true` in `api/.env` (step 2). Nothing
@@ -227,9 +227,9 @@ in a fresh session before recording: times depend on the model and on the warm c
 |---|---|
 | `make persona` says the database exists | Use it as it is, or rebuild from scratch: `make persona CLEAN=1`. |
 | The Synthetic persona entry says it never goes beside other records | The API points at another database. Set `IGNEOUS_DATABASE_URL` to `igneous_persona` and restart the API. |
-| Threads are named like "Lisbon · Jan-Mar 2025" | The model hasn't read the persona: set `AWS_BEARER_TOKEN_BEDROCK` and the opt-ins (step 2), then Rebuild once. Without it the classes, the job and its roles are still placed, but no thread has a name of its own and nothing checks the links. |
+| Threads are named like "Lisbon · Jan-Mar 2025" | The model hasn't read the persona: save a model key and set the opt-ins (step 2), then Rebuild once. Without it the classes, the job and its roles are still placed, but no thread has a name of its own and nothing checks the links. |
 | First tool call says "waiting for MCP servers" | Another configured server is slow; igneous still connects. Remove the slow one before recording. |
 | A trip or org opens with almost nothing | Its records arrived after the last build. Press Rebuild (or run `igneous pipeline`); the graph switches over when it publishes. |
-| `ask` returns "ask is unavailable" | The server found no model key: run `cd api && uv run igneous connect bedrock` and start a new session. |
+| `ask` returns "ask is unavailable" | The server found no model key: run `cd api && uv run igneous connect bedrock` (or `claude-api`) and start a new session. |
 | `ask` says no source is opted in, or answers show `withheld` counts | The server was registered without the persona's opt-ins: run step 6's `igneous mcp install` again. |
 | `me` takes a second or more | Each `claude` session starts its own server, which works out the view on its first `me` (1.2 s on the persona) and keeps it until the graph changes. |

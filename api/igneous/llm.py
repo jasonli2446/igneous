@@ -25,9 +25,8 @@ from igneous.providers import (
     ProviderTimeout,
     ProviderUnavailable,
     TurnResult,
-    anthropic_key,
-    bedrock_key,
     chat,
+    service,
     tool_turn,
     unavailable,
 )
@@ -278,5 +277,6 @@ def require_whole_corpus(s: Session) -> None:
 
 def model_status() -> dict:
     """What the Sources page says about hosted model use."""
-    return {"enabled": settings.llm_enabled, "configured": bool(bedrock_key() or anthropic_key()),
+    hosted = service()
+    return {"enabled": settings.llm_enabled, "configured": hosted is not None, "service": hosted,
             "sources": sorted(allowed_sources()), "local_sources": settings.local_sources_model_enabled}

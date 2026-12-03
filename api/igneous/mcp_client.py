@@ -3,7 +3,7 @@
 `install` runs `claude mcp add` with the command a client starts: this checkout's `igneous mcp`, and the database and
 opted-in sources it should serve when they differ from api/.env. No credential goes into the client's configuration:
 the server reads the database's password from api/.env and the model key from the environment or from what
-`igneous connect bedrock` saved, when it starts.
+`igneous connect bedrock` or `igneous connect claude-api` saved, when it starts.
 
 `check` starts that same command with this shell's environment, so it checks the server the shell configures (api/.env
 and any IGNEOUS_* variables set), calls each tool once over the protocol with arguments it takes from the answers

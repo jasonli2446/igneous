@@ -1,5 +1,5 @@
-"""Model access: local FastEmbed models for embeddings and reranking, and Claude for chat: on Amazon Bedrock, or on
-the Claude API when only an Anthropic API key is set.
+"""Model access: local FastEmbed models for embeddings and reranking, and Claude for chat: on Amazon Bedrock with a
+Bedrock key, else on the Claude API with a Claude API key.
 
 Embedding and reranking run on this computer and send nothing anywhere. Chat is the one hosted call, in two shapes: one
 answer (`chat`), and one turn of a conversation with tools (`tool_turn`, for the research agent). Every caller reaches
@@ -35,7 +35,7 @@ class ProviderTimeout(ProviderUnavailable):
 
 
 class LLMDisabled(ProviderUnavailable):
-    """Hosted model calls are turned off (IGNEOUS_LLM_ENABLED=false) or not configured (no Bedrock token)."""
+    """Hosted model calls are turned off (IGNEOUS_LLM_ENABLED=false) or not configured (no model key)."""
 
 
 @dataclass(frozen=True)
@@ -136,8 +136,17 @@ def bedrock_key() -> str | None:
 
 
 def anthropic_key() -> str | None:
-    """A Claude API key: ANTHROPIC_API_KEY in the environment. Used when there is no Bedrock key."""
-    return os.environ.get("ANTHROPIC_API_KEY") or None
+    """A Claude API key, used when there is no Bedrock key: ANTHROPIC_API_KEY in the environment, else the one
+    `igneous connect claude-api` saved (encrypted in the data folder)."""
+    from igneous.connectors import secrets
+
+    return os.environ.get("ANTHROPIC_API_KEY") or secrets.load_local("claude_api")
+
+
+def service() -> str | None:
+    """Which service hosted calls go to: "bedrock" when there is a Bedrock key, else "claude_api" when there is a
+    Claude API key, else None."""
+    return "bedrock" if bedrock_key() else "claude_api" if anthropic_key() else None
 
 
 def api_model(model_id: str) -> str:
@@ -148,8 +157,8 @@ def api_model(model_id: str) -> str:
 
 
 TURNED_OFF = "model calls are turned off (IGNEOUS_LLM_ENABLED=false)"
-NO_KEY = ("no model key: set AWS_BEARER_TOKEN_BEDROCK (or save one with `igneous connect bedrock`), or set "
-          "ANTHROPIC_API_KEY for the Claude API")
+NO_KEY = ("no model key: save a Bedrock key with `igneous connect bedrock` or a Claude API key with `igneous connect "
+          "claude-api`, or set AWS_BEARER_TOKEN_BEDROCK or ANTHROPIC_API_KEY")
 
 
 def unavailable() -> str | None:
@@ -157,7 +166,7 @@ def unavailable() -> str | None:
     starts paid work in the background checks before it starts."""
     if not settings.llm_enabled:
         return TURNED_OFF
-    if not (bedrock_key() or anthropic_key()):
+    if service() is None:
         return NO_KEY
     return None
 
@@ -177,9 +186,9 @@ def _usage(usage: Any) -> dict[str, int]:
     return out
 
 
-class BedrockProvider:
-    """Claude through the Anthropic SDK: on Amazon Bedrock with a Bedrock key, else on the Claude API with
-    ANTHROPIC_API_KEY (the same models, under the API's ids). The SDK retries connection errors and 408, 409, 429 and
+class ClaudeProvider:
+    """Claude through the Anthropic SDK: on Amazon Bedrock with a Bedrock key, else on the Claude API with a Claude API
+    key (the same models, under the API's ids). The SDK retries connection errors and 408, 409, 429 and
     5xx responses, with backoff, up to IGNEOUS_HOSTED_RETRIES times; nothing here retries again."""
 
     def __init__(self, model_name: str, max_retries: int):
@@ -290,8 +299,8 @@ def _reranker() -> CrossEncoderProvider:
 
 
 @lru_cache(maxsize=1)
-def _chat_model() -> BedrockProvider:
-    return BedrockProvider(settings.llm_model, settings.hosted_retries)
+def _chat_model() -> ClaudeProvider:
+    return ClaudeProvider(settings.llm_model, settings.hosted_retries)
 
 
 def embed(texts: list[str], *, query: bool = False) -> list[list[float]]:

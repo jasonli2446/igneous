@@ -335,7 +335,10 @@ export type SourceInfo = {
   model: { id: string; allowed: "yes" | "partly" | "no"; note: string };
 };
 
-export type ModelStatus = { enabled: boolean; configured: boolean; sources: string[]; local_sources: boolean };
+// service: where hosted calls go, "bedrock" with a Bedrock key, else "claude_api" with a Claude API key; null with neither.
+export type ModelStatus = {
+  enabled: boolean; configured: boolean; service: "bedrock" | "claude_api" | null; sources: string[]; local_sources: boolean;
+};
 /** GET /sources: every source, the hosted model's state, and what a record from each stored source value is called. */
 export type SourcesAnswer = { sources: SourceInfo[]; model: ModelStatus; labels: Record<string, string> };
 

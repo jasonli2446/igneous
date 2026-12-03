@@ -257,8 +257,13 @@ def import_ai_export(path: Path = typer.Argument(..., exists=True, dir_okay=Fals
     print(f"{result['provider']}: {result['conversations']} conversations; {_stats(result)} in {time.time() - t:.1f}s")
 
 
+# The model keys `connect` saves on this computer: the name it takes → (the name it is stored under, what it is).
+MODEL_KEYS = {"bedrock": ("bedrock", "Bedrock API key"), "claude-api": ("claude_api", "Claude API key")}
+PROVIDERS = "google, github, calendar-feed, bedrock or claude-api"
+
+
 @app.command()
-def connect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google, github, calendar-feed or bedrock"),
+def connect(provider: str = typer.Argument(..., metavar="PROVIDER", help=PROVIDERS),
             name: str = typer.Argument(None, metavar="NAME", help="calendar-feed: the name to save it under (Canvas)"),
             browser: bool = typer.Option(True, help="google: open the browser; --no-browser just prints the URL")):
     """Connect an account, read-only, or save the model key; everything is stored encrypted.
@@ -274,15 +279,19 @@ def connect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google
 
     bedrock: the Amazon Bedrock API key the hosted model calls use, typed at the hidden prompt or given on stdin. It
     is saved in the data folder, not the database, so every database and every process (the API, the CLI, the MCP
-    server its client starts) finds it; AWS_BEARER_TOKEN_BEDROCK in the environment wins over it."""
-    if provider == "bedrock":
+    server its client starts) finds it; AWS_BEARER_TOKEN_BEDROCK in the environment wins over it.
+
+    claude-api: a Claude API key (from the Claude Console), saved the same way, for the same models on the Claude API;
+    ANTHROPIC_API_KEY in the environment wins over it, and a Bedrock key, when there is one, wins over both."""
+    if provider in MODEL_KEYS:
         from igneous.connectors import secrets
 
-        key = typer.prompt("Bedrock API key", hide_input=True) if sys.stdin.isatty() else sys.stdin.read()
+        stored, label = MODEL_KEYS[provider]
+        key = typer.prompt(label, hide_input=True) if sys.stdin.isatty() else sys.stdin.read()
         if not key.strip():
             raise typer.BadParameter("no key given")
-        secrets.save_local("bedrock", key)
-        print("saved the Bedrock key")
+        secrets.save_local(stored, key)
+        print(f"saved the {label}")
     elif provider in ("google", "github"):
         from igneous.connectors import secrets
         from igneous.persona import load as persona
@@ -321,25 +330,26 @@ def connect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google
             raise typer.BadParameter(str(e)) from e
         print("saved the calendar feed", saved)
     else:
-        raise typer.BadParameter("connect google, github, calendar-feed or bedrock")
+        raise typer.BadParameter(f"connect {PROVIDERS}")
 
 
 @app.command()
-def disconnect(provider: str = typer.Argument(..., metavar="PROVIDER", help="google, github, calendar-feed or bedrock"),
+def disconnect(provider: str = typer.Argument(..., metavar="PROVIDER", help=PROVIDERS),
                account: str = typer.Argument(None, help="the account's email (google), login (github) or the feed's "
                                                         "name (calendar-feed)")):
     """Forget an account's stored token, so nothing syncs it (what it synced stays; connecting it again resumes), or
     the saved model key."""
     from igneous.connectors import secrets
 
-    if provider == "bedrock":
-        if not secrets.delete_local("bedrock"):
-            raise typer.BadParameter("no Bedrock key is saved")
-        print("forgot the Bedrock key")
+    if provider in MODEL_KEYS:
+        stored, label = MODEL_KEYS[provider]
+        if not secrets.delete_local(stored):
+            raise typer.BadParameter(f"no {label} is saved")
+        print(f"forgot the {label}")
         return
     stored = {"google": "google", "github": "github", "calendar-feed": "calendar_feed"}.get(provider)
     if stored is None:
-        raise typer.BadParameter("disconnect google, github, calendar-feed or bedrock")
+        raise typer.BadParameter(f"disconnect {PROVIDERS}")
     if not account:
         raise typer.BadParameter(f"which {provider} account?", param_hint="ACCOUNT")
     with session() as s:
@@ -558,8 +568,8 @@ def mcp_install(name: str = typer.Option("igneous", help="the name Claude Code l
                 write: bool = typer.Option(None, "--write/--read-only", help=WRITE_HELP)):
     """Register this checkout's server with Claude Code (`claude mcp add`), replacing one registered under the same
     name. No credential goes into Claude Code's configuration: the server reads the database password from api/.env
-    and the model key (only `ask` and `research` need it) from AWS_BEARER_TOKEN_BEDROCK or `igneous connect
-    bedrock`."""
+    and the model key (only `ask` and `research` need it) from the environment, or the one `igneous connect bedrock`
+    or `igneous connect claude-api` saved."""
     from igneous import db, mcp_client
 
     if database:

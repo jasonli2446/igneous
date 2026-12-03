@@ -18,7 +18,7 @@ from scripted_model import ScriptedAgent, ScriptedWriter, shown
 from sqlalchemy import text
 from typer.testing import CliRunner
 
-from igneous import jobs, llm, mcp_server
+from igneous import jobs, llm, mcp_server, providers
 from igneous.agent import report, research, tools
 from igneous.config import settings
 from igneous.db import SessionLocal
@@ -548,8 +548,8 @@ def test_the_mcp_research_tool_says_why_it_cannot_run(project, model, monkeypatc
     model(failing(llm.ProviderUnavailable("Bedrock is rate-limiting")))
     with pytest.raises(ToolError, match="research failed: Bedrock is rate-limiting"):
         asyncio.run(mcp_server.server.call_tool("research", {"question": QUESTION}))
-    monkeypatch.setattr(llm, "unavailable", lambda: "no Bedrock key: set AWS_BEARER_TOKEN_BEDROCK")
-    with pytest.raises(ToolError, match="research is unavailable: no Bedrock key"):
+    monkeypatch.setattr(llm, "unavailable", lambda: providers.NO_KEY)
+    with pytest.raises(ToolError, match="research is unavailable: no model key"):
         asyncio.run(mcp_server.server.call_tool("research", {"question": QUESTION}))
     monkeypatch.setattr(settings, "llm_sources", "")
     with pytest.raises(ToolError, match="no source is opted in"):

@@ -1,7 +1,7 @@
 """Check the model providers: the local ones always, the hosted ones only when asked (a paid request to each).
 
     cd api && uv run python scripts/provider_smoke.py
-    cd api && AWS_BEARER_TOKEN_BEDROCK=... uv run python scripts/provider_smoke.py --hosted
+    cd api && uv run python scripts/provider_smoke.py --hosted     # with a model key (README, "The key")
 
 Local: one embedding and one reranking, on this computer. --hosted: one schema-constrained request to each hosted
 model Igneous uses (IGNEOUS_LLM_MODEL for answers, IGNEOUS_LLM_CHEAP_MODEL for high-volume checks), sent the way every
@@ -12,11 +12,10 @@ request's shape (its effort setting, the JSON schema, the tool, the conversation
 sends no record, only the instructions below. Exits non-zero if anything fails.
 """
 import argparse
-import os
 
 from igneous import llm
 from igneous.config import settings
-from igneous.providers import embed, rerank
+from igneous.providers import NO_KEY, embed, rerank, service
 
 SCHEMA = {
     "type": "object",
@@ -67,10 +66,11 @@ def main() -> None:
           f"{settings.reranker_model} scored {len(scores)} documents")
 
     if not args.hosted:
-        print("hosted models not called. Re-run with --hosted and AWS_BEARER_TOKEN_BEDROCK set to test them.")
+        print("hosted models not called. Re-run with --hosted and a model key to test them.")
         return
-    if not os.environ.get("AWS_BEARER_TOKEN_BEDROCK"):
-        raise SystemExit("--hosted requires AWS_BEARER_TOKEN_BEDROCK; no hosted request was made.")
+    if (where := service()) is None:
+        raise SystemExit(f"--hosted requires a model key ({NO_KEY}); no hosted request was made.")
+    print(f"hosted: {'Amazon Bedrock' if where == 'bedrock' else 'the Claude API'}")
     failed = 0
     for role, model in (("answers", settings.llm_model), ("checks", settings.llm_cheap_model)):
         try:

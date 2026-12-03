@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from mcp.server.mcpserver.exceptions import ToolError
 from sqlalchemy import text
 
-from igneous import llm
+from igneous import llm, providers
 from igneous.providers import ChatResult, LLMDisabled, ProviderError, ProviderUnavailable
 from igneous.rag import qa, rerank
 
@@ -260,7 +260,7 @@ def test_ask_route_maps_provider_failures_and_validates_its_body(mailbox, model,
     assert r.status_code == 200 and r.json()["reason"] == "model_not_set_up" and r.json()["answerable"] is False
     assert "AWS_BEARER_TOKEN_BEDROCK" in r.json()["answer"] and r.json()["citations"] == r.json()["evidence"] == []
     # And it is said at once, before any search: whatever the question, nothing could answer it.
-    monkeypatch.setattr(llm, "unavailable", lambda: "no Bedrock key: set AWS_BEARER_TOKEN_BEDROCK")
+    monkeypatch.setattr(llm, "unavailable", lambda: providers.NO_KEY)
     monkeypatch.setattr(qa, "gather", lambda *_args, **_kwargs: pytest.fail("Ask searched with no model to answer"))
     for question in (QUESTION, "zzqx vbnm"):
         r = client.post("/ask", json={"question": question, "mode": "lexical"})
