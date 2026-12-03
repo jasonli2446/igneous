@@ -79,8 +79,9 @@ inferred links for, and goes when you remove it or undo it.
 - "+ Connect to…" offers the ways the API allows two things to connect, never "same person". A link you or an agent
   added shows as yours (or as added by the agent) in the Why panel, with Remove; Undo brings it back.
 - "Same person as…" merges two people after you confirm. A person's panel lists the other addresses, numbers and
-  profiles merged into them ("Also known as"), each with "Not the same person", except, on your own panel, those your
-  own identity signals make yours (your account, your sent mail).
+  profiles merged into them ("Also known as"). Each has "Why", the links that make it them, with what each match rests
+  on and the records it cites, and "Not the same person", except, on your own panel, those your own identity signals
+  make yours (your account, your sent mail).
 - A project's panel lists your rename, your hide and what you merged into it, each with its own undo (Undo rename,
   Unhide, Separate), for as long as the correction stands.
 - "Links to check" lists the links the verifier was unsure about (`GET /graph/suggestions`), with how many there are

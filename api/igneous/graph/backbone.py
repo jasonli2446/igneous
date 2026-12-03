@@ -290,14 +290,19 @@ def _org_thread(w: Writer, org: dict, threads: list[dict]) -> tuple[int, str | N
     elif same:
         tid = min(same, key=lambda t: (-((t["props"] or {}).get("records") or 0), t["id"]))["id"]
         why = "same name as the organization"
-        # Every other thread with its name is the same thing too: its children move up to the org's thread, and it
-        # leaves the view (the last step hides what this flag marks).
+        # Every other thread with its name is the same thing too: its children move up to the org's thread, citing
+        # the records their links to it cited, and it leaves the view (the last step hides what this flag marks).
         for t in same:
             if t["id"] != tid:
-                for c, p in s.execute(text("""SELECT e.src, e.props FROM edges e JOIN nodes c ON c.id = e.src
-                                              AND c.type = 'Project' WHERE e.dst = :gone AND e.type = 'PART_OF'
-                                              AND e.src <> :keep ORDER BY e.src"""), {"gone": t["id"], "keep": tid}):
-                    w.edge(c, tid, "PART_OF", p, confidence=1.0)
+                for c, p, sid, cited in s.execute(text("""
+                        SELECT e.src, e.props, e.source_item_id,
+                               ARRAY(SELECT ev.source_item_id FROM edge_evidence ev WHERE ev.edge_id = e.id
+                                     AND ev.source_item_id IS NOT NULL ORDER BY ev.source_item_id) AS cited
+                        FROM edges e JOIN nodes c ON c.id = e.src AND c.type = 'Project'
+                        WHERE e.dst = :gone AND e.type = 'PART_OF' AND e.src <> :keep ORDER BY e.src, e.id"""),
+                        {"gone": t["id"], "keep": tid}):
+                    w.edge(c, tid, "PART_OF", p, confidence=1.0, source_item_id=sid,
+                           evidence=[(x, "backbone", {}) for x in cited])
                 s.execute(text("UPDATE nodes SET props = props || jsonb_build_object('same_as_org', CAST(:o AS bigint)) "
                                "WHERE id = :t"), {"t": t["id"], "o": org["id"]})
     else:

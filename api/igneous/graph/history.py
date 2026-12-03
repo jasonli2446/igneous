@@ -210,7 +210,8 @@ def commitments(s: Session, status: str = "open", limit: int = 50, node_id: int 
     """Cited model-derived claims, optionally scoped to a node's own or directly connected records.
 
     A person's scope includes sent/received messages; an entity's scope includes its member records.
-    Scope is applied before the result limit, and merged identities share the same records.
+    Scope is applied before the result limit, and merged identities share the same records. An identity link's
+    evidence (the records of the two identities it joins) widens no scope: a person's own are in it already.
     """
     if node_id is not None:
         from igneous.graph import identity
@@ -231,7 +232,7 @@ def commitments(s: Session, status: str = "open", limit: int = 50, node_id: int 
               AND COALESCE(link.props->>'verdict', '') <> 'drop'
             UNION SELECT ev.source_item_id FROM edges link JOIN edge_evidence ev ON ev.edge_id = link.id
             WHERE (link.src IN (SELECT id FROM scope) OR link.dst IN (SELECT id FROM scope))
-              AND COALESCE(link.props->>'verdict', '') <> 'drop'
+              AND COALESCE(link.props->>'verdict', '') <> 'drop' AND link.type <> 'SAME_AS'
         )
         SELECT n.id, n.name, n.props, e.source_item_id, e.span_start, e.span_end, si.source, si.occurred_at
         FROM nodes n JOIN edges e ON e.dst = n.id AND e.type = 'HAS_COMMITMENT' AND e.extractor = :ex

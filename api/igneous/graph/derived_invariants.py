@@ -15,8 +15,6 @@
   joined_file_outside     a file the entities stage put in a thread it joined, from outside the thread's window
   evidence_is_member      a record linked to a Project as its evidence (a notice, a search, a place) and as a derived
                           member at once
-  derived_edge_unsupported a derived link that cites no record: none of its own, no evidence row, and no record at
-                          either end (an identity link is judged from the two identities, and needs none)
   affiliation_from_notice a link to where someone works or studies (WORKED_AT, MEMBER_OF) that cites a notification or
                           marketing record (graph/organizations.py)
 """
@@ -155,21 +153,6 @@ def one_thing_violations(s: Session) -> list[Violation]:
             WHERE e.type = 'RELATED_TO' AND e.props->>'role' = 'evidence' ORDER BY e.id"""))]
 
 
-def unsupported_violations(s: Session) -> list[Violation]:
-    """Every derived link cites a record, which the why-view shows: its own (edges.source_item_id), an edge_evidence
-    row, or the record a message, file or event at either end is built from. An identity link (SAME_AS) is judged from
-    the two identities themselves."""
-    return [Violation(code="derived_edge_unsupported", edge_id=r.id, details={"type": r.type, "extractor": r.extractor},
-                      message=f"a derived {r.type} ({r.extractor}) cites no record")
-            for r in s.execute(text(f"""
-                SELECT e.id, e.type, e.extractor FROM edges e
-                JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst
-                WHERE {inferred('e.extractor')} AND e.type <> 'SAME_AS' AND e.source_item_id IS NULL
-                  AND a.source_item_id IS NULL AND b.source_item_id IS NULL
-                  AND NOT EXISTS (SELECT 1 FROM edge_evidence ev WHERE ev.edge_id = e.id)
-                ORDER BY e.id"""))]
-
-
 def affiliation_violations(s: Session) -> list[Violation]:
     """Where someone works or studies is read from conversations only: no WORKED_AT or MEMBER_OF link cites a
     notification or marketing record, as its own record or as evidence."""
@@ -190,4 +173,4 @@ def check(s: Session) -> list[Violation]:
     """Every check above, in order."""
     return [*rejected_pair_violations(s), *registry_violations(s), *alias_violations(s), *dropped_violations(s),
             *orphan_project_violations(s), *domain_violations(s), *one_thing_violations(s),
-            *unsupported_violations(s), *affiliation_violations(s)]
+            *affiliation_violations(s)]

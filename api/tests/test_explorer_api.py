@@ -239,16 +239,44 @@ def test_a_person_is_opened_and_shown_as_their_identity_head(world, client):
 def test_a_person_lists_their_other_identities_by_key_for_not_the_same_person(world, client, db):
     w = world
     assert client.get(f"/graph/node/{w.sam2}").json()["identities"] == [
-        {"key": "sam.lee@b.test", "name": "Sam Lee", "own": False}]
+        {"key": "sam.lee@b.test", "name": "Sam Lee", "own": False, "joins": []}]
     assert client.get(f"/graph/node/{w.me}").json()["identities"] == [
-        {"key": "me@acme.test", "name": "Me Myself", "own": False}]
+        {"key": "me@acme.test", "name": "Me Myself", "own": False, "joins": []}]
     assert client.get(f"/graph/node/{w.atlas}").json()["identities"] == []
     # An address your own identity signals join to you (your sent mail: graph/self_identity.py) is yours, whatever
     # else says so: it is marked, and offers no "not the same person".
-    _edge(db, w.me_work, w.me, "SAME_AS", "self", signals=["gmail_sent"])
-    assert client.get(f"/graph/node/{w.me}").json()["identities"] == [
-        {"key": "me@acme.test", "name": "Me Myself", "own": True}]
+    _edge(db, w.me_work, w.me, "SAME_AS", "self", signals=["gmail_sent"],
+          why="the address your sent Gmail went out from")
+    (mine,) = client.get(f"/graph/node/{w.me}").json()["identities"]
+    assert (mine["key"], mine["own"]) == ("me@acme.test", True)
+    assert [(j["with"], j["extractor"], j["why"], j["stated"]) for j in mine["joins"]] == [
+        ("me", "self", "the address your sent Gmail went out from", True)]
     assert client.get(f"/graph/node/{w.sam}").json()["identities"][0]["own"] is False
+
+
+def test_an_identity_says_why_it_is_the_person_with_the_records_its_link_cites(world, client, db):
+    """Why is sam.lee@b.test Sam Lee? The link that joined them, what its match rests on, and the records it cites:
+    on the person's panel, by key, and as the Why view's answer for the two identities, each end the identity itself.
+    Only one node asked twice is a 422."""
+    w = world
+    link = _edge(db, w.sam, w.sam2, "SAME_AS", "er", confidence=0.7, why="the same name and 1 correspondent in common")
+    cited = w["items"][:2]
+    for item in cited:
+        db.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'correspondent')"),
+                   {"e": link, "i": item})
+    (other,) = client.get(f"/graph/node/{w.sam}").json()["identities"]
+    (join,) = other["joins"]
+    assert (other["key"], join["with"], join["extractor"], join["why"]) == (
+        "sam.lee@b.test", "sam@a.test", "er", "the same name and 1 correspondent in common")
+    assert join["how"].startswith("Matched automatically") and not join["stated"]
+    assert sorted(c["id"] for c in join["evidence"]) == sorted(cited)
+    why = client.get("/graph/explain", params={"a": w.sam, "b": w.sam2}).json()
+    assert why["same_person"] is True and why["path"] is None and why["messages"] == 0
+    (direct,) = why["direct"]
+    assert (direct["id"], direct["src"], direct["dst"], direct["src_key"], direct["dst_key"]) == (
+        link, w.sam, w.sam2, "sam@a.test", "sam.lee@b.test")
+    assert sorted(c["id"] for c in direct["evidence"]) == sorted(cited)
+    assert client.get("/graph/explain", params={"a": w.sam, "b": w.sam}).status_code == 422
 
 
 def test_a_suggestion_names_each_end_as_the_explorer_shows_it(world, client, db):
@@ -508,7 +536,7 @@ def test_unknown_ids_answer_404(world, client):
                          (f"/graph/entity/{missing}", {})]:
         r = client.get(path, params=params)
         assert r.status_code == 404, (path, params, r.status_code)
-    assert client.get("/graph/explain", params={"a": w.sam, "b": w.sam2}).status_code == 422  # one person
+    assert client.get("/graph/explain", params={"a": w.sam2, "b": w.sam2}).status_code == 422  # one node
 
 
 def test_an_empty_graph_answers_with_why(db):

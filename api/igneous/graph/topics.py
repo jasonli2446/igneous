@@ -99,12 +99,16 @@ def _merge(s: Session, survivor: int, duplicate: int, reason: dict) -> None:
     s.execute(text("DELETE FROM nodes WHERE id = :id"), {"id": duplicate})
 
 
+CITED = 6  # messages a relation between two topics cites, the newest of those about both
+
+
 def _related(s: Session, minimum: int) -> int:
-    """RELATED_TO between topics that share `minimum` messages, except pairs you rejected (graph/derived.py)."""
+    """RELATED_TO between topics that share `minimum` messages, except pairs you rejected (graph/derived.py), each
+    citing the records of the newest CITED messages about both."""
     from igneous.graph.derived import rejections
 
     s.execute(text("DELETE FROM edges WHERE type = 'RELATED_TO' AND extractor = :ex"), {"ex": EXTRACTOR})
-    result = s.execute(text("""
+    related = s.execute(text("""
         WITH pairs AS (
             SELECT a.dst AS src, b.dst AS dst, count(DISTINCT a.src) AS cooccurrences
             FROM edges a JOIN edges b ON b.src = a.src AND a.dst < b.dst
@@ -117,8 +121,22 @@ def _related(s: Session, minimum: int) -> int:
         FROM pairs WHERE NOT (CAST(src AS text) || '>' || CAST(dst AS text) = ANY(CAST(:blocked AS text[])))
         ON CONFLICT (src, dst, type, extractor) DO UPDATE
           SET props = EXCLUDED.props, confidence = EXCLUDED.confidence
-    """), {"minimum": minimum, "ex": EXTRACTOR, "version": VERSION, "blocked": rejections(s).id_pairs()})
-    return result.rowcount
+        RETURNING id, src, dst
+    """), {"minimum": minimum, "ex": EXTRACTOR, "version": VERSION, "blocked": rejections(s).id_pairs()}).all()
+    if related:
+        s.execute(text("""
+            INSERT INTO edge_evidence (edge_id, source_item_id, kind)
+            SELECT r.id, m.sid, 'about both' FROM unnest(CAST(:e AS bigint[]), CAST(:a AS bigint[]),
+                                                         CAST(:b AS bigint[])) AS r(id, src, dst)
+            CROSS JOIN LATERAL (
+                SELECT DISTINCT msg.source_item_id AS sid, si.occurred_at FROM edges x
+                JOIN edges y ON y.src = x.src AND y.dst = r.dst AND y.type = 'ABOUT'
+                JOIN nodes msg ON msg.id = x.src JOIN source_items si ON si.id = msg.source_item_id
+                WHERE x.dst = r.src AND x.type = 'ABOUT'
+                ORDER BY si.occurred_at DESC NULLS LAST, msg.source_item_id DESC LIMIT :n) m
+        """), {"e": [r.id for r in related], "a": [r.src for r in related], "b": [r.dst for r in related],
+               "n": CITED})
+    return len(related)
 
 
 def run(s: Session, threshold: float = SIMILARITY_THRESHOLD, minimum: int = MIN_COOCCURRENCES) -> dict:

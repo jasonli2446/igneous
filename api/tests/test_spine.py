@@ -1,5 +1,6 @@
 """The spine: which records it builds, what each record contributed, what goes when a record changes or goes, the
-replies and threads it derives, and an incremental build equal to a build at once."""
+replies and threads it reads (and the replies the derived stage infers where no record names one), and an incremental
+build equal to a build at once."""
 import json
 import time
 from dataclasses import replace
@@ -10,7 +11,7 @@ from sqlalchemy import text
 
 from igneous.connectors.base import SourceItem, store
 from igneous.db import SessionLocal
-from igneous.graph import invariants, quoted, spine
+from igneous.graph import invariants, quoted, replies, spine
 from igneous.rag import chunking
 
 T0 = datetime(2025, 1, 6, 9, tzinfo=UTC)
@@ -428,7 +429,8 @@ def test_names_and_props_another_stage_owns_stay_its_own(db):
 
 def test_a_deleted_record_takes_what_other_stages_hung_off_it_alone(db):
     """Extraction's commitment and mention from one message go with it, as a derived edge goes once none of its
-    evidence is left. One with evidence from another record, or beyond any record, stays; so do your corrections."""
+    evidence is left. One with evidence from another record, or beyond any record, stays; so do your corrections. One
+    held beyond any record cites none once its record is gone, which check-graph says: no stage writes one."""
     first = mail(db, 1, "ann@x.test", ["bo@x.test"], "Plans")
     second = mail(db, 2, "bo@x.test", ["ann@x.test"], "Re: Plans")
     spine.run(db)
@@ -459,11 +461,14 @@ def test_a_deleted_record_takes_what_other_stages_hung_off_it_alone(db):
     assert {r.id: (r.source_item_id, r.evidence) for r in db.execute(text("""
         SELECT e.id, e.source_item_id, array_agg(ev.source_item_id ORDER BY ev.source_item_id) AS evidence
         FROM edges e LEFT JOIN edge_evidence ev ON ev.edge_id = e.id
-        WHERE e.extractor NOT IN ('spine', 'spine-quoted', 'spine-inferred') GROUP BY e.id"""))} == {
+        WHERE e.extractor <> ALL(:spine) GROUP BY e.id"""), {"spine": list(spine.RECORD_EXTRACTORS)})} == {
         both: (second, [second]), beyond: (None, [None]), yours: (None, [None])}
     assert only not in (both, beyond, yours)
     spine.run(db)
-    legal(db)
+    from igneous.graph import resolve
+
+    resolve.refresh_canonical(db)
+    assert [(v.code, v.edge_id) for v in invariants.check_graph(db)] == [("link_cites_no_record", beyond)]
 
 
 def test_what_extraction_made_from_a_record_goes_with_it_unless_something_else_holds_it(db):
@@ -517,8 +522,9 @@ def test_one_rule_says_what_holds_a_node_and_which_edges_a_record_takes(db):
     """`node_held` (the database's rule, which the spine's garbage collection and a deleted record's trigger share)
     knows the spine's types: a message, thread, event, file, folder or place is its records, so another stage's edge
     holds it no more than an inference does, nor does yours (an intent, made again when the record comes back); a
-    person is held by an edge with a record behind it, or by yours. Deleting a record leaves the spine's edges to its
-    provenance and takes another stage's."""
+    person is held by an edge with a record behind it, or by yours, but never by an identity link, whatever records it
+    cites: each identity is kept by its own. Deleting a record leaves the spine's edges to its provenance and takes
+    another stage's, an inferred reply's included."""
     record = mail(db, 1, "ann@x.test", ["bo@x.test"], "Plans")
     other = mail(db, 2, "bo@x.test", ["ann@x.test"], "Lunch")
     spine.run(db)
@@ -536,12 +542,21 @@ def test_one_rule_says_what_holds_a_node_and_which_edges_a_record_takes(db):
             type_ not in spine.SPINE_TYPES), type_
         db.execute(text("DELETE FROM nodes WHERE id = :n"), {"n": node})
     a, b = db.execute(text("SELECT id FROM nodes WHERE key IN ('ann@x.test', 'bo@x.test') ORDER BY key")).scalars()
-    for extractor in (*spine.SPINE_EXTRACTORS, "user", "entities"):
+    alias = db.execute(text("INSERT INTO nodes (type, key, name) VALUES ('Person', 'ann@y.test', 'Ann') RETURNING id"))
+    alias = alias.scalar_one()
+    for extractor in ("er", "self"):
+        link = db.execute(text("""INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, 'SAME_AS', :x)
+                                  RETURNING id"""), {"a": min(a, alias), "b": max(a, alias), "x": extractor})
+        db.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :r, 'name')"),
+                   {"e": link.scalar_one(), "r": other})
+    assert db.execute(text("SELECT node_held(:n, NULL)"), {"n": alias}).scalar_one() is False
+    db.execute(text("DELETE FROM nodes WHERE id = :n"), {"n": alias})
+    for extractor in (*spine.RECORD_EXTRACTORS, "user", "entities", replies.EXTRACTOR):
         db.execute(text("""INSERT INTO edges (src, dst, type, extractor, source_item_id)
                            VALUES (:a, :b, 'INTRODUCED', :x, :r)"""), {"a": a, "b": b, "x": extractor, "r": record})
     gone(db, "email", "box/inbox/1")
     assert set(db.execute(text("SELECT extractor FROM edges WHERE type = 'INTRODUCED'")).scalars()) == {
-        *spine.SPINE_EXTRACTORS, "user"}
+        *spine.RECORD_EXTRACTORS, "user"}
 
 
 def test_a_record_redacted_again_is_built_and_chunked_again_without_the_secret(db):
@@ -639,20 +654,70 @@ def test_a_quote_links_the_one_message_it_names_and_is_replaced_when_that_change
     legal(db)
 
 
+def read_from(s, extractor: str) -> dict[str, tuple[str | None, list[str]]]:
+    """Each reply link of `extractor`: {reply: (its own record, the records it lists as read from or cites)}, by
+    external id."""
+    return {r.reply: (r.own, sorted(r.records)) for r in s.execute(text("""
+        SELECT a.key AS reply, own.external_id AS own,
+               ARRAY(SELECT si.external_id FROM source_items si WHERE si.id IN (
+                   SELECT y.source_item_id FROM spine_edge_support y WHERE y.edge_id = e.id
+                   UNION SELECT ev.source_item_id FROM edge_evidence ev WHERE ev.edge_id = e.id)) AS records
+        FROM edges e JOIN nodes a ON a.id = e.src LEFT JOIN source_items own ON own.id = e.source_item_id
+        WHERE e.type = 'REPLIES_TO' AND e.extractor = :x"""), {"x": extractor})}
+
+
+def test_a_quoted_reply_is_read_from_every_copy_of_the_reply_and_goes_with_the_last(db):
+    """The quote is the reply's own text: its link points at the reply's record and lists every copy of it (one email
+    filed in two folders), like a link a header gives. A copy deleted leaves it on the other; the last takes it."""
+    sent = datetime(2001, 8, 20, 15, 20, tzinfo=UTC)
+    ken(db, 1, sent)
+    body = (" -----Original Message-----\nFrom: Rice, Ken \nSent: Mon 8/20/2001 10:20 AM \n"
+            "Subject: RE: Astros tickets\n\nThanks for the tickets.")
+    for folder in ("inbox", "all_documents"):
+        put(db, "email", f"box/{folder}/1", {"from": [{"email": "jeff.skilling@x.test"}],
+                                             "to": [{"email": "ken.rice@x.test"}], "fingerprint": "fp-1"},
+            "RE: Astros tickets", sent + timedelta(hours=3), body)
+    spine.run(db)
+    own, records = read_from(db, quoted.EXTRACTOR)["fp-1"]
+    assert own in records and records == ["box/all_documents/1", "box/inbox/1"]
+    legal(db)
+    gone(db, "email", "box/inbox/1")
+    spine.run(db)
+    assert read_from(db, quoted.EXTRACTOR) == {"fp-1": ("box/all_documents/1", ["box/all_documents/1"])}
+    legal(db)
+    gone(db, "email", "box/all_documents/1")
+    spine.run(db)
+    assert read_from(db, quoted.EXTRACTOR) == {}
+    legal(db)
+
+
+def built(s) -> None:
+    """The spine, then the inferred replies (a derived stage, after it in the pipeline)."""
+    spine.run(s)
+    replies.run(s)
+
+
 def test_inferred_replies_are_the_same_built_at_once_or_in_steps(db):
-    """Within a thread, a "Re:" answers the latest earlier message from someone else, even one that answers another."""
+    """Within a thread, a "Re:" answers the latest earlier message from someone else, even one that answers another.
+    Each cites the records of its reply, and none is the spine's."""
     mail(db, 1, "alice@x.test", ["bob@x.test"], "Budget")
     mail(db, 2, "bob@x.test", ["alice@x.test"], "Re: Budget")
     mail(db, 3, "alice@x.test", ["bob@x.test"], "Re: Budget")
     spine.run(db)
+    assert edges(db, "REPLIES_TO") == set()
+    replies.run(db)
     at_once = edges(db, "REPLIES_TO")
+    assert read_from(db, replies.EXTRACTOR) == {"fp-2": (None, ["box/inbox/2"]), "fp-3": (None, ["box/inbox/3"])}
     db.execute(text("TRUNCATE source_items, nodes, edges, spine_gc_nodes, spine_gc_edges RESTART IDENTITY CASCADE"))
     mail(db, 1, "alice@x.test", ["bob@x.test"], "Budget")
     mail(db, 2, "bob@x.test", ["alice@x.test"], "Re: Budget")
-    spine.run(db)
+    built(db)
     mail(db, 3, "alice@x.test", ["bob@x.test"], "Re: Budget")
-    spine.run(db)
+    built(db)
     assert edges(db, "REPLIES_TO") == at_once == {("fp-2", "fp-1"), ("fp-3", "fp-2")}
+    legal(db)
+    gone(db, "email", "box/inbox/3")  # the reply's record takes the link it cites
+    assert edges(db, "REPLIES_TO") == {("fp-2", "fp-1")}
 
 
 def test_replies_sent_at_one_time_are_inferred_the_same_whichever_was_stored_first(db):
@@ -667,7 +732,7 @@ def test_replies_sent_at_one_time_are_inferred_the_same_whichever_was_stored_fir
         for n in order:
             sender, title, hours = said[n]
             mail(db, n, sender, [p for p in people if p != sender], title, T0 + timedelta(hours=hours))
-        spine.run(db)
+        built(db)
         return edges(db, "REPLIES_TO")
 
     assert stored([1, 2, 3, 4]) == stored([1, 3, 2, 4]) == {("fp-2", "fp-1"), ("fp-3", "fp-1"), ("fp-4", "fp-3")}
@@ -871,8 +936,11 @@ def test_an_incremental_build_equals_one_build_of_the_same_records(db, monkeypat
     assert snapshot(db) == at_once
     # And what the corpus is meant to show is there: copies are one message, replies of every kind, a series.
     assert {(e[0], e[1], e[3]) for e in at_once["edges"] if e[2] == "REPLIES_TO"} == {
-        ("fp-g1", "fp-g0", "spine"), ("fp-2", "fp-1", "spine-inferred"), ("fp-3", "fp-2", "spine-quoted"),
-        ("fp-9", "fp-8", "spine-quoted"), ("fp-c2", "fp-c1", "spine")}
+        ("fp-g1", "fp-g0", "spine"), ("fp-3", "fp-2", "spine-quoted"), ("fp-9", "fp-8", "spine-quoted"),
+        ("fp-c2", "fp-c1", "spine")}
+    replies.run(db)  # and the one no record names, inferred after the spine
+    assert {(a, b) for a, b in edges(db, "REPLIES_TO")} - {(e[0], e[1]) for e in at_once["edges"]} == {
+        ("fp-2", "fp-1")}
     assert {(e[0], e[1]) for e in at_once["edges"] if e[2] == "IN_THREAD" and e[0].startswith("fp-c")} == {
         ("fp-c1", "<c1@x.test>"), ("fp-c2", "<c1@x.test>")}
     assert sum(1 for n in at_once["nodes"] if n[0] == "Message") == 10

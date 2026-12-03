@@ -3,8 +3,9 @@
 Edge types and their endpoints, each message's senders and recipients against its own record's headers, replies
 within one thread, SAME_AS well-formed and `canonical` equal to its clusters, one you (`owner_violations`), every
 message built from a record and in a thread, the spine's provenance (every edge it builds from records says which
-records), and every stored source value known. `CORRESPONDS` is absent on purpose: traversal computes it, nothing stores it. The checker never writes
-or repairs data; it reports each violation with machine-readable fields for the CLI and automation.
+records), every link citing a record (`uncited_violations`), and every stored source value known. `CORRESPONDS` is
+absent on purpose: traversal computes it, nothing stores it. The checker never writes or repairs data; it reports each
+violation with machine-readable fields for the CLI and automation.
 """
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
@@ -48,8 +49,9 @@ LEGAL_ENDPOINTS: dict[str, set[tuple[str, str]]] = {
     "INTRODUCED": {("Person", "Person")},
 }
 
-# Edges the spine builds from records: each lists its supporting records in spine_edge_support (graph/spine.py).
-RECORD_EXTRACTORS = ("spine", "contacts", "github", "linkedin")
+# Edges the spine builds from records: each lists its supporting records in spine_edge_support (graph/spine.py), a
+# reply its quoted header names (graph/quoted.py) included.
+RECORD_EXTRACTORS = ("spine", "contacts", "github", "linkedin", "spine-quoted")
 
 
 @dataclass(frozen=True)
@@ -325,6 +327,24 @@ _FOREIGN_SUPPORT = text("""
 """)
 
 
+def uncited_violations(s: Session) -> list[Violation]:
+    """Every link cites a record it rests on: its own (`edges.source_item_id`), an evidence row with a record
+    (`edge_evidence`), or a record the spine read it from (`spine_edge_support`). One exception, by design: a fact you
+    or an agent added (extractor 'user' or 'agent:<name>', graph/derived.py `added`) rests on your word, or on what you
+    told the agent, not on a record."""
+    from igneous.graph.derived import added_sql
+
+    return [Violation(code="link_cites_no_record", edge_id=r.id, details={"type": r.type, "extractor": r.extractor},
+                      message=f"a {r.type} link ({r.extractor}) cites no record")
+            for r in s.execute(text(f"""
+                SELECT e.id, e.type, e.extractor FROM edges e
+                WHERE e.source_item_id IS NULL AND NOT {added_sql('e.extractor')}
+                  AND NOT EXISTS (SELECT 1 FROM edge_evidence ev WHERE ev.edge_id = e.id
+                                  AND ev.source_item_id IS NOT NULL)
+                  AND NOT EXISTS (SELECT 1 FROM spine_edge_support x WHERE x.edge_id = e.id)
+                ORDER BY e.id"""))]
+
+
 def check_graph(s: Session) -> list[Violation]:
     """Return every persisted graph invariant violation without modifying the session."""
     violations = endpoint_violations(s.execute(_ENDPOINT_ROWS).mappings())
@@ -357,6 +377,7 @@ def check_graph(s: Session) -> list[Violation]:
                                 message=f"an edge another stage owns ({r.extractor}) has spine support rows",
                                 details={"extractor": r.extractor})
                       for r in s.execute(_FOREIGN_SUPPORT, {"ex": list(RECORD_EXTRACTORS)}))
+    violations.extend(uncited_violations(s))
     for (source,) in s.execute(text("SELECT DISTINCT source FROM source_items ORDER BY 1")):
         if source not in BY_VALUE:
             violations.append(Violation(code="unknown_source", message=f"source_items.source {source!r} is not in "

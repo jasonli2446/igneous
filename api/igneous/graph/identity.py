@@ -4,8 +4,10 @@
 row is its own head. Only Person nodes are merged. The owner is the Person keyed 'me' (created by the spine and the
 self stage), and is always the head of its own cluster.
 
-Every reader follows one rule: a person is their identity head. Every Person id the API returns is a head, and the
-records of every identity in a cluster count for its head (`members`, `members_sql`).
+Every reader follows one rule: a person is their identity head. Every Person id the API returns is a head, except
+where an answer names a person's identities as such (the identity links that make them one: graph/traversal.py
+`identity_links`, `same_person`), and the records of every identity in a cluster count for its head (`members`,
+`members_sql`).
 """
 from sqlalchemy import text
 from sqlalchemy.orm import Session

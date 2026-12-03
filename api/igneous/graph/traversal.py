@@ -223,8 +223,9 @@ _HOW = {
     "entities": "Found from what these records share (a folder, a series, a group chat).",
     "topic-normalization": "Merged automatically from similar topic names.",
     "relationship-history": "Inferred from who wrote to whom, and when.",
-    "spine-quoted": "Inferred from the text the reply quotes.",
-    "spine-inferred": "Inferred from the subject and timing.",
+    "spine-quoted": "Read from the reply, which quotes this message's header.",
+    "replies": "Inferred from the subject and timing: a reply that names no message answers the last one before it "
+               "from someone else.",
     "llm-extract": "Read from the text by a model.",
 }
 
@@ -459,13 +460,22 @@ def explain(s: Session, a: int, b: int, limit: int = 8, named: dict[str, str] | 
     messages, the links between them (each with what it says, where it came from, its reason and evidence), or the
     shortest path when there are none, and the corrections you made to the pair. A person is all of their identities,
     and an organization that stands for a thread is that thread too (a thread the backbone placed under it is linked
-    to its thread); a phone number reads as its contact (`named`, `names` by default). Raises identity.NotFound, and
-    ValueError when a and b are one identity."""
+    to its thread); a phone number reads as its contact (`named`, `names` by default). Two identities of one person (an
+    address and a number they use) are why they are one (`same_person`): the identity links that join them, each with
+    the records it cites, as `direct` (one link) or `path`. Raises identity.NotFound, and ValueError when a and b are
+    one node, or an organization and its own thread."""
     na, nb = identity.node(s, a), identity.node(s, b)
     (ids_a, alias_a), (ids_b, alias_b) = as_drawn(s, na), as_drawn(s, nb)
+    named = names(s) if named is None else named
+    if a != b and na["id"] == nb["id"] and na["type"] == "Person":
+        chain = same_person(s, a, b, named)
+        own = dict(s.execute(text("SELECT id, name FROM nodes WHERE id = ANY(:i)"), {"i": [a, b]}).all())
+        return {"a": {"id": a, "name": label(own[a], "Person", named)},
+                "b": {"id": b, "name": label(own[b], "Person", named)}, "same_person": True,
+                "messages": 0, "conversation_count": 0, "conversations": [], "events": [], "shared": [],
+                "corrections": [], "direct": chain if len(chain) == 1 else [], "path": chain if len(chain) > 1 else None}
     if na["id"] == nb["id"] or set(ids_a) & set(ids_b):
         raise ValueError("Those are the same node: pick two different things.")
-    named = names(s) if named is None else named
     shared = f"""
         WITH a AS (SELECT e.dst AS m FROM edges e WHERE e.src = ANY(:a) AND e.type = 'SENT'
                    UNION SELECT e.src FROM edges e WHERE e.dst = ANY(:a) AND e.type = 'RECEIVED'),
@@ -576,6 +586,59 @@ def _evidence(s: Session, edge_ids: list[int], named: dict[str, str]) -> dict[in
         card["kind"] = r["kind"]
         bucket.append(card)
     return out
+
+
+def _identity_views(s: Session, rows: list[dict], named: dict[str, str]) -> list[dict]:
+    """Identity links as the Why view shows a link (`edge_view`), each end the identity itself (not the person it is
+    shown as), with its key and its name."""
+    ends = {r["id"]: r for r in s.execute(text("SELECT id, key, name FROM nodes WHERE id = ANY(:i)"), {
+        "i": sorted({x for r in rows for x in (r["src"], r["dst"])})}).mappings()}
+    ev = _evidence(s, [r["id"] for r in rows], named)
+    return [{**edge_view({**r, "src_name": label(ends[r["src"]]["name"], "Person", named),
+                          "dst_name": label(ends[r["dst"]]["name"], "Person", named)}, ev.get(r["id"], [])),
+             "src_key": ends[r["src"]]["key"], "dst_key": ends[r["dst"]]["key"]} for r in rows]
+
+
+def identity_links(s: Session, node_id: int, named: dict[str, str] | None = None) -> dict[int, list[dict]]:
+    """Why each identity of `node_id`'s person is them: {identity: the identity links (SAME_AS) within the person that
+    touch it}, each as the Why view shows a link (`edge_view`: who or what made it, its reason, the records it cites)
+    with both ends the identities themselves (`src_key`, `dst_key`). Every identity of a person is joined to the others
+    by these links (graph/resolve.py refresh_canonical), the head included; {} for one that isn't merged."""
+    named = names(s) if named is None else named
+    ids = identity.members(s, node_id)
+    if len(ids) < 2:
+        return {}
+    rows = [dict(r) for r in s.execute(text("""
+        SELECT e.id, e.src, e.dst, e.type, e.extractor, e.props, e.confidence FROM edges e
+        WHERE e.type = 'SAME_AS' AND e.src = ANY(:ids) AND e.dst = ANY(:ids) ORDER BY e.id
+    """), {"ids": ids}).mappings()]
+    out: dict[int, list[dict]] = {i: [] for i in ids}
+    for v in _identity_views(s, rows, named):
+        out[v["src"]].append(v)
+        out[v["dst"]].append(v)
+    return out
+
+
+def same_person(s: Session, a: int, b: int, named: dict[str, str]) -> list[dict]:
+    """Why two identities are one person: the identity links that join them, the shortest chain within the person (a
+    single link when one joins them directly), each as the Why view shows a link, `from` and `to` saying which way
+    the chain walks it. [] when they aren't one person's."""
+    ids = identity.members(s, a)
+    if b not in ids:
+        return []
+    rows = {r["id"]: dict(r) for r in s.execute(text("""
+        SELECT e.id, e.src, e.dst, e.type, e.extractor, e.props, e.confidence FROM edges e
+        WHERE e.type = 'SAME_AS' AND e.src = ANY(:ids) AND e.dst = ANY(:ids) ORDER BY e.id
+    """), {"ids": ids}).mappings()}
+    adj: dict[int, list[tuple[int, int]]] = {}
+    for r in rows.values():
+        adj.setdefault(r["src"], []).append((r["dst"], r["id"]))
+        adj.setdefault(r["dst"], []).append((r["src"], r["id"]))
+    hops = shortest_path(adj, {a}, {b}, max_hops=len(ids))
+    if not hops:
+        return []
+    views = _identity_views(s, [rows[e] for _f, _t, e in hops], named)
+    return [{**v, "from": f, "to": t} for v, (f, t, _e) in zip(views, hops, strict=True)]
 
 
 def shared_items(s: Session, ids_a: list[int], ids_b: list[int], named: dict[str, str], limit: int = 5) -> list[dict]:

@@ -68,6 +68,45 @@ def test_one_person_with_two_addresses_and_a_phone_is_one_cluster(db):
     assert cluster(db, "jordan.lee@school.test") == {"jordan.lee@school.test", "jlee@home.test", "+16145551234"}
 
 
+def cites(s, a: str, b: str) -> list[tuple[str, str, str]]:
+    """The records the scored link between the identities keyed `a` and `b` cites: (kind, the identity it shows,
+    record)."""
+    return sorted(s.execute(text("""
+        SELECT ev.kind, CASE ev.detail->>'side' WHEN 'src' THEN x.key ELSE y.key END, si.external_id
+        FROM edges e JOIN nodes x ON x.id = e.src JOIN nodes y ON y.id = e.dst
+        JOIN edge_evidence ev ON ev.edge_id = e.id JOIN source_items si ON si.id = ev.source_item_id
+        WHERE e.type = 'SAME_AS' AND e.extractor = 'er' AND ARRAY[x.key, y.key] @> ARRAY[:a, :b]"""),
+        {"a": a, "b": b}).all())
+
+
+def test_a_link_cites_what_its_match_rests_on_and_a_deleted_record_takes_only_its_own_citation(db):
+    """Jordan writes from school and from home to the same two friends. The link that makes the two addresses one
+    person says so and cites the record that names each and the messages each sent the friends. A deleted message
+    takes only its citation: the two stay one person, at once and after the next build. Once every record of the home
+    address is gone, the address goes, and its link with it: a link holds neither identity."""
+    jordan = {"jordan.lee@school.test": "Jordan Lee", "jlee@home.test": "Jordan Lee"}
+    for i, address in enumerate(jordan):
+        for k in range(2):
+            mail(db, f"j{i}{k}", address, ["ana@q.test", "bo@r.test"], f"Weekend {k}", day(3 * i + k), names=jordan)
+        mail(db, f"me{i}", ME, [address], "Plans", day(10 + i), sent=True)
+    build(db)
+    school, home = jordan
+    assert cites(db, school, home) == sorted([
+        ("correspondent", school, "j00"), ("correspondent", school, "j01"), ("name", school, "j01"),
+        ("correspondent", home, "j10"), ("correspondent", home, "j11"), ("name", home, "j11")])
+    assert db.execute(text("SELECT props->>'why' FROM edges WHERE type = 'SAME_AS' AND extractor = 'er'")).scalar() \
+        == "the same name and 2 correspondents in common"
+    db.execute(text("DELETE FROM source_items WHERE external_id = 'j11'"))
+    assert cluster(db, school) == {school, home} and len(cites(db, school, home)) == 4
+    build(db)
+    assert cluster(db, school) == {school, home}
+    assert ("name", home, "j10") in cites(db, school, home)
+    db.execute(text("DELETE FROM source_items WHERE external_id IN ('j10', 'me1')"))
+    build(db)
+    assert cluster(db, school) == {school} and cites(db, school, home) == []
+    assert not db.execute(text("SELECT 1 FROM nodes WHERE key = :k"), {"k": home}).first()
+
+
 def test_scoring_never_adds_anyone_to_your_own_cluster(db):
     """Another Mo Self at your domain writes to your colleagues; only identity signals say an address is yours."""
     names = {ME: "Mo Self", "mo@x.test": "Mo Self"}
