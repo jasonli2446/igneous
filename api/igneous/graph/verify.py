@@ -34,8 +34,11 @@ end was folded into since (a folder's Project that joined the thread it is about
 
 `apply_verdicts` puts them on the graph: no derived link joins a pair you rejected (graph/derived.py), a link the
 verifier dropped moves to `edges_dropped` (one row per natural key, deleted with its verdict) with the records it cites,
-which come back with it when you say it's right, and every other verdict rides on its link (props.verdict, reason,
-confidence, verified_by), where the explorer reads it.
+which come back with it once its verdict no longer drops it, and every other verdict rides on its link (props.verdict,
+reason, confidence, verified_by), where the explorer reads it. A dropped link is judged again as a live one is, when
+what its verdict was made on changed (the instructions or its records): every stage proposes its links again on each
+build but entity resolution, which keeps two identities the checker said are two people apart, so the checker reads
+those dropped links itself (HELD_BACK).
 
 The judge reads only what may reach a model (igneous/llm.py): evidence from opted-in sources, only edges whose two
 ends a prompt may name, and an identity's key (an address, a number, a profile) only when a record from an opted-in
@@ -164,6 +167,36 @@ def _edges(s: Session) -> list[dict]:
         ORDER BY e.type, e.extractor, src_key, dst_key
     """), {"claims": claims}).mappings().all()
     return [dict(r) for r in rows]
+
+
+# The claims whose stage keeps a pair the checker dropped apart and never proposes their link again: entity resolution
+# holds two identities the checker confidently said are two people apart (graph/resolve.py `rejected`). Nothing brings
+# such a link back before the judge, so the checker judges its dropped links again itself (`_dropped`). Every other
+# stage proposes its links again on every build, and a dropped one is judged as a live one.
+HELD_BACK = (("SAME_AS", "er"),)
+
+
+def _dropped(s: Session) -> list[dict]:
+    """The links of a HELD_BACK claim the checker dropped, between nodes that are still there and with no live link in
+    their place, as `_edges` gives a live link (`dropped` marks them): their records are those they cited when dropped
+    that remain."""
+    rows = s.execute(text("""
+        SELECT d.id, d.type, d.extractor, d.props - 'verdict' - 'reason' - 'cited' AS props, a.id AS src_id,
+               b.id AS dst_id, d.src_key, a.name AS src_name, a.type AS src_type, d.dst_key, b.name AS dst_name,
+               b.type AS dst_type, b.props->>'kind' AS dst_kind,
+               (SELECT array_agg(x ORDER BY x) FROM (
+                   SELECT c.source_item_id AS x
+                   FROM jsonb_to_recordset(COALESCE(d.props->'cited', '[]')) AS c(source_item_id bigint)
+                   JOIN source_items si ON si.id = c.source_item_id
+                   UNION SELECT si.id FROM source_items si WHERE si.id = d.source_item_id) q) AS items
+        FROM edges_dropped d
+        JOIN nodes a ON a.type || ':' || a.key = d.src_key JOIN nodes b ON b.type || ':' || b.key = d.dst_key
+        WHERE d.type || '|' || d.extractor = ANY(:claims)
+          AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.type = d.type AND e.extractor = d.extractor
+                          AND ((e.src = a.id AND e.dst = b.id) OR (e.src = b.id AND e.dst = a.id)))
+        ORDER BY d.type, d.extractor, d.src_key, d.dst_key
+    """), {"claims": [f"{t}|{x}" for t, x in HELD_BACK]}).mappings().all()
+    return [{**r, "dropped": True} for r in rows]
 
 
 _REPLY = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.I)
@@ -560,13 +593,14 @@ def _row(edge: dict, d: str, verdict: dict) -> dict:
 
 
 def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
-    """Settle the links with direct evidence, judge every other derived edge that has no verdict for what it would
-    be judged on now (storing each batch as it arrives), then apply every verdict in the caller's transaction.
-    `progress(count, total)` follows the model calls."""
+    """Settle the links with direct evidence, judge every other derived edge, and every dropped link of a claim whose
+    stage holds it back (HELD_BACK), that has no verdict for what it would be judged on now (storing each batch as it
+    arrives), then apply every verdict in the caller's transaction. `progress(count, total)` follows the model
+    calls."""
     from igneous.llm import allowed_sources, nameable
 
     stats = {"judged": 0, "keep": 0, "drop": 0, "unsure": 0, "cached": 0, "calls": 0, "strong": 0, "not_shared": 0,
-             "settled": 0}
+             "settled": 0, "dropped": 0}
     verdicts, keyed = verdicts_now(s)
     known = {(r[0], r[1], r[2], r[3]): (r[4], r[5], r[6]) for r in s.execute(text(
         f"SELECT src_key, dst_key, type, extractor, evidence, source, verdict FROM {verdicts} v"), keyed)}
@@ -590,6 +624,14 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
             forget.append({"a": edge["src_key"], "b": edge["dst_key"], "t": edge["type"], "x": edge["extractor"]})
             known.pop(_key(edge))
         rest.append(edge)
+    # A dropped link its stage holds back, read as a live one after them: the model's drop is judged again when what it
+    # was made on changed (the instructions or the records), and comes back when it no longer drops the link.
+    for edge in _dropped(s):
+        prior = known.get(_key(edge))
+        if prior is None or prior[1] != "model" or _key(edge) in confirmed:
+            continue  # yours stands, and your confirmation brings it back with no judge
+        stats["dropped"] += 1
+        rest.append(edge)
     if settled or forget:
         _store(settled, forget)
     sources = allowed_sources()
@@ -610,7 +652,7 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
         if unseen and not evidence:
             stats["not_shared"] += 1  # every record behind it is in a source the model may not read
             continue
-        if evidence and not edge["items"]:
+        if evidence and not edge["items"] and not edge.get("dropped"):
             # A link proposed without records: what the judge reads becomes its evidence, so the why-view shows
             # what the verdict was made on instead of "no evidence".
             s.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
@@ -705,15 +747,79 @@ CITED = """SELECT * FROM jsonb_to_recordset(COALESCE({d}.props->'cited', '[]'))
            AS c(source_item_id bigint, kind text, detail jsonb)"""
 
 
+# A verdict `v` that drops the link `d` (a row of edges_dropped): yours, or the model's (of a same-person link, only one
+# as sure as entity resolution needs to keep the two apart).
+DROPS = "({v}.verdict = 'drop' AND ({v}.source = 'user' OR {d}.type <> 'SAME_AS' OR {v}.confidence >= :sure))"
+
+
+def _bring_back(s: Session, verdicts: str, keyed: dict, confirmed: str, blocked: list[str]) -> list:
+    """Bring back every dropped link whose verdict, read as the graph is keyed now, no longer drops it (your 'keep', or
+    the model's judging it again: a keep, an unsure, a same-person drop below the bar), or that you confirmed before a
+    fold; never one you rejected, nor one with a live link in its place. Each cites the records it cited when dropped
+    that remain, and comes back only while one does. A link of entity resolution dropped before its records were kept
+    cites what its match reads, each identity's naming record (graph/resolve.py `naming_records`), when both have one.
+    Returns the links brought back, (id, type) each."""
+    from igneous.graph.derived import blocked_sql
+    from igneous.graph.resolve import DROP_CONFIDENCE, NAMED, naming_records
+
+    rows = s.execute(text(f"""
+        SELECT d.id, d.src_key, d.dst_key, d.type, d.extractor, a.id AS a, b.id AS b, d.props ? 'cited' AS kept,
+               d.source_item_id IS NOT NULL AS own,
+               COALESCE((SELECT jsonb_agg(c ORDER BY c.source_item_id, c.kind) FROM ({CITED.format(d="d")}) c
+                         WHERE EXISTS (SELECT 1 FROM source_items si WHERE si.id = c.source_item_id)), '[]') AS cited
+        FROM edges_dropped d
+        JOIN nodes a ON a.type || ':' || a.key = d.src_key JOIN nodes b ON b.type || ':' || b.key = d.dst_key
+        LEFT JOIN {verdicts} v ON (v.src_key, v.dst_key, v.type, v.extractor) = (d.src_key, d.dst_key, d.type,
+                                                                                  d.extractor)
+        WHERE (v.src_key IS NULL OR NOT {DROPS.format(v="v", d="d")}
+               OR EXISTS (SELECT 1 FROM {CONFIRMED} WHERE (y.a, y.b, y.t, y.x) = (d.src_key, d.dst_key, d.type,
+                                                                                    d.extractor)))
+          AND (d.source_item_id IS NULL OR EXISTS (SELECT 1 FROM source_items si WHERE si.id = d.source_item_id))
+          AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.type = d.type AND e.extractor = d.extractor
+                          AND ((e.src = a.id AND e.dst = b.id) OR (e.src = b.id AND e.dst = a.id)))
+          {f"AND NOT {blocked_sql('a.id', 'b.id')}" if blocked else ""}
+        ORDER BY d.src_key, d.dst_key, d.type, d.extractor
+    """), {"blocked": blocked, "confirmed": confirmed, "sure": DROP_CONFIDENCE, **keyed}).mappings().all()
+    unkept = {r["id"]: r for r in rows if (r["type"], r["extractor"]) == ("SAME_AS", "er") and not r["kept"]
+              and not r["own"]}
+    named = naming_records(s, [x for r in unkept.values() for x in (r["a"], r["b"])]) if unkept else {}
+    cites: dict[int, list[tuple]] = {}
+    for r in rows:
+        cites[r["id"]] = [(c["source_item_id"], c["kind"], c.get("detail") or {}) for c in r["cited"]]
+        if r["id"] in unkept and r["a"] in named and r["b"] in named:
+            cites[r["id"]] = [(named[r["a"]], NAMED, {"side": "src"}), (named[r["b"]], NAMED, {"side": "dst"})]
+    keys = [r for r in rows if r["own"] or cites[r["id"]]]
+    if not keys:
+        return []
+    back = s.execute(text("""
+        INSERT INTO edges (id, src, dst, type, props, valid_from, valid_to, extractor, extractor_version, model,
+                           confidence, source_item_id, span_start, span_end)
+        SELECT d.id, k.a, k.b, d.type, d.props - 'verdict' - 'reason' - 'cited', d.valid_from, d.valid_to,
+               d.extractor, d.extractor_version, d.model, d.confidence, d.source_item_id, d.span_start, d.span_end
+        FROM edges_dropped d
+        JOIN unnest(CAST(:src AS text[]), CAST(:dst AS text[]), CAST(:t AS text[]), CAST(:x AS text[]),
+                    CAST(:a AS bigint[]), CAST(:b AS bigint[])) AS k(src_key, dst_key, t, x, a, b)
+          ON (k.src_key, k.dst_key, k.t, k.x) = (d.src_key, d.dst_key, d.type, d.extractor)
+        ON CONFLICT DO NOTHING RETURNING id, type
+    """), {"src": [r["src_key"] for r in keys], "dst": [r["dst_key"] for r in keys], "t": [r["type"] for r in keys],
+           "x": [r["extractor"] for r in keys], "a": [r["a"] for r in keys], "b": [r["b"] for r in keys]}).all()
+    evidence = [{"e": eid, "s": sid, "k": kind, "d": json.dumps(detail)} for eid, _type in back
+                for sid, kind, detail in cites[eid]]
+    if evidence:
+        s.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                          VALUES (:e, :s, :k, CAST(:d AS jsonb))"""), evidence)
+    return back
+
+
 def apply_verdicts(s: Session) -> int:
     """Put every verdict on the graph as it is now, and return how many links changed:
       - your rejections: no derived link joins a pair you said is wrong, under any of their identities;
       - the verifier's drops (of a same-person link, only one as sure as entity resolution needs to keep the two
         apart: resolve.DROP_CONFIDENCE): the link moves to `edges_dropped` (kept for the why-view and undo, one row per
-        natural key) with the records it cites (props.cited), and a 'keep' of yours on a dropped link ('This is right'
-        that lands while a rebuild drops it, or one on the link it was before a fold: `_confirmed_folded`) brings it
-        back citing those of them that remain, as long as one does (a link cites a record); a row whose verdict no
-        longer drops it goes;
+        natural key) with the records it cites (props.cited), and comes back once its verdict no longer drops it (a
+        'keep' of yours, 'This is right' that lands while a rebuild drops it, or the model's judging it again) or you
+        confirmed the link it was before a fold (`_confirmed_folded`), citing those records that remain, as long as
+        one does (`_bring_back`); then its row goes;
       - every other verdict rides on its link (props.verdict, reason, confidence, verified_by)."""
     from igneous.graph.derived import blocked_sql, rejections
     from igneous.graph.resolve import DROP_CONFIDENCE
@@ -753,32 +859,7 @@ def apply_verdicts(s: Session) -> int:
             span_start = EXCLUDED.span_start, span_end = EXCLUDED.span_end
         RETURNING type
     """), {"confirmed": confirmed, "sure": DROP_CONFIDENCE, **keyed}).scalars().all()
-    back = s.execute(text(f"""
-        INSERT INTO edges (id, src, dst, type, props, valid_from, valid_to, extractor, extractor_version, model,
-                           confidence, source_item_id, span_start, span_end)
-        SELECT d.id, a.id, b.id, d.type, d.props - 'verdict' - 'reason' - 'cited', d.valid_from, d.valid_to,
-               d.extractor, d.extractor_version, d.model, d.confidence, d.source_item_id, d.span_start, d.span_end
-        FROM edges_dropped d
-        JOIN (SELECT kv.src_key, kv.dst_key, kv.type, kv.extractor FROM {verdicts} kv
-              WHERE kv.source = 'user' AND kv.verdict = 'keep'
-              UNION SELECT y.a, y.b, y.t, y.x FROM {CONFIRMED}) v
-            ON (v.src_key, v.dst_key, v.type, v.extractor) = (d.src_key, d.dst_key, d.type, d.extractor)
-        JOIN nodes a ON a.type || ':' || a.key = d.src_key JOIN nodes b ON b.type || ':' || b.key = d.dst_key
-        WHERE (d.source_item_id IS NULL OR EXISTS (SELECT 1 FROM source_items si WHERE si.id = d.source_item_id))
-          AND (d.source_item_id IS NOT NULL OR EXISTS ({CITED.format(d="d")} JOIN source_items si
-                                                       ON si.id = c.source_item_id))
-          {f"AND NOT {blocked_sql('a.id', 'b.id')}" if blocked else ""}
-        ON CONFLICT DO NOTHING RETURNING id, type, extractor
-    """), {"blocked": blocked, "confirmed": confirmed, **keyed}).all()
-    if back:  # each brings back the records it cited that remain
-        s.execute(text(f"""
-            INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
-            SELECT d.id, c.source_item_id, c.kind, COALESCE(c.detail, '{{}}') FROM edges_dropped d
-            CROSS JOIN LATERAL ({CITED.format(d="d")}) c
-            JOIN unnest(CAST(:ids AS bigint[]), CAST(:types AS text[]), CAST(:xs AS text[])) AS r(id, type, x)
-              ON (r.id, r.type, r.x) = (d.id, d.type, d.extractor)
-            WHERE EXISTS (SELECT 1 FROM source_items si WHERE si.id = c.source_item_id)
-        """), {"ids": [r.id for r in back], "types": [r.type for r in back], "xs": [r.extractor for r in back]})
+    back = _bring_back(s, verdicts, keyed, confirmed, blocked)
     # An archived link goes when its verdict, read as the graph is keyed now, doesn't drop it, or you confirmed it
     # before a fold.
     s.execute(text(f"""

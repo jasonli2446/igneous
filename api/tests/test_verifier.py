@@ -410,3 +410,86 @@ def test_a_dropped_link_you_keep_comes_back_citing_the_records_it_cited(db):
     assert db.execute(text("SELECT props ? 'cited' FROM edges WHERE id = :e"), {"e": links[home]}).scalar() is False
     assert db.execute(text("SELECT count(*) FROM edges WHERE id = :e"), {"e": links[school]}).scalar() == 0
     assert [v for v in uncited_violations(db) if v.edge_id in links.values()] == []
+
+
+def _two_addresses(db) -> dict:
+    """Sam's work and home addresses, each with mail of its own, joined by entity resolution's link citing one record
+    naming each, as resolve writes it, and dropped by the model with confidence: {work, home, link, records}."""
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    work, home = (node(db, "Person", key, "Sam Lee") for key in ("sam@work.test", "sam.lee@home.test"))
+    records = {who: mail(db, f"m-{who}", who, [me], "Budget", "Numbers attached.\nSam", T0)[0] for who in (work, home)}
+    link = edge(db, work, home, "SAME_AS", "er")
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                       VALUES (:e, :w, 'name', '{"side": "src"}'), (:e, :h, 'name', '{"side": "dst"}')"""),
+               {"e": link, "w": records[work], "h": records[home]})
+    from igneous.graph.resolve import refresh_canonical
+    refresh_canonical(db)
+    return {"work": work, "home": home, "link": link, "records": records}
+
+
+def _stale_drop(db, evidence: str = "made under other instructions") -> None:
+    db.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, confidence,
+                                                  reason, source)
+                       VALUES ('Person:sam@work.test', 'Person:sam.lee@home.test', 'SAME_AS', 'er', :d, 'drop', 0.9,
+                               'no recorded communication', 'model')
+                       ON CONFLICT (src_key, dst_key, type, extractor) DO UPDATE SET evidence = EXCLUDED.evidence,
+                           verdict = 'drop', confidence = 0.9, source = 'model'"""), {"d": evidence})
+
+
+def _one_person(db, pair: dict) -> bool:
+    return db.execute(text("""SELECT COALESCE((SELECT canonical_id FROM canonical WHERE node_id = :a), :a)
+                                     = COALESCE((SELECT canonical_id FROM canonical WHERE node_id = :b), :b)"""),
+                      {"a": pair["work"], "b": pair["home"]}).scalar()
+
+
+def test_a_same_person_link_dropped_under_other_instructions_is_judged_again_and_comes_back_when_kept(db, monkeypatch):
+    """Entity resolution never proposes a pair the checker dropped again, so the checker judges such a dropped link
+    again itself, as it judges a live one: when what its verdict was made on changed, within the run's budget, never
+    when the drop is yours. Kept, the link comes back citing its records, and the two are one person again."""
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    pair = _two_addresses(db)
+    _stale_drop(db)
+    verify.apply_verdicts(db)
+    assert not _one_person(db, pair) and db.execute(text("SELECT count(*) FROM edges_dropped")).scalar() == 1
+    judge = Judge(answer=lambda i, model: ("keep", 0.9))
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None, budget=0)
+    assert judge.calls == [] and not _one_person(db, pair)  # no call left this run: it waits
+    stats = verify.run(db, log=None)
+    [(system, prompt, model)] = judge.calls
+    assert stats["dropped"] == 1 and model is None and "the same human" in system
+    assert "A: 'Sam Lee' (sam@work.test)" in prompt and "B: 'Sam Lee' (sam.lee@home.test)" in prompt
+    assert _one_person(db, pair) and db.execute(text("SELECT count(*) FROM edges_dropped")).scalar() == 0
+    assert db.execute(text("SELECT source_item_id, detail->>'side' FROM edge_evidence WHERE edge_id = :e ORDER BY 1"),
+                      {"e": pair["link"]}).all() == [(pair["records"][pair["work"]], "src"),
+                                                     (pair["records"][pair["home"]], "dst")]
+    verify.run(db, log=None)
+    assert len(judge.calls) == 1  # judged on what it would be judged on now: never again until that changes
+    # Dropped again under these instructions, it stays dropped: nothing it was judged on has changed.
+    judge.answer = lambda i, model: ("drop", 0.9)
+    monkeypatch.setitem(verify.CLAIMS, ("SAME_AS", "er"), verify.CLAIMS[("SAME_AS", "er")] + ", the very same human")
+    verify.run(db, log=None)
+    verify.run(db, log=None)
+    assert len(judge.calls) == 2 and not _one_person(db, pair)
+    # Your "not the same person" on it is never judged again.
+    verify.record_correction(db, "Person:sam@work.test", "Person:sam.lee@home.test", "SAME_AS", "er", "drop")
+    monkeypatch.setitem(verify.CLAIMS, ("SAME_AS", "er"), verify.CLAIMS[("SAME_AS", "er")] + ", truly")
+    judge.answer = lambda i, model: ("keep", 0.9)
+    verify.run(db, log=None)
+    assert len(judge.calls) == 2 and not _one_person(db, pair)
+
+
+def test_a_same_person_link_dropped_before_its_records_were_kept_comes_back_citing_each_identitys_name(db, monkeypatch):
+    """A link the checker dropped before a dropped link kept the records it cited: kept when judged again, it comes back
+    citing what its match reads, the record that names each identity (graph/resolve.py `naming_records`)."""
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    pair = _two_addresses(db)
+    _stale_drop(db)
+    verify.apply_verdicts(db)
+    db.execute(text("UPDATE edges_dropped SET props = props - 'cited'"))  # as such a database holds it
+    monkeypatch.setattr(llm, "structured", Judge(answer=lambda i, model: ("keep", 0.9)))
+    verify.run(db, log=None)
+    assert _one_person(db, pair)
+    assert db.execute(text("SELECT source_item_id, kind, detail->>'side' FROM edge_evidence WHERE edge_id = :e "
+                           "ORDER BY 1"), {"e": pair["link"]}).all() == [
+        (pair["records"][pair["work"]], "name", "src"), (pair["records"][pair["home"]], "name", "dst")]
