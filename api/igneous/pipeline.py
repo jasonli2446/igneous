@@ -14,6 +14,7 @@ verdicts (graph/verify.py) are stored the moment they arrive.
 
   self, resolve       who you are and which identities are one person: every later stage counts people by them
   thread_flags        which conversations are group conversations (counted in merged people)
+  replies             which earlier message a "Re:" that names none answers, within its conversation
   introductions       who introduced whom (merged people, never a service)
   topics              topic merges
   profile             your resume and LinkedIn (needs you)
@@ -102,6 +103,11 @@ def _thread_flags(s: Session, ctx: Context):
     return item_class.refresh_thread_flags(s)
 
 
+def _replies(s: Session, ctx: Context):
+    from igneous.graph import replies
+    return replies.run(s)
+
+
 def _introductions(s: Session, ctx: Context):
     from igneous.graph import history
     return history.derive_introductions(s)
@@ -155,6 +161,7 @@ STAGES: tuple[Stage, ...] = (
     Stage("self", "Working out which person is you", _self, derived=True),
     Stage("resolve", "Merging duplicate people", _resolve, derived=True, gated=True),
     Stage("thread_flags", "Finding your group conversations", _thread_flags, derived=True),
+    Stage("replies", "Working out which message each reply answers", _replies, derived=True),
     Stage("introductions", "Finding who introduced whom", _introductions, derived=True),
     Stage("topics", "Merging duplicate topics", _topics, derived=True),
     Stage("profile", "Reading your resume and LinkedIn", _profile, derived=True),

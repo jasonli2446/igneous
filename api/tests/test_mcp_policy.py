@@ -214,6 +214,33 @@ def test_find_names_a_namesakes_organization_only_where_it_may(graph, monkeypatc
     assert "Robotics Lab" not in said("find", name="Sam Shared")
 
 
+def test_find_lists_a_persons_other_identities_and_why_connected_says_what_makes_them_one(graph):
+    """Sam's two addresses are one person. `find` lists the other one with what joined it and the opted-in records its
+    link cites, and `why_connected` from Sam to it shows that link with those records' text: the text it cites is
+    counted, once."""
+    g = graph
+    with SessionLocal() as s:
+        s.execute(text("INSERT INTO canonical VALUES (:a, :h), (:h, :h)"), {"a": g["sam2"], "h": g["sam"]})
+        link = s.execute(text("SELECT id FROM edges WHERE type = 'SAME_AS' AND src = :a AND dst = :b"),
+                         {"a": g["sam"], "b": g["sam2"]}).scalar_one()
+        cited = dict(s.execute(text("SELECT external_id, id FROM source_items WHERE external_id IN ('g0', 'g-other', 'i0')")
+                               ).all())
+        for item in cited.values():
+            s.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'name')"),
+                      {"e": link, "i": item})
+        s.commit()
+    found = call("find", name="Sam Shared")
+    (sam,) = [r for r in found["results"] if r["node_id"] == g["sam"]]
+    assert sam["identities"] == [{"node_id": g["sam2"], "joined_by": ["er"],
+                                  "cites": sorted((cited["g0"], cited["g-other"]))}]
+    assert found["withheld"]["records"] == {"imessage": 1}
+    why = call("why_connected", a=g["sam"], b=g["sam2"])
+    assert why["same_person"] is True and [x["made_by"] for x in why["links"]] == ["er"]
+    assert {r["item_id"] for r in why["links"][0]["evidence"]} == {cited["g0"], cited["g-other"]}
+    assert why["withheld"]["records"] == {"imessage": 1}
+    assert not any(marker in json.dumps(why) for marker in PRIVATE)
+
+
 def test_an_introduction_names_its_introducer_only_as_any_name_is(graph):
     """Sam was introduced to you by Pat, whom only texts name: `why_connected` and `timeline` say who introduced you by
     id, and count the name; Sam's other address, introduced to you by Sam, names him."""

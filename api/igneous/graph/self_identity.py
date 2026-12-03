@@ -19,6 +19,10 @@ one SAME_AS edge per signal (extractor 'self', which resolve.refresh_canonical t
   imessage_handle  the phone numbers / Apple IDs the user's own iMessages went out from
   me_card          every number and email on the Contacts card macOS marks as the owner's
 
+Each link says which signals made it (props.signals, and `why` in words) and cites the records they read (`cited`):
+the mail the identity sent (from the sent folders, for an archive's), the mail that went to it, the card that is
+yours; the newest of them, as many as a participant's link cites.
+
 With no signal, no source that created `me` and no fact you stated about yourself, there is no owner node: nothing
 says whose graph this is (an archive of several people's mailboxes, say), and the explorer has no "you" to open on.
 
@@ -54,6 +58,17 @@ SERVICE_LOCAL = re.compile(r"^(no-?reply|notifications?|mailer-daemon|do-?not-?r
 # Senders that relay a real person's name for a product: "Sam Lee (Google Docs)", "Alex (via Google Chat)".
 RELAY_NAME = re.compile(r"\((via |Google |from )[^)]*\)\s*$", re.I)
 RELAY_DOMAINS = ("docs.google.com", "drive.google.com", "calendar-server.bounces.google.com")
+
+# Each signal in words, as a link's `why` says it.
+SIGNAL_WHY = {
+    "google_account": "the Google account you signed in with",
+    "gmail_sent": "the address your sent Gmail went out from",
+    "archive_sent": "the address that sent your mail archive's sent folders",
+    "archive_alias": "an address your sent folders went out from, under your name",
+    "archive_received": "an address your mail went to, under your name",
+    "imessage_handle": "a number or Apple ID your Messages went out from",
+    "me_card": "on the contact card your Mac marks as yours",
+}
 
 BOT_LOGIN = re.compile(r"(\[bot\]|-bot|^bot-|^dependabot|^renovate|^github-actions)$|\[bot\]", re.I)
 
@@ -294,6 +309,59 @@ def one_way_senders(s: Session, mine: list[int]) -> set[int]:
             if r.bulk >= 0.8 * r.n or not looks_like_person_name(r.name)}
 
 
+# What each signal read, as the records a link of yours cites: (kind, the edge from the identity to the message it
+# is about, or None for the records the identity is built from, and which of those records count). A message is
+# built from every copy of it (an email filed in two folders): the copy the signal read is the one cited.
+_SENT_FOLDER = "split_part(si.external_id, '/', 2) ~* :sent_folder"
+SIGNAL_RECORDS = {
+    "google_account": ("sent", "SENT", "si.source = 'gmail'"),
+    "gmail_sent": ("sent", "SENT", "si.source = 'gmail' AND si.raw_meta->'labels' @> '[\"SENT\"]'"),
+    "archive_sent": ("sent", "SENT", f"si.source = 'email' AND {_SENT_FOLDER}"),
+    "archive_alias": ("sent", "SENT", f"si.source = 'email' AND {_SENT_FOLDER}"),
+    "archive_received": ("received", "RECEIVED", f"si.source = 'email' AND NOT {_SENT_FOLDER}"),
+    "imessage_handle": ("sent", "SENT", "si.source = 'imessage'"),
+    "me_card": ("card", None, "si.source = ANY(CAST(:contacts AS text[]))"),
+}
+
+
+def _records(kind: str, edge: str | None, where: str) -> str:
+    """SQL: the newest :n records (`kind` each) of the identity :node that `edge` and `where` say a signal read."""
+    if edge is None:
+        source = "SELECT y.source_item_id AS sid FROM spine_node_support y WHERE y.node_id = :node"
+    else:
+        mine, message = ("e.src", "e.dst") if edge == "SENT" else ("e.dst", "e.src")
+        source = f"""SELECT y.source_item_id AS sid FROM edges e
+                     JOIN spine_node_support y ON y.node_id = {message} AND y.represents
+                     WHERE {mine} = :node AND e.type = '{edge}'"""
+    return f"""SELECT si.id, '{kind}' AS kind FROM ({source}) r JOIN source_items si ON si.id = r.sid
+               WHERE {where} ORDER BY si.occurred_at DESC NULLS LAST, si.id DESC LIMIT :n"""
+
+
+def cited(s: Session, found: dict[int, list[str]]) -> dict[int, list[tuple[int, str]]]:
+    """{identity: the records a link of yours to it cites, as (record, kind)}: the newest of what its signals read
+    (SIGNAL_RECORDS: the mail it sent, from your sent folders for an archive's; the mail it got; the card that is
+    yours), as many as a participant's link cites (graph/threads.py PARTICIPANT_RECORDS); for one whose signals read
+    no record (the account you signed in with, before any of its mail is here), the newest records it is in."""
+    from igneous import source_catalog
+    from igneous.graph.threads import PARTICIPANT_RECORDS
+
+    params = {"n": PARTICIPANT_RECORDS, "sent_folder": SENT_FOLDER, "contacts": sorted(source_catalog.CONTACTS)}
+    out: dict[int, list[tuple[int, str]]] = {}
+    for node, signals in sorted(found.items()):
+        read: dict[int, str] = {}
+        for signal in dict.fromkeys(signals):
+            for sid, kind in s.execute(text(_records(*SIGNAL_RECORDS[signal])), {**params, "node": node}):
+                read.setdefault(sid, kind)
+        if not read:
+            read = {sid: kind for sid, kind in s.execute(text(_records("record", None, "true")),
+                                                          {**params, "node": node})}
+        when = dict(s.execute(text("SELECT id, occurred_at FROM source_items WHERE id = ANY(:i)"),
+                              {"i": sorted(read)}).all()) if read else {}
+        newest = sorted(read, key=lambda sid: (when.get(sid) is not None, when.get(sid), sid), reverse=True)
+        out[node] = [(sid, read[sid]) for sid in newest[:PARTICIPANT_RECORDS]]
+    return out
+
+
 def run(s: Session) -> dict:
     """Recompute the owner's links and every service mark. A derived stage: it leaves the commit to the caller."""
     services: dict[int, str] = {}
@@ -323,12 +391,20 @@ def run(s: Session) -> dict:
             INSERT INTO nodes (type, key, name, props) VALUES ('Person', :me, :name, '{"self": true}')
             ON CONFLICT (type, key) DO UPDATE SET props = nodes.props || '{"self": true}' RETURNING id
         """), {"me": OWNER_KEY, "name": OWNER_NAME}).scalar_one()
+        records = cited(s, found)
         for node, signals in found.items():
             a, b = sorted((me, node))
-            s.execute(text("""
+            link = s.execute(text("""
                 INSERT INTO edges (src, dst, type, extractor, confidence, props)
-                VALUES (:a, :b, 'SAME_AS', :ex, 1.0, CAST(:p AS jsonb))
-            """), {"a": a, "b": b, "ex": EXTRACTOR, "p": json.dumps({"signals": signals})})
+                VALUES (:a, :b, 'SAME_AS', :ex, 1.0, CAST(:p AS jsonb)) RETURNING id
+            """), {"a": a, "b": b, "ex": EXTRACTOR, "p": json.dumps({
+                "signals": signals, "why": "; ".join(dict.fromkeys(SIGNAL_WHY[x] for x in signals))})}).scalar_one()
+            if records.get(node):
+                s.execute(text("""
+                    INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                    VALUES (:e, :r, :k, CAST(:d AS jsonb))
+                """), [{"e": link, "r": sid, "k": kind, "d": json.dumps({"side": "src" if node == a else "dst"})}
+                       for sid, kind in records[node]])
     elif me is not None:
         s.execute(text("DELETE FROM nodes WHERE id = :me"), {"me": me})  # nothing says whose graph this is any more
         me = None

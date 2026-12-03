@@ -7,9 +7,9 @@ import NodeSummary from "@/components/NodeSummary";
 import PersonTopics from "@/components/PersonTopics";
 import ResearchPanel from "@/components/ResearchPanel";
 import YourProfile from "@/components/YourProfile";
-import Sources, { participants } from "@/components/SourceList";
+import Sources, { participants, SourceRows } from "@/components/SourceList";
 import { InlineError, Section, Skeleton } from "@/components/ui";
-import { api, type Identity, type LinkAdded, type Thing } from "@/lib/api";
+import { api, type Identity, type IdentityJoin, type LinkAdded, type Thing } from "@/lib/api";
 import type { Corrected } from "@/lib/corrections";
 import { formatDayTime, formatMonthRange } from "@/lib/dates";
 import { nodeColor, thingLine, typeLabel } from "@/lib/graph-style";
@@ -124,7 +124,8 @@ export default function Inspector({ id, revision, onExpandAction, onCloseAction,
         <Section title="Also known as" count={node.identities.length}>
           <ul className="space-y-1">
             {node.identities.map((i) => (
-              <IdentityRow key={i.key} person={node.id} name={node.name} identity={i} onSplitAction={onCorrectedAction} />
+              <IdentityRow key={i.key} person={node.id} personKey={node.key} name={node.name} identity={i}
+                onSplitAction={onCorrectedAction} />
             ))}
           </ul>
         </Section>
@@ -158,12 +159,38 @@ export default function Inspector({ id, revision, onExpandAction, onCloseAction,
   );
 }
 
-/** One identity merged into this person, with "Not the same person": after you confirm, it becomes a person of its
- *  own on every rebuild, whatever joined them. One of your own (your account, your sent mail) is you, and offers none. */
-function IdentityRow({ person, name, identity, onSplitAction }: {
-  person: number; name: string; identity: Identity; onSplitAction: (c: Corrected) => void;
+/** Why an identity is this person: each identity link that joins it, with the identity at its other end (the person
+ *  by name, when it is the identity they are shown as), what its match rests on, how it was made and checked, and the
+ *  records it cites. */
+function IdentityWhy({ joins, personKey, name }: { joins: IdentityJoin[]; personKey: string; name: string }) {
+  if (!joins.length) return <p className="mt-2 text-muted">No identity link joins it directly.</p>;
+  return (
+    <ul className="mt-2 space-y-2">
+      {joins.map((j, n) => (
+        <li key={n} className="space-y-1.5">
+          <p className="text-soft">
+            Same person as <span className="font-medium text-ink">{j.with === personKey ? name : identityLabel(j.with)}</span>
+            {j.why && <>: {j.why}</>}.
+          </p>
+          <p className="text-muted">{j.reason && j.checked_by ? <>{CHECKED[j.checked_by]}: {j.reason}</> : j.how}</p>
+          {j.evidence.length > 0 && <SourceRows items={j.evidence} highlight={[name]} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Who checked an identity link, in words. */
+const CHECKED = { evidence: "Settled by its records", model: "Checked by AI", user: "Confirmed by you" } as const;
+
+/** One identity merged into this person, with why it is them (the links that join it and the records they cite) and
+ *  "Not the same person": after you confirm, it becomes a person of its own on every rebuild, whatever joined them. One
+ *  of your own (your account, your sent mail) is you, and offers none. */
+function IdentityRow({ person, personKey, name, identity, onSplitAction }: {
+  person: number; personKey: string; name: string; identity: Identity; onSplitAction: (c: Corrected) => void;
 }) {
   const [state, setState] = useState<"idle" | "confirm" | "busy">("idle");
+  const [why, setWhy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const label = identityLabel(identity.key);
   const split = () => {
@@ -181,6 +208,10 @@ function IdentityRow({ person, name, identity, onSplitAction }: {
           <span className="text-soft">{label}</span>
           {identity.name && identity.name !== name && <span className="text-muted"> · {identity.name}</span>}
         </span>
+        <button type="button" onClick={() => setWhy((v) => !v)} aria-expanded={why}
+          aria-label={`Why ${label} is ${name}`} className="shrink-0 text-muted hover:text-accent hover:underline">
+          {why ? "Hide why" : "Why"}
+        </button>
         {/* Named for its identity: the list repeats it for every one. */}
         {state === "idle" && !identity.own && (
           <button type="button" onClick={() => setState("confirm")} aria-label={`Not the same person: ${label}`}
@@ -189,6 +220,7 @@ function IdentityRow({ person, name, identity, onSplitAction }: {
           </button>
         )}
       </div>
+      {why && <IdentityWhy joins={identity.joins} personKey={personKey} name={name} />}
       {state !== "idle" && (
         <div role="group" aria-label={`Separate ${label}`} className="mt-2 space-y-1.5">
           <p className="text-soft">Separate {label} from {name}? It becomes a person of its own on every rebuild.</p>

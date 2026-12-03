@@ -7,29 +7,29 @@ builds pending records in id order, one batch per transaction, and writes
 back the hash it read: a record that changes while it runs stays pending, and a run that stops leaves every record it
 didn't commit pending.
 
-What each record contributed. `spine_node_support` / `spine_edge_support` list the records each node and edge was
-built from. Building a record first removes what it built before, so an update replaces exactly its contribution, and
-deleting a record deletes its support rows. Whatever loses a supporting record is queued (database triggers, so a
-sync's prune or tombstone counts too) and `settle` deletes what nothing holds any more at the end of the run, by the
-rule a deleted record's trigger follows for other stages' nodes too (`node_held`, migrations 0012 and 0013): never the
-owner, and no person or organization while an edge of yours or another stage's edge with a record behind it uses it.
-(A connection you added to a message is an intent, made again when its record comes back: graph/corrections.py.)
-A node several records share (an event series, an email filed in two folders, a Drive file two accounts see, a person
-in many messages) stays while any of them remains, and its `source_item_id` points at one of the records it is. An
-edge's interval spans what its records observed: a weekly series' attendance runs from the first occurrence to the
-last.
+What each record contributed. `spine_node_support` / `spine_edge_support` list the records each node and edge was built
+from. Building a record first removes what it built before, so an update replaces exactly its contribution, and deleting
+a record deletes its support rows. Whatever loses a supporting record is queued (database triggers, so a sync's prune or
+tombstone counts too) and `settle` deletes what nothing holds any more at the end of the run, by the rule a deleted
+record's trigger follows for other stages' nodes too (`node_held`, migrations 0012, 0013, 0020 and 0023): never the
+owner, and no person or organization while an edge of yours or another stage's edge with a record behind it uses it,
+other than an identity link (SAME_AS), which holds neither identity. (A connection you added to a message is an intent,
+made again when its record comes back: graph/corrections.py.) A node several records share (an event series, an email
+filed in two folders, a Drive file two accounts see, a person in many messages) stays while any of them remains, and its
+`source_item_id` points at one of the records it is. An edge's interval spans what its records observed: a weekly
+series' attendance runs from the first occurrence to the last.
 
-What each record says about a node (the name it gives, how strongly, and its props) is stored with its support row,
-and the node's name and props are recomputed from the records that support it whenever they change (`refresh`,
-SPINE_PROPS), so a changed or deleted record's description goes once no other record gives it, and the result is the
-same whatever order the records came in. Each batch writes every node once and classifies every record (item_class)
-in the same transaction. Replies come from the built graph: In-Reply-To names its parent by Message-ID,
-a quoted "Original Message" header names its parent by time, subject and sender (quoted.py), and mail with neither
-infers one within its thread. Each is recomputed for the messages and threads that changed, and so are the flags of
-the threads a batch touched. A mail record's thread follows the messages its reply headers name, so a reply always
-shares its parent's thread, and a message that began a conversation is in one thread with its replies; mail without
-reply headers (Enron) is grouped by subject and participants ("threads" below). A record whose thread follows from
-records stored, changed or deleted later is rebuilt (`rethread`).
+What each record says about a node (the name it gives, how strongly, and its props) is stored with its support row, and
+the node's name and props are recomputed from the records that support it whenever they change (`refresh`, SPINE_PROPS),
+so a changed or deleted record's description goes once no other record gives it, and the result is the same whatever
+order the records came in. Each batch writes every node once and classifies every record (item_class) in the same
+transaction. A reply is read from the record that names its parent: In-Reply-To by Message-ID, and a quoted "Original
+Message" header by time, subject and sender (quoted.py), each recomputed for the messages that changed, with the flags
+of the threads a batch touched; a "Re:" that names no parent is inferred within its thread later, by a derived stage
+(graph/replies.py). A mail record's thread follows the messages its reply headers name, so a reply always shares its
+parent's thread, and a message that began a conversation is in one thread with its replies; mail without reply headers
+(Enron) is grouped by subject and participants ("threads" below). A record whose thread follows from records stored,
+changed or deleted later is rebuilt (`rethread`).
 """
 import json
 import re
@@ -55,11 +55,10 @@ CONTACTS = source_catalog.CONTACTS  # contact cards: Google Contacts, Contacts.a
 
 # These edges represent a discrete message or event, rather than an ongoing relationship.
 POINT_IN_TIME_TYPES = frozenset({"SENT", "RECEIVED", "IN_THREAD", "REPLIES_TO", "ATTENDED"})
-# Extractors of the edges the spine builds from records (each has spine_edge_support rows), and of those it derives
-# from the built graph (replies recovered from quotes and inferred within a thread; recomputed, never supported). A
-# deleted record's trigger leaves these to the spine (migration 0012 names them too).
-RECORD_EXTRACTORS = ("spine", "contacts", "github", "linkedin")
-SPINE_EXTRACTORS = (*RECORD_EXTRACTORS, quoted.EXTRACTOR, "spine-inferred")
+# Extractors of the edges the spine builds from records, each of which lists the records it was read from
+# (spine_edge_support): what headers, cards and paths say, and the replies quoted headers name (quoted.py). A deleted
+# record's trigger leaves these to the spine (migrations 0012 and 0023 name them too).
+RECORD_EXTRACTORS = ("spine", "contacts", "github", "linkedin", quoted.EXTRACTOR)
 # Node types only the spine builds, each of which is its records: nothing but a record holds one (`node_held` in
 # migrations 0012 and 0013 names them too). People and organizations are built by other stages too (an
 # extracted mention, a resume's employer), so one of those stays while another stage's edge with a record behind it
@@ -1100,73 +1099,6 @@ BUILDERS = {
 }
 
 
-# --- replies -------------------------------------------------------------------------------------------------------
-
-# Within a thread, a "Re:" message with no reply header and no quoted parent answers the latest strictly earlier
-# message from a different sender. Window functions, per thread: `last_before` is the last message before the reply;
-# if the reply's own sender wrote it, the parent is the message just before that sender's run of messages. Messages
-# and senders are told apart by their keys, never by row ids, so the same records infer the same replies however the
-# graph was built.
-INFER_REPLIES = text("""
-WITH m AS MATERIALIZED (
-    SELECT it.dst AS thread, it.src AS id, msg.key, it.valid_from AS at, msg.name AS title,
-           (SELECT min(p.key COLLATE "C") FROM edges snd JOIN nodes p ON p.id = snd.src
-            WHERE snd.dst = it.src AND snd.type = 'SENT') AS sender,
-           EXISTS (SELECT 1 FROM edges r WHERE r.src = it.src AND r.type = 'REPLIES_TO'
-                   AND r.extractor <> 'spine-inferred') AS has_parent
-    FROM edges it JOIN nodes msg ON msg.id = it.src AND msg.type = 'Message'
-    WHERE it.type = 'IN_THREAD' AND it.dst = ANY(CAST(:threads AS bigint[])) AND it.valid_from IS NOT NULL),
-o AS (
-    SELECT m.*, row_number() OVER w AS idx,
-           CASE WHEN sender IS DISTINCT FROM lag(sender) OVER w THEN 1 ELSE 0 END AS starts_run
-    FROM m WINDOW w AS (PARTITION BY thread ORDER BY at, key COLLATE "C")),
-r AS (
-    SELECT o.*, sum(starts_run) OVER (PARTITION BY thread ORDER BY at, key COLLATE "C") AS run,
-           max(idx) OVER (PARTITION BY thread ORDER BY at
-                          RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW EXCLUDE GROUP) AS last_before
-    FROM o),
-runs AS (SELECT thread, run, min(idx) AS first FROM r GROUP BY thread, run)
-SELECT child.id AS child, child.at,
-       CASE WHEN p.sender IS DISTINCT FROM child.sender THEN p.id ELSE q.id END AS parent
-FROM r child
-JOIN r p ON p.thread = child.thread AND p.idx = child.last_before
-JOIN runs ON runs.thread = p.thread AND runs.run = p.run
-LEFT JOIN r q ON q.thread = child.thread AND q.idx = runs.first - 1
-WHERE child.title ~* '^\\s*re\\s*:' AND NOT child.has_parent
-""")
-
-
-def infer_replies(s: Session, threads) -> int:
-    """Recompute the inferred replies of these threads (and of the other threads their messages are in), replacing
-    the previous ones. Returns the number of edges written or removed."""
-    ids = sorted(set(threads))
-    if not ids:
-        return 0
-    ids = sorted(set(s.execute(text("""
-        SELECT DISTINCT b.dst FROM edges a JOIN edges b ON b.src = a.src AND b.type = 'IN_THREAD'
-        WHERE a.type = 'IN_THREAD' AND a.dst = ANY(:t)
-    """), {"t": ids}).scalars()) | set(ids))
-    want = {(r.child, r.parent): r.at for r in s.execute(INFER_REPLIES, {"threads": ids}) if r.parent is not None}
-    have = set(s.execute(text("""
-        SELECT DISTINCT r.src, r.dst FROM edges r JOIN edges it ON it.src = r.src AND it.type = 'IN_THREAD'
-        WHERE it.dst = ANY(:t) AND r.type = 'REPLIES_TO' AND r.extractor = 'spine-inferred'
-    """), {"t": ids}).all())
-    stale = sorted(have - set(want))
-    if stale:
-        s.execute(text("""
-            DELETE FROM edges e USING unnest(CAST(:a AS bigint[]), CAST(:b AS bigint[])) AS x(src, dst)
-            WHERE e.src = x.src AND e.dst = x.dst AND e.type = 'REPLIES_TO' AND e.extractor = 'spine-inferred'
-        """), {"a": [p[0] for p in stale], "b": [p[1] for p in stale]})
-    fresh = sorted(set(want) - have)
-    if fresh:
-        s.execute(text("""
-            INSERT INTO edges (src, dst, type, valid_from, valid_to, extractor)
-            VALUES (:c, :p, 'REPLIES_TO', :at, :at, 'spine-inferred')
-            ON CONFLICT (src, dst, type, extractor) DO NOTHING
-        """), [{"c": c, "p": p, "at": want[(c, p)]} for c, p in fresh])
-    return len(stale) + len(fresh)
-
-
 def _threads_of(s: Session, messages) -> set[int]:
     ids = sorted(set(messages))
     if not ids:
@@ -1175,10 +1107,9 @@ def _threads_of(s: Session, messages) -> set[int]:
                          {"m": ids}).scalars())
 
 
-def _link_late_parents(s: Session, rows, batch: list[int], cards: dict) -> set[int]:
+def _link_late_parents(s: Session, rows, batch: list[int], cards: dict) -> None:
     """Records built earlier that name one of this batch's records: replies whose In-Reply-To names a message built
-    now, and Meet records naming an event built now. Their links become part of their own contribution. Returns
-    the replies' Message nodes."""
+    now, and Meet records naming an event built now. Their links become part of their own contribution."""
     mids = sorted({r.raw_meta["message_id"] for r in rows if r.source in MAIL and r.raw_meta.get("message_id")})
     eids = sorted({eid for r in rows if r.source == "gcal" for eid in calendar_ids(r.external_id, r.raw_meta)})
     late = []
@@ -1195,7 +1126,7 @@ def _link_late_parents(s: Session, rows, batch: list[int], cards: dict) -> set[i
               AND spined_hash = content_hash AND id <> ALL(:batch)
         """), {"e": eids, "batch": batch}).all()
     if not late:
-        return set()
+        return
     b = Builder(s, Context(s, late, cards))
     for item in late:
         b.item = item
@@ -1210,8 +1141,6 @@ def _link_late_parents(s: Session, rows, batch: list[int], cards: dict) -> set[i
         if parent and parent != key:
             b.edge(b.ref("Message", key), b.ref("Message", parent), "REPLIES_TO", item.occurred_at, record=True)
     b.flush()
-    return {b.ids[("Message", message_key(i.raw_meta, i.id))] for i in late
-            if i.source in MAIL and ("Message", message_key(i.raw_meta, i.id)) in b.ids}
 
 
 # --- one batch -----------------------------------------------------------------------------------------------------
@@ -1232,8 +1161,8 @@ def _tune(s: Session) -> None:
 
 
 def _process(s: Session, rows, cards: dict) -> None:
-    """Build one batch of records: replace what they built before, classify them, recompute their replies and their
-    threads' flags, and mark them processed at the content hash that was read."""
+    """Build one batch of records: replace what they built before, classify them, recompute the replies their quotes
+    name and their threads' flags, and mark them processed at the content hash that was read."""
     _tune(s)
     batch = [r.id for r in rows]
     s.execute(text("DELETE FROM spine_node_support WHERE source_item_id = ANY(:ids)"), {"ids": batch})
@@ -1252,13 +1181,11 @@ def _process(s: Session, rows, cards: dict) -> None:
                     is_message[rid] = b.ids[(type_, _key)]
     messages = set(is_message.values())
     quoted.store(s, {is_message[r.id]: r.body_text for r in rows if r.source in MAIL and r.id in is_message})
-    answered = _link_late_parents(s, rows, batch, cards)
+    _link_late_parents(s, rows, batch, cards)
     # The quotes this batch's messages may answer, and those that may name one of them (built just now, or rebuilt).
     times = [r.occurred_at for r in rows if r.id in is_message]
-    changed = quoted.run(s, {is_message[r.id] for r in rows if r.source in MAIL and r.id in is_message}
-                         | quoted.quoting(s, times))
+    quoted.run(s, {is_message[r.id] for r in rows if r.source in MAIL and r.id in is_message} | quoted.quoting(s, times))
     threads = _threads_of(s, messages)
-    infer_replies(s, threads | _threads_of(s, changed | answered))
     # Stored mail whose thread follows from this batch's: the messages it names and those naming it.
     mail = [r for r in rows if r.source in MAIL]
     named = sorted({a for r in mail if not r.raw_meta.get("gmail_thread_id") for a in _ancestors(r.raw_meta)})
@@ -1351,8 +1278,7 @@ def settle(s: Session, cards: dict) -> dict:
         WHERE e.type = 'IN_THREAD' AND e.dst = ANY(:t)
     """), {"t": sorted(lost_member)}).scalars().all()) if lost_member else 0
     if doomed or gone:
-        changed = quoted.run(s, orphans | quoted.quoting(s, times))
-        infer_replies(s, threads | _threads_of(s, changed))
+        quoted.run(s, orphans | quoted.quoting(s, times))
         item_class.refresh_thread_flags(s, threads)
         touched = {n for g in gone for n in (g.src, g.dst)} | set(survivors)
         alive = set(s.execute(text("SELECT id FROM nodes WHERE id = ANY(:ids)"), {"ids": sorted(touched)}).scalars())

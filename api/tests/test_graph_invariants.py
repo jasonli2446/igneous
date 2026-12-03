@@ -125,8 +125,19 @@ def test_check_graph_reports_what_the_spine_never_builds(db):
     unsupported = edge(a, phantom, "SENT")                      # a spine edge no record supports
     _put(db, "myspace", "1", "?", {})                           # a source the catalog doesn't know
     assert _codes(db) == sorted([
-        ("canonical_split", backwards), ("message_without_thread", phantom), ("phantom_message", phantom),
-        ("same_as_malformed", backwards), ("spine_edge_unsupported", unsupported), ("unknown_source", None)])
+        ("canonical_split", backwards), ("link_cites_no_record", unsupported), ("message_without_thread", phantom),
+        ("phantom_message", phantom), ("same_as_malformed", backwards), ("spine_edge_unsupported", unsupported),
+        ("unknown_source", None)])
+
+
+def _identity_link(s, a, b, extractor):
+    """A SAME_AS as a stage writes it: one per pair, src < dst, citing a record (graph/resolve.py `cited`)."""
+    link = s.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, 'SAME_AS', :x) RETURNING id"),
+                     {"a": min(a, b), "b": max(a, b), "x": extractor}).scalar_one()
+    record = _put(s, "gmail", f"named-{link}", "Hello", {})
+    s.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :r, 'name')"),
+              {"e": link, "r": record})
+    return link
 
 
 def test_canonical_must_be_the_clusters_same_as_forms(db):
@@ -138,8 +149,7 @@ def test_canonical_must_be_the_clusters_same_as_forms(db):
                           {"k": key, "n": name, "p": json.dumps(props or {})}).scalar_one()
 
     def link(a, b, extractor):
-        return db.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, 'SAME_AS', :x) "
-                               "RETURNING id"), {"a": min(a, b), "b": max(a, b), "x": extractor}).scalar_one()
+        return _identity_link(db, a, b, extractor)
 
     me, mine, mo = person("me", "Me", {"self": True}), person("mo@x.test", "Mo Self"), person("mo@y.test", "Mo Self")
     liz, larry, taylor = person("liz@x.test", "Liz Taylor"), person("larry@x.test", "Larry Taylor"), \
@@ -179,8 +189,7 @@ def test_one_you_and_no_service_among_identities_scoring_or_the_self_stage_made(
                                "CAST(:p AS jsonb)) RETURNING id"), {"k": key, "p": json.dumps(props or {})}).scalar_one()
 
     def link(a, b, extractor):
-        return db.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, 'SAME_AS', :x) "
-                               "RETURNING id"), {"a": min(a, b), "b": max(a, b), "x": extractor}).scalar_one()
+        return _identity_link(db, a, b, extractor)
 
     owner = ("self_not_owner", "owner_not_head", "service_is_you", "service_linked")
     me, mine = person("me", {"self": True}), person("mo@x.test")
@@ -198,16 +207,18 @@ def test_one_you_and_no_service_among_identities_scoring_or_the_self_stage_made(
     assert ("owner_not_head", me) in _codes(db)
 
 
-def test_every_derived_link_cites_a_record(db):
-    """A derived link cites a record of its own, an evidence row, or the record at one of its ends; an identity link
-    needs none."""
+def test_every_link_cites_a_record_but_a_fact_you_or_an_agent_added(db):
+    """A link cites a record it rests on: its own, an evidence row with a record, or the records the spine read it
+    from. An evidence row with no record, or a record at one of its ends, is no citation; a fact you or an agent added
+    rests on your word."""
     def node(type_, key, item=None):
         return db.execute(text("INSERT INTO nodes (type, key, name, source_item_id) VALUES (:t, :k, :k, :i) "
                                "RETURNING id"), {"t": type_, "k": key, "i": item}).scalar_one()
 
-    def edge(a, b, type_, extractor):
-        return db.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, :t, :x) RETURNING id"),
-                          {"a": a, "b": b, "t": type_, "x": extractor}).scalar_one()
+    def edge(a, b, type_, extractor, item=None):
+        return db.execute(text("INSERT INTO edges (src, dst, type, extractor, source_item_id) "
+                               "VALUES (:a, :b, :t, :x, :i) RETURNING id"),
+                          {"a": a, "b": b, "t": type_, "x": extractor, "i": item}).scalar_one()
 
     item = _put(db, "gmail", "m1", "Atlas kickoff", {})
     ana, bo, atlas, lab = node("Person", "ana@x.test"), node("Person", "bo@x.test"), node("Project", "thread:atlas"), \
@@ -215,14 +226,19 @@ def test_every_derived_link_cites_a_record(db):
     message = node("Message", "gmail:m1", item)
     bare = edge(ana, atlas, "INVOLVED_IN", "threads")
     cited = edge(bo, atlas, "INVOLVED_IN", "threads")
-    db.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'sent')"),
-               {"e": cited, "i": item})
-    edge(message, atlas, "PART_OF", "threads")  # the message's own record
-    unsupported_pair = edge(atlas, lab, "PART_OF", "hierarchy")
-    edge(ana, bo, "SAME_AS", "er")
-    edge(ana, atlas, "RELATED_TO", "user")  # a fact you added is your word, not a derived link
-    assert [c for c in _codes(db) if c[0] == "derived_edge_unsupported"] == [
-        ("derived_edge_unsupported", bare), ("derived_edge_unsupported", unsupported_pair)]
+    beyond = edge(atlas, lab, "PART_OF", "hierarchy")
+    for e, record in ((cited, item), (beyond, None)):
+        db.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'test')"),
+                   {"e": e, "i": record})
+    at_an_end = edge(message, atlas, "PART_OF", "threads")
+    edge(message, lab, "PART_OF", "threads", item)               # its own record
+    joined = edge(ana, bo, "SAME_AS", "er")
+    read = edge(ana, message, "SENT", "spine")
+    db.execute(text("INSERT INTO spine_edge_support (edge_id, source_item_id) VALUES (:e, :i)"), {"e": read, "i": item})
+    edge(ana, atlas, "RELATED_TO", "user")                       # your word
+    edge(bo, lab, "RELATED_TO", "agent:helper")                  # what you told an agent
+    assert [c for c in _codes(db) if c[0] == "link_cites_no_record"] == [
+        ("link_cites_no_record", e) for e in sorted((bare, beyond, at_an_end, joined))]
 
 
 def test_replies_thread_violations_include_edge_endpoints():

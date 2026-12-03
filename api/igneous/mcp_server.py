@@ -193,13 +193,27 @@ def me() -> dict:
                          "closest": _briefs(s, d, [n["id"] for n in g["nodes"] if n["id"] != head])})
 
 
+def _identities(s: Session, d: "Disclosure", person: int) -> list[dict]:
+    """The other identities folded into a person, by id (an address, a number or a profile is never shown: its key is
+    record text), each with what joined it (`joined_by`, the rules or sources of its identity links) and the records
+    those links cite that may be read (`cites`, item ids: `why_connected` with the person shows them; the rest are
+    counted)."""
+    from igneous.graph.traversal import identity_links
+
+    joins = identity_links(s, person, named={})
+    return [{"node_id": i, "joined_by": sorted({j["extractor"] for j in links}),
+             "cites": sorted({c["id"] for c in d.records([c for j in links for c in j["evidence"]])})}
+            for i, links in sorted(joins.items()) if i != person]
+
+
 @server.tool()
 def find(name: Annotated[str, Field(min_length=1, max_length=200, description="a name, or part of one")]) -> dict:
-    """A name to graph nodes, best match first: people (every address and number they use), projects, trips, classes,
-    organizations, conversations (group chats, email threads), events, places and files, ranked by how well the name
-    matches and how close each is to the user. `context` says what each is in a line: how many messages a person
-    shares with the user, what a conversation is and how many take part. A person's `detail` tells them apart from a
-    namesake: where they work or study, else the kind of identity they are (a LinkedIn profile, a phone number)."""
+    """A name to graph nodes, best match first: people (every address and number they use, each other one listed in
+    `identities` with what joined it and the records it rests on), projects, trips, classes, organizations,
+    conversations (group chats, email threads), events, places and files, ranked by how well the name matches and how
+    close each is to the user. `context` says what each is in a line: how many messages a person shares with the user,
+    what a conversation is and how many take part. A person's `detail` tells them apart from a namesake: where they
+    work or study, else the kind of identity they are (a LinkedIn profile, a phone number)."""
     from igneous.graph.find import IDENTITY_KINDS
     from igneous.graph.find import find as find_nodes
 
@@ -220,6 +234,8 @@ def find(name: Annotated[str, Field(min_length=1, max_length=200, description="a
                     d.withhold_node(hit["org"], "Organization")
             elif hit["type"] == "Person":
                 r["detail"] = hit["detail"] if hit["detail"] in IDENTITY_KINDS else None
+            if hit["type"] == "Person" and (others := _identities(s, d, r["node_id"])):
+                r["identities"] = others
         return d.report({"results": _standing(d, named)})
 
 
@@ -290,7 +306,9 @@ def why_connected(a: NodeId, b: NodeId) -> dict:
     """Why two nodes are linked: each direct link (what kind and what it says, the rule, AI check or person that made
     it, whether and by whom it was checked, its reason, the records behind it), every message they share and how many
     conversations hold them, the busiest of those conversations, the events they share, their latest shared records,
-    and the corrections the user made to the pair. When they aren't directly linked, the shortest path between them."""
+    and the corrections the user made to the pair. When they aren't directly linked, the shortest path between them.
+    For a person and one of their `identities` (from `find`), or two of them: why they are one person, the identity
+    links that join them (`same_person`), each with the records it cites."""
     from igneous.graph.traversal import explain
 
     with _reading() as (s, d):
@@ -298,6 +316,11 @@ def why_connected(a: NodeId, b: NodeId) -> dict:
             r = explain(s, a, b, named={})
         except ValueError as e:
             raise ToolError(str(e)) from e
+        if r.get("same_person"):
+            chain = r.get("direct") or r.get("path") or []
+            links = [x for x in (_link(d, e) for e in chain) if x]
+            return d.report({"a": {"node_id": a, "name": d.name(a)}, "b": {"node_id": b, "name": d.name(b)},
+                             "same_person": True, "links": links if len(links) == len(chain) else []})
         conversations = []
         for c in r["conversations"]:  # a conversation is named by its own records and quoted from them
             if not d.readable(c["source"]):

@@ -19,6 +19,12 @@ one person's name while it sends under another's (eva_quearry@ as "Leo Linbeck":
 principal) speaks for someone else and merges with no one by name. A role mailbox (postmaster@, "System
 Administrator") is no person.
 
+A link cites what its match rests on (`cited`): for each of the two identities, the record that gives it the name the
+match read, and the messages each exchanged with the correspondents they share. A deleted record takes only its own
+citation, so the two stay one person while the link cites another record; the link goes with the last record it
+cites, or with an identity whose records all went (an identity link holds neither identity: `node_held`, migration
+0023), and the next scoring, which every deleted record brings, decides again.
+
 Identity clusters (`canonical`) are rebuilt from every SAME_AS link on every run; pairs are scored again only when
 source records changed since the last scoring or the scoring itself changed (VERSION).
 """
@@ -38,7 +44,7 @@ from igneous.graph.organizations import PERSONAL_DOMAINS
 from igneous.graph.self_identity import NAME_PARTICLES
 
 EXTRACTOR = "er"
-VERSION = "5"      # links in place from another version are scored again
+VERSION = "6"      # links in place from another version are scored again
 THRESHOLD = 0.5    # chosen on AI-reviewed labels (eval/README.md)
 NAME_SIM = 0.8     # how alike two full names must read before anything else about a pair counts
 SHARED_FULL = 3.0  # rarity-weighted shared correspondents that count as full corroboration
@@ -420,6 +426,103 @@ def candidates(s: Session) -> list[tuple[P, P, float, dict]]:
     return out
 
 
+def match_why(f: dict) -> str:
+    """What a scored link's match (`score`'s features) rests on, in words: the name, and what corroborates it."""
+    if "same_local" not in f:  # a phone, a profile or a name read from text: the name alone, which no one else has
+        return "the same full name, which no one else in your records has"
+    shared = f.get("shared_peers") or 0
+    clues = [c for c in (f"{shared} correspondent{'s' if shared != 1 else ''} in common" if shared else "",
+                         "the same user name before the @" if f.get("same_local") else "",
+                         "the same mail domain" if f.get("same_domain") else "") if c]
+    said = " and ".join([", ".join(clues[:-1]), clues[-1]] if len(clues) > 1 else clues)
+    return ("the same name" if f.get("exact_name") else "names alike") + (f" and {said}" if said else "")
+
+
+# What an identity link cites (edge_evidence kinds): the record that gives each identity the name its match read, and
+# the messages each exchanged with the correspondents the two share.
+NAMED, CORRESPONDENT = "name", "correspondent"
+
+# For each (link, identity, correspondents) row: the newest messages the identity sent to one of the correspondents or
+# got from one, the exchanges `load` counts correspondents by (a sender and a recipient of one message).
+EXCHANGED = text("""
+SELECT w.k, w.x, r.sid FROM jsonb_to_recordset(CAST(:rows AS jsonb)) AS w(k int, x bigint, peers bigint[])
+CROSS JOIN LATERAL (
+    SELECT u.sid FROM (
+        SELECT m.source_item_id AS sid FROM edges snd
+        JOIN edges rcv ON rcv.src = snd.dst AND rcv.type = 'RECEIVED' AND rcv.dst = ANY(w.peers)
+        JOIN nodes m ON m.id = snd.dst
+        WHERE snd.src = w.x AND snd.type = 'SENT'
+        UNION
+        SELECT m.source_item_id FROM edges rcv
+        JOIN edges snd ON snd.dst = rcv.src AND snd.type = 'SENT' AND snd.src = ANY(w.peers)
+        JOIN nodes m ON m.id = rcv.src
+        WHERE rcv.dst = w.x AND rcv.type = 'RECEIVED') u
+    JOIN source_items si ON si.id = u.sid
+    ORDER BY si.occurred_at DESC NULLS LAST, si.id DESC LIMIT :n) r
+""")
+
+
+def naming_records(s: Session, ids) -> dict[int, int]:
+    """{identity: the record that gives it the name scoring reads (`own_name`)}: among the records the spine built it
+    from, the one that names it so (the strongest, then the latest), else the latest of them; for one the spine didn't
+    build (a name read from a message), the latest record behind a link to it. An identity no record shows has none."""
+    ids = sorted({int(i) for i in ids})
+    if not ids:
+        return {}
+    found = dict(s.execute(text("""
+        SELECT DISTINCT ON (x.node_id) x.node_id, x.source_item_id FROM spine_node_support x
+        JOIN nodes n ON n.id = x.node_id
+        WHERE x.node_id = ANY(:ids)
+        ORDER BY x.node_id,
+                 x.name IS NOT DISTINCT FROM (CASE WHEN n.props ? 'shown_name' AND n.name = n.props->>'shown_name'
+                                              THEN COALESCE(n.props->>'own_name', n.name) ELSE n.name END) DESC,
+                 x.rank DESC, x.at DESC NULLS LAST, x.source_item_id DESC
+    """), {"ids": ids}).all())
+    if rest := [i for i in ids if i not in found]:
+        found.update(s.execute(text("""
+            SELECT DISTINCT ON (x.n) x.n, x.sid FROM (
+                SELECT e.src AS n, e.source_item_id AS sid FROM edges e
+                WHERE e.src = ANY(:ids) AND e.type <> 'SAME_AS' AND e.source_item_id IS NOT NULL
+                UNION ALL SELECT e.dst, e.source_item_id FROM edges e
+                WHERE e.dst = ANY(:ids) AND e.type <> 'SAME_AS' AND e.source_item_id IS NOT NULL) x
+            JOIN source_items si ON si.id = x.sid
+            ORDER BY x.n, si.occurred_at DESC NULLS LAST, x.sid DESC
+        """), {"ids": rest}).all())
+    return found
+
+
+def cited(s: Session, pairs: list[tuple[P, P, float, dict]]) -> list[list[tuple[int, str, dict]]]:
+    """The records each scored pair's match rests on, as Writer evidence ((record, kind, detail) each, detail.side
+    saying which end of the link the record shows: 'src', the smaller id, or 'dst'): for each identity, the record that
+    gives it its name (NAMED), and when the two share correspondents, the newest messages it exchanged with them
+    (CORRESPONDENT), at most threads.PARTICIPANT_RECORDS each, as many as a participant's link cites. A correspondent
+    is an identity cluster, as scoring counted it."""
+    from igneous.graph.threads import PARTICIPANT_RECORDS
+
+    members: dict[int, list[int]] = defaultdict(list)
+    for node, head in s.execute(text("""
+            SELECT c.node_id, c.canonical_id FROM canonical c JOIN nodes n ON n.id = c.node_id AND n.type = 'Person'
+            """)):
+        members[head].append(node)
+    names = naming_records(s, [p.id for a, b, _sc, _f in pairs for p in (a, b)])
+    rows = [{"k": k, "x": p.id, "peers": sorted({m for c in shared for m in (c, *members.get(c, ()))})}
+            for k, (a, b, _sc, _f) in enumerate(pairs) if (shared := a.peers & b.peers) for p in (a, b)]
+    exchanged: dict[tuple[int, int], list[int]] = defaultdict(list)
+    if rows:
+        for k, x, sid in s.execute(EXCHANGED, {"rows": json.dumps(rows), "n": PARTICIPANT_RECORDS}):
+            exchanged[(k, x)].append(sid)
+    out = []
+    for k, (a, b, _sc, _f) in enumerate(pairs):
+        records = []
+        for p in sorted((a, b), key=lambda p: p.id):
+            side = {"side": "src" if p.id == min(a.id, b.id) else "dst"}
+            if p.id in names:
+                records.append((names[p.id], NAMED, side))
+            records += [(sid, CORRESPONDENT, side) for sid in exchanged.get((k, p.id), [])]
+        out.append(records)
+    return out
+
+
 def run(s: Session, threshold: float = THRESHOLD, rescore: bool = False) -> dict:
     """Rebuild identity clusters from every SAME_AS link. Before that, score candidate pairs again (replacing every
     'er' link) when source records changed since the last scoring, when the links in place come from another
@@ -432,19 +535,16 @@ def run(s: Session, threshold: float = THRESHOLD, rescore: bool = False) -> dict
     """), {"ex": EXTRACTOR, "v": VERSION}).scalar()
     rescored = bool(changes or stale or rescore)
     if rescored:
-        from igneous.graph.derived import rejections
+        from igneous.graph.derived import Writer
 
         s.execute(text("DELETE FROM edges WHERE type = 'SAME_AS' AND extractor = :ex"), {"ex": EXTRACTOR})
         refresh_canonical(s)  # who you are and who is known to be one person, which scoring reads
-        blocked = rejections(s)  # a pair you said is wrong, on any link, is never one person by score
-        links = [{"a": min(a.id, b.id), "b": max(a.id, b.id), "p": json.dumps(f), "c": sc}  # one edge per pair
-                 for a, b, sc, f in candidates(s) if sc >= threshold and not blocked.blocks(a.id, b.id)]
-        if links:
-            s.execute(text("""
-                INSERT INTO edges (src, dst, type, props, extractor, extractor_version, confidence)
-                VALUES (:a, :b, 'SAME_AS', CAST(:p AS jsonb), :ex, :v, :c)
-                ON CONFLICT (src, dst, type, extractor) DO NOTHING
-            """), [{**link, "ex": EXTRACTOR, "v": VERSION} for link in links])
+        w = Writer(s, EXTRACTOR, VERSION)  # a pair you said is wrong, on any link, is never one person by score
+        matched = [(a, b, sc, f) for a, b, sc, f in candidates(s) if sc >= threshold and w.allows(a.id, b.id)]
+        for (a, b, sc, f), records in zip(matched, cited(s, matched), strict=True):
+            if records:  # one edge per pair, citing what its match rests on; a pair no record shows is no one's
+                w.edge(min(a.id, b.id), max(a.id, b.id), "SAME_AS", {**f, "why": match_why(f)}, confidence=sc,
+                       evidence=records)
         dirty.consume(s, "resolve", changes)
     clusters = refresh_canonical(s)
     same_as = s.execute(text("SELECT count(*) FROM edges WHERE type = 'SAME_AS' AND extractor = :ex"),

@@ -79,6 +79,25 @@ def test_a_fact_you_or_an_agent_add_never_lets_a_prompt_name_its_ends(graph, by)
         s.rollback()
 
 
+def test_an_identity_link_names_no_one_through_another_persons_records(graph):
+    """Scoring joined Sam to Pat (known only from texts), a link the clusters refuse, and it cites an opted-in email of
+    Sam's that names Pat. A person appears in their own identities' records, never in another's through a link that
+    would join them: Pat stays unnamed. The same email as the evidence of any other link names Pat."""
+    g = graph
+    with SessionLocal() as s:
+        sid = _item(s, "gmail", "g-pat", "Lunch", "Lunch with Pat Private next week?", T0)
+        link = s.execute(text("SELECT id FROM edges WHERE type = 'SAME_AS' AND src = :a AND dst = :b"),
+                         {"a": g["sam"], "b": g["pat"]}).scalar_one()
+        s.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'name')"),
+                  {"e": link, "i": sid})
+        assert llm.nameable(s, [g["pat"]], frozenset({"gmail"})) == {}
+        other = _edge(s, g["pat"], g["atlas"], "RELATED_TO", "threads")
+        s.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :i, 'member')"),
+                  {"e": other, "i": sid})
+        assert llm.nameable(s, [g["pat"]], frozenset({"gmail"})) == {g["pat"]: "Pat Private"}
+        s.rollback()
+
+
 def test_a_name_only_a_record_outside_the_opt_in_gave_is_never_named(db):
     """Ella is named only by a calendar invite (Calendar not opted in) and appears in opted-in mail by address alone:
     no prompt may name her until an opted-in record holds the name, or Calendar is opted in."""

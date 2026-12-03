@@ -25,9 +25,10 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 # Extractors that state a fact rather than infer it: read from your data, or added by you. Never rejected, never
-# judged by the verifier. A fact an agent added for you states one too: its extractor is 'agent:<the agent's name>'
+# judged by the verifier. A reply a quoted header names (graph/quoted.py) is read from the reply, as one its
+# In-Reply-To names is. A fact an agent added for you states one too: its extractor is 'agent:<the agent's name>'
 # (graph/facts.py), so `stated` and `inferred` are the tests to use.
-STATED = ("spine", "user", "profile", "contacts", "self", "github", "linkedin")
+STATED = ("spine", "user", "profile", "contacts", "self", "github", "linkedin", "spine-quoted")
 AGENT = "agent:"
 # A Project's props that the stage deriving it doesn't own: your corrections' (renamed, hidden: the last step sets
 # them again), and the backbone's marks on the threads it places (graph/backbone.py).

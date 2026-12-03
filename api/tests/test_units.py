@@ -162,31 +162,34 @@ def test_topic_normalization_is_conservative_and_similarity_requires_lexical_evi
     assert [(left.id, right.id) for left, right, _ in pairs] == [(1, 2)]
 
 
-def test_topic_related_to_uses_distinct_message_cooccurrences_and_own_extractor(monkeypatch):
-    from igneous.graph import derived
+def test_two_topics_three_messages_are_about_are_related_and_cite_those_messages(db):
+    """Two topics are related once three distinct messages are about both, by this stage's own extractor, citing those
+    messages' records."""
+    from sqlalchemy import text
+
     from igneous.graph.topics import EXTRACTOR, _related
 
-    monkeypatch.setattr(derived, "rejections", lambda _s: derived.Rejections())
+    def node(type_, key, item=None):
+        return db.execute(text("INSERT INTO nodes (type, key, name, source_item_id) VALUES (:t, :k, :k, :i) "
+                               "RETURNING id"), {"t": type_, "k": key, "i": item}).scalar_one()
 
-    class Result:
-        rowcount = 4
-
-    class Session:
-        def __init__(self):
-            self.calls = []
-
-        def execute(self, statement, params):
-            self.calls.append((str(statement), params))
-            return Result()
-
-    session = Session()
-    assert _related(session, 3) == 4
-    delete, insert = session.calls
-    assert "DELETE FROM edges WHERE type = 'RELATED_TO'" in delete[0]
-    assert delete[1] == {"ex": EXTRACTOR}
-    assert "count(DISTINCT a.src)" in insert[0]
-    assert "a.dst < b.dst" in insert[0]
-    assert insert[1]["minimum"] == 3 and insert[1]["ex"] == EXTRACTOR and insert[1]["blocked"] == []
+    caps, ferc = node("Topic", "topic:price caps"), node("Topic", "topic:ferc")
+    cited = []
+    for i in range(4):
+        item = db.execute(text("""INSERT INTO source_items (source, external_id, content_hash, title)
+                                  VALUES ('email', :e, :e, 'Caps') RETURNING id"""), {"e": f"box/{i}"}).scalar_one()
+        message = node("Message", f"fp-{i}", item)
+        for topic in (caps, ferc) if i < 3 else (caps,):
+            db.execute(text("""INSERT INTO edges (src, dst, type, extractor, source_item_id)
+                               VALUES (:m, :t, 'ABOUT', 'llm-extract', :i)"""), {"m": message, "t": topic, "i": item})
+        cited += [item] if i < 3 else []
+    assert _related(db, 3) == 1
+    assert _related(db, 4) == 0
+    assert _related(db, 3) == 1
+    link = db.execute(text("SELECT id, src, dst, extractor, props FROM edges WHERE type = 'RELATED_TO'")).one()
+    assert ({link.src, link.dst}, link.extractor, link.props) == ({caps, ferc}, EXTRACTOR, {"cooccurrences": 3})
+    assert sorted(db.execute(text("SELECT source_item_id FROM edge_evidence WHERE edge_id = :e"),
+                             {"e": link.id}).scalars()) == sorted(cited)
 
 
 def test_locate_spans():

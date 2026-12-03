@@ -36,16 +36,16 @@ what you said about its Project holds for the thread: a link you rejected, confi
 graph/verify.py) and a name you gave it (graph/overrides.py). A candidate you merged, or merged something into, stands
 on its own: your merge decides.
 
-A Project of its own holds its anchors (structurally, confidence 1.0), its folders' files, and each record that names it
-(by phrase match on its chunks) when the record shows it belongs: it is one of its anchors' own records, it shares a
-person with them, or it is yours (a conversation you wrote or got, an event you attended, your calendar, tasks and AI
-chats). A notice sent to you (a booking, a confirmation), a search, a page you visited or a place you went can only
-show it went on: one naming it within PAD of its records is its evidence (RELATED_TO, props.role 'evidence', as the
-threads stage links a thread's), never a member. Marketing never counts. When one name is several projects, a mention
-goes to the ones whose people are on it. People involved in 2+ of its items get INVOLVED_IN with a count; someone on its
-own calendar series or in its own group chat is listed by the record itself (props.direct), which settles the link
-without a model. A group chat that names it on 5+ days is linked as a whole: that's how "Gloomhaven Night" on the
-calendar finds the group chat, and the chat finds who else plays.
+A Project of its own holds its anchors (structurally, confidence 1.0, each citing the records it is made of), its
+folders' files, and each record that names it (by phrase match on its chunks) when the record shows it belongs: it is
+one of its anchors' own records, it shares a person with them, or it is yours (a conversation you wrote or got, an event
+you attended, your calendar, tasks and AI chats). A notice sent to you (a booking, a confirmation), a search, a page you
+visited or a place you went can only show it went on: one naming it within PAD of its records is its evidence
+(RELATED_TO, props.role 'evidence', as the threads stage links a thread's), never a member. Marketing never counts. When
+one name is several projects, a mention goes to the ones whose people are on it. People involved in 2+ of its items get
+INVOLVED_IN with a count; someone on its own calendar series or in its own group chat is listed by the record itself
+(props.direct), which settles the link without a model. A group chat that names it on 5+ days is linked as a whole:
+that's how "Gloomhaven Night" on the calendar finds the group chat, and the chat finds who else plays.
 
 Every edge here is written with extractor 'entities' through graph/derived.py's Writer (a link you rejected is never
 written), and the stage deletes and rebuilds its own edges on every run, so new data (a new mention, a new chat day)
@@ -75,7 +75,7 @@ MIN_CHAT_DAYS = 5
 MIN_PEOPLE_ITEMS = 2
 MIN_GROUP = 2  # people on an anchor before they can show it is a different thing from a namesake
 MAX_ITEMS_PER_ENTITY = 2000
-EVIDENCE = 6   # records shown as evidence of an anchor joining a thread
+EVIDENCE = 6   # records an anchor's link to its thread or its own Project cites
 
 # Fallback when the model is off: names that recur but aren't about anything.
 GENERIC = {
@@ -520,9 +520,10 @@ def run(s: Session, log=print) -> dict:
         for nid, how, _sp in c["anchors"]:
             if nid in t["attached"]:
                 continue  # the threads stage already holds it
+            # Its records the thread holds, else those from while it happened, else what it is made of.
             mine = [r for r, _node, _at in own.get(nid, []) if r in t["records"]] or \
-                [r for r, _node, at in own.get(nid, []) if _theirs(t, r, at)]
-            for record in mine[-EVIDENCE:] or [None]:
+                [r for r, _node, at in own.get(nid, []) if _theirs(t, r, at)] or [r for r, _n, _at in own.get(nid, [])]
+            for record in mine[-EVIDENCE:]:
                 links.add(nid, "PART_OF", how, 0.9, record)
         # Its folders' files from while the thread happened (the ones it holds are linked already): a file of another
         # time in the same folder is no part of it.
@@ -542,8 +543,9 @@ def run(s: Session, log=print) -> dict:
                                                     "anchors": sorted({how for _nid, how, _sp in c["anchors"]})})
         links = Links()
         anchors = {nid for nid, _how, _sp in c["anchors"]}
-        for nid, how, _spelling in c["anchors"]:  # structural members
-            links.add(nid, "PART_OF", how, 1.0)
+        for nid, how, _spelling in c["anchors"]:  # structural members, each citing the records it is made of
+            for record in [r for r, _node, _at in own.get(nid, [])][-EVIDENCE:]:
+                links.add(nid, "PART_OF", how, 1.0, record)
         for node, record, _at, folder in files.get(project_key, []):
             links.add(node, "PART_OF", "in its folder", 0.9, record, folder=folder)
         # Its own calendar series and group chats list who is in it: direct evidence.

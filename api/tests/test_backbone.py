@@ -113,6 +113,29 @@ def test_an_internship_then_a_full_time_job_at_one_company(db):
         "Software Engineering Intern is your role at Acme Robotics, Jun 2024 to Aug 2024.")
 
 
+def test_a_second_thread_named_for_the_org_hands_its_children_up_with_the_records_they_cite(db):
+    """Two threads are named for Acme Robotics: the busier is its thread, and what sits under the other moves up to it,
+    citing what its link there cited."""
+    me(db)
+    linkedin(db, positions=[("Acme Robotics", "Software Engineer", "2025-01", "")])
+    db.commit()
+    profile.run(db, log=None)
+    kept = thread(db, "Acme Robotics", "2025-01-10", "2025-06-01")
+    other = db.execute(text("""INSERT INTO nodes (type, key, name, props) VALUES ('Project', 'thread:acme-2',
+                               'Acme Robotics', '{"derived": "threads", "kind": "thread", "records": 3}')
+                               RETURNING id""")).scalar_one()
+    kiosk = thread(db, "Kiosk", "2025-03-01", "2025-05-01")
+    record = db.execute(text("""INSERT INTO source_items (source, external_id, content_hash, title)
+                                VALUES ('email', 'box/kiosk', 'h', 'Kiosk plan') RETURNING id""")).scalar_one()
+    under = db.execute(text("""INSERT INTO edges (src, dst, type, extractor, props) VALUES (:c, :o, 'PART_OF',
+                               'hierarchy', '{"why": "part of it"}') RETURNING id"""), {"c": kiosk, "o": other})
+    db.execute(text("INSERT INTO edge_evidence (edge_id, source_item_id, kind) VALUES (:e, :r, 'pair')"),
+               {"e": under.scalar_one(), "r": record})
+    backbone.run(db, log=None)
+    assert rows(db, """SELECT ev.source_item_id FROM edges e JOIN edge_evidence ev ON ev.edge_id = e.id
+                       WHERE e.src = :c AND e.dst = :t AND e.extractor = 'backbone'""", c=kiosk, t=kept) == [(record,)]
+
+
 def roles_at(s, me_id: int) -> dict[str, list[tuple]]:
     """Your organizations by key, each with its roles (title, start, end, via) as its one WORKED_AT link holds them."""
     return {key: [(r["title"], r["start"], r["end"], r["via"]) for r in props["roles"]]
