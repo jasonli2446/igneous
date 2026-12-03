@@ -729,13 +729,26 @@ def window(row) -> tuple[datetime, datetime] | None:
     return None
 
 
+def finding(terms) -> list[str]:
+    """The defining terms that find records, in order: three letters or more, and never a bare number ("395" is shared
+    by different courses, rooms and years)."""
+    return [t for t in terms or [] if len(t) >= 3 and not t.strip().isdigit()]
+
+
+def named_term(terms, it) -> str | None:
+    """The first of `terms` (a thread's defining terms, in order) a record names, as `registered` finds it: what the
+    record's link to the thread rests on ("mentions Ama", not the thread's first term, which it may not name)."""
+    hay = (it.title + " " + it.body).lower()
+    return next((t for t in finding(terms)
+                 if re.search(r"(?<![a-z0-9])" + term_pattern(t.lower()) + r"(?![a-z0-9])", hay)), None)
+
+
 def registered(rows, items: list) -> dict[str, dict]:
     """Every registry row's records now, in one pass over the items: those naming one of its defining terms, inside
     its window (`window`). Deterministic, which is what keeps a found thread found."""
     specs = []
     for row in rows:
-        # A bare number ("395") is shared by different courses, rooms and years: never a defining term alone.
-        terms = sorted({t.lower() for t in (row.terms or []) if len(t) >= 3 and not t.strip().isdigit()})
+        terms = sorted({t.lower() for t in finding(row.terms)})
         if not terms:
             continue
         lo, hi = window(row) or (None, None)
@@ -816,8 +829,8 @@ def evidence(s: Session, w: Writer, rows: list, held: dict[str, set[int]], items
         for it in _by_time(its.values()):
             if span and not span[0] <= it.occurred_at <= span[1]:
                 continue
-            if w.edge(it.node_id, ids[thread], "RELATED_TO",
-                      {"why": f"names {by_key[key].terms[0]} while it happened", "role": "evidence"},
+            term = named_term(by_key[key].terms, it) or by_key[key].terms[0]
+            if w.edge(it.node_id, ids[thread], "RELATED_TO", {"why": f"names {term} while it happened", "role": "evidence"},
                       confidence=0.5, source_item_id=it.id, evidence=[(it.id, "evidence", {})]):
                 linked.add((it.node_id, ids[thread]))
     return len(linked)
@@ -835,9 +848,10 @@ def _named_from(row) -> str:
 
 
 def _write_thread(w: Writer, row, name: str, span: tuple[datetime, datetime], members: list,
-                  facet_of: dict[int, str], aliases: list[str]) -> int:
-    """Upsert one thread, named `name` and shown over `span` (`_span`), and its links: PART_OF from each member record
-    (marked with the facet it came through, for a merge you made, so its undo can take them back), and its people."""
+                  facet_of: dict[int, str], aliases: list[str], named: dict[int, str]) -> int:
+    """Upsert one thread, named `name` and shown over `span` (`_span`), and its links: PART_OF from each member record,
+    for the defining term it names (`named`), marked with the facet it came through, for a merge you made, so its undo
+    can take them back; and its people."""
     s = w.s
     terms = list(row.terms)
     props = {"derived": "threads", "kind": row.kind or "thread", "terms": terms[:6], "start": span[0].isoformat(),
@@ -846,7 +860,7 @@ def _write_thread(w: Writer, row, name: str, span: tuple[datetime, datetime], me
     tid = w.project(row.key, name, props)
     for it in _by_time(members):
         if it.node_id:
-            why = {"why": f"mentions {terms[0]}"}
+            why = {"why": f"mentions {named.get(it.id, terms[0])}"}
             if it.id in facet_of:
                 why["merged_from"] = {"key": facet_of[it.id], "end": "dst"}
             w.edge(it.node_id, tid, "PART_OF", why, confidence=0.6, source_item_id=it.id,
@@ -999,7 +1013,10 @@ def _build(w: Writer, row, rows: list, found: dict[str, dict]) -> set[int]:
     name = _named(w.s, row, span)
     # Each facet is an alias, named as it would be on its own: by its own records.
     aliases = {_named(w.s, f, _span(f, own.values())) if (own := found.get(f.key)) else f.name for f in facets}
-    _write_thread(w, row, name, span, list(members.values()), facet_of, sorted(aliases - {name}))
+    # What each record names of the thread's terms, or of a facet's (the term it was found by).
+    terms = [*row.terms, *(t for f in facets for t in f.terms or [])]
+    named = {iid: term for iid, it in members.items() if (term := named_term(terms, it))}
+    _write_thread(w, row, name, span, list(members.values()), facet_of, sorted(aliases - {name}), named)
     return set(members)
 
 

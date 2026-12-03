@@ -4,9 +4,11 @@ Rule stages (threads, entities, organizations, resolve, history) are candidate g
 allowed to be wrong. This stage reads each derived edge's actual evidence and asks the model one question per
 edge: does this evidence show the relationship? The answer is {verdict: keep | drop | unsure, confidence,
 reason}. Nothing here is a rule about a particular kind of mistake; the same check catches a club mailing that
-made someone "part of" a game, two different people merged by name, or a project filed under the wrong org. Each record
-is shown with why the link cites it, the reason its stage gave ("wrote with you from dana@school.edu"), since that is
-what a link rests on when the record's own text doesn't show it (a climbing chat Dana writes from her school address).
+made someone "part of" a game, two different people merged by name, or a project filed under the wrong org. The judge
+reads what the link rests on with its records: the reason its stage gave for it ("wrote with you from
+dana@school.edu", "what you wrote about your intern role names Heron") and, for an organization, the domains its people
+write from, since a record's own text seldom shows it (a climbing chat Dana writes from her school address), and each
+record from the part that names the link's ends.
 
 Verdicts are stored in `edge_verdicts`, keyed by the edge's natural identity ('Type:key' of both ends, edge type,
 extractor) so they survive stages that rebuild their edges every run, and by a digest of exactly what the judge read
@@ -43,8 +45,9 @@ build but entity resolution, which keeps two identities the checker said are two
 those dropped links itself (HELD_BACK), named and described as the graph would be with them (`_joined`).
 
 The judge reads only what may reach a model (igneous/llm.py): evidence from opted-in sources, only edges whose two
-ends a prompt may name, and an identity's key (an address, a number, a profile) only when a record from an opted-in
-source carries it, else what kind of key it is. An edge it may see no evidence for is left as it is.
+ends a prompt may name, an identity's key (an address, a number, a profile) only when a record from an opted-in
+source carries it, else what kind of key it is, a mail domain only where such a record carries an address, and in a
+reason an organization's name only where a prompt may name it. An edge it may see no evidence for is left as it is.
 """
 import hashlib
 import json
@@ -61,9 +64,10 @@ from igneous.graph.derived import inferred
 # Relationships derived by heuristics, and what each claims, phrased for the judge. A third key part names a variant
 # by the kind of node A is.
 CLAIMS = {
-    ("PART_OF", "threads"): "the item is part of this thread of the person's life (trip, class, job, project...): it "
-                            "is about the thread itself, whoever wrote it. A classmate's question about the class, or a "
-                            "dinner booked during the trip, is part of it; whether the person took part is another claim",
+    ("PART_OF", "threads"): "this record (A) is about this trip, class, job or project (B): B is its subject or one of "
+                            "them (planning it, a dinner or a booking during it, work on it, news or a question about "
+                            "it), whoever it is from. A record that names B only in passing, about something else, is "
+                            "NOT",
     ("PART_OF", "threads", "group"): "this group chat or calendar series (A) is about this thread of the person's life "
                                      "(B): it was where the thread was planned or held, not just a chat or event "
                                      "that mentioned it once",
@@ -80,7 +84,8 @@ CLAIMS = {
     ("RELATED_TO", "entities", "evidence"): "this record (A) shows this project (B) going on: it is about the project "
                                             "itself, like a notice or a confirmation for it, or a search or a page "
                                             "about it. A record that only shares a word with it is NOT",
-    ("WORKED_AT", "organizations"): "this person worked at / was a member of this organization",
+    ("WORKED_AT", "organizations"): "this person worked at / was a member of this organization (at a school: studied, "
+                                    "taught or worked there)",
     ("SAME_AS", "er"): "these two identities (addresses, numbers or profiles) are the same human",
     ("INTRODUCED", "relationship-history"): "A and B were introduced to each other by the introducer named with the "
                                             "edge: the introducer wrote to both of them together, and A and B had not "
@@ -165,6 +170,7 @@ def _edges(s: Session) -> list[dict]:
                a.type || ':' || a.key AS src_key, a.name AS src_name,
                a.type AS src_type, COALESCE((a.props->>'series')::boolean, false) AS src_series,
                b.type || ':' || b.key AS dst_key, b.name AS dst_name, b.type AS dst_type, b.props->>'kind' AS dst_kind,
+               a.props->'terms' AS src_terms, b.props->'terms' AS dst_terms, b.props->'domains' AS dst_domains,
                (SELECT array_agg(x ORDER BY x) FROM (
                    SELECT DISTINCT ev.source_item_id AS x FROM edge_evidence ev WHERE ev.edge_id = e.id
                    UNION SELECT e.source_item_id WHERE e.source_item_id IS NOT NULL) q) AS items
@@ -190,7 +196,8 @@ def _dropped(s: Session) -> list[dict]:
         SELECT d.id, d.type, d.extractor, d.props - 'verdict' - 'reason' - 'cited' AS props, a.id AS src_id,
                b.id AS dst_id, d.src_key, a.name AS src_name, a.type AS src_type,
                COALESCE((a.props->>'series')::boolean, false) AS src_series, d.dst_key, b.name AS dst_name,
-               b.type AS dst_type, b.props->>'kind' AS dst_kind,
+               b.type AS dst_type, b.props->>'kind' AS dst_kind, a.props->'terms' AS src_terms,
+               b.props->'terms' AS dst_terms, b.props->'domains' AS dst_domains,
                (SELECT array_agg(x ORDER BY x) FROM (
                    SELECT c.source_item_id AS x
                    FROM jsonb_to_recordset(COALESCE(d.props->'cited', '[]')) AS c(source_item_id bigint)
@@ -296,33 +303,59 @@ def _identifier(s: Session, nid: int | None, key: str, sources: frozenset[str]) 
     if carried:
         return key
     if "@" in key:
-        at = "@" + key.rsplit("@", 1)[1]
-        domain = s.execute(text("""
-            SELECT EXISTS (SELECT 1 FROM nodes p JOIN spine_node_support x ON x.node_id = p.id
-                           JOIN source_items si ON si.id = x.source_item_id
-                           WHERE p.type = 'Person' AND right(p.key, length(:at)) = :at
-                             AND si.source = ANY(CAST(:src AS text[])))"""), {"at": at, "src": src}).scalar()
-        return f"an address at {at[1:]}" if domain else "an email address"
+        domain = key.rsplit("@", 1)[1]
+        return f"an address at {domain}" if _domain_shown(s, domain, sources) else "an email address"
     kinds = {"linkedin": "a LinkedIn profile", "github": "a GitHub account", "name": "a name found in a record's text"}
     if ":" in key and key.split(":", 1)[0] in kinds:
         return kinds[key.split(":", 1)[0]]
     return "a phone number" if re.fullmatch(r"\+?\d[\d\s().-]{5,}", key) else "a chat handle"
 
 
+def _domain_shown(s: Session, domain: str, sources: frozenset[str]) -> bool:
+    """Whether a prompt may give a mail domain: a record from an opted-in source carries an address there."""
+    return s.execute(text("""
+        SELECT EXISTS (SELECT 1 FROM nodes p JOIN spine_node_support x ON x.node_id = p.id
+                       JOIN source_items si ON si.id = x.source_item_id
+                       WHERE p.type = 'Person' AND right(p.key, length(:at)) = :at
+                         AND si.source = ANY(CAST(:src AS text[])))"""),
+                     {"at": "@" + domain.lower(), "src": sorted(sources)}).scalar()
+
+
 _ADDRESS = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
 _NUMBER = re.compile(r"\+\d[\d ().-]{6,}\d")
+_DOMAIN = re.compile(r"(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?![\w.-])", re.I)
 
 
 def _disclosed(s: Session, reason: str, sources: frozenset[str]) -> str:
-    """A stage's reason for citing a record ("wrote with you from dana@school.test") with each address or phone number
-    in it as a prompt may give an identity's key (`_identifier`): itself when an opted-in record carries it, else its
-    kind."""
+    """A stage's reason ("wrote with you from dana@school.test", "two-way mail with 5 people at acme.test", "a class you
+    took while at State University") as a prompt may give it: each address or phone number in it as an identity's key
+    (`_identifier`: itself when an opted-in record carries it, else its kind), each mail domain only where an opted-in
+    record carries an address there, and an organization's name only where a prompt may name it (llm.nameable)."""
+    from igneous.llm import nameable
+
     def key(m: re.Match) -> str:
         found = m.group(0).lower()
         nid = s.execute(text("SELECT id FROM nodes WHERE type = 'Person' AND key = :k"), {"k": found}).scalar()
         return _identifier(s, nid, found, sources)
 
-    return _NUMBER.sub(key, _ADDRESS.sub(key, reason))
+    def domain(m: re.Match) -> str:
+        found = m.group(0).lower()
+        mail = s.execute(text("SELECT EXISTS (SELECT 1 FROM nodes WHERE type = 'Person' AND key LIKE :at)"),
+                         {"at": "%@" + found}).scalar()  # a domain holds no LIKE wildcard (`_DOMAIN`)
+        return m.group(0) if not mail or _domain_shown(s, found, sources) else "an email domain"
+
+    out = _DOMAIN.sub(domain, _NUMBER.sub(key, _ADDRESS.sub(key, reason)))
+    orgs = s.execute(text("""SELECT id, name FROM nodes WHERE type = 'Organization' AND length(name) >= 3
+                             AND strpos(lower(:r), lower(name)) > 0"""), {"r": out}).all()
+    shown = nameable(s, [o.id for o in orgs], sources) if orgs else {}
+    hidden = sorted({o.name for o in orgs if o.id not in shown}, key=len, reverse=True)
+    if hidden:  # in one pass, so a name inside one a prompt may give ("Lakeshore" in "Lakeshore University") stays
+        kept = [m.span() for o in orgs if o.id in shown
+                for m in re.finditer(rf"(?<!\w){re.escape(o.name)}(?!\w)", out, re.I)]
+        out = re.sub(r"(?<!\w)(?:" + "|".join(map(re.escape, hidden)) + r")(?!\w)",
+                     lambda m: m.group(0) if any(a <= m.start() and m.end() <= b for a, b in kept)
+                     else "an organization", out, flags=re.I)
+    return out
 
 
 def _count(n: int, thing: str) -> str:
@@ -420,9 +453,7 @@ def _describe_identity(s: Session, edge: dict, sources: frozenset[str]) -> str:
 def _evidence(s: Session, edge: dict, sources: frozenset[str]) -> tuple[list[dict], bool]:
     """What the judge reads, and whether records it may not see also exist. Item evidence when the edge has it;
     otherwise the items that connect both ends (shared messages/events for people, or the thread's items the
-    person appears in). Only items from opted-in sources are shown, each with why the link cites it (the reason its
-    stage gave: "wrote with you from an address at the school"), what the link rests on where the record's text doesn't
-    show it."""
+    person appears in). Only items from opted-in sources are shown."""
     ids = [i for i in (edge["items"] or []) if i]
     if not ids and edge["dst_type"] == "Project":
         # A membership with no recorded evidence: the project's own items this person is on (not anything they
@@ -453,27 +484,28 @@ def _evidence(s: Session, edge: dict, sources: frozenset[str]) -> tuple[list[dic
         SELECT si.id, si.source, si.occurred_at, {when.date_only_sql('si')} AS date_only,
                coalesce(si.title, '') AS title, left(coalesce(si.body_text, ''), 1200) AS body,
                (SELECT count(*) FROM jsonb_array_elements(COALESCE(si.raw_meta->'to', '[]') || COALESCE(si.raw_meta->'cc', '[]'))) AS recipients,
-               (SELECT array_agg(DISTINCT ev.kind ORDER BY ev.kind) FROM edge_evidence ev
-                WHERE ev.edge_id = :edge AND ev.source_item_id = si.id AND ev.kind <> 'verified-on') AS why,
                EXISTS (SELECT 1 FROM source_items o WHERE o.id = ANY(:ids)
                        AND NOT (o.source = ANY(CAST(:src AS text[])))) AS unseen
         FROM source_items si WHERE si.id = ANY(:ids) AND si.source = ANY(CAST(:src AS text[]))
         ORDER BY si.occurred_at DESC NULLS LAST, si.id DESC LIMIT :n
-    """), {"ids": ids, "src": sorted(sources), "n": MAX_EVIDENCE, "edge": edge["id"]}).mappings().all()
-    # Why the link cites each record (the stage's reason, as its evidence row states it), as a prompt may give it.
-    shown = [{**r, "why": [_disclosed(s, why, sources) for why in r["why"] or []]} for r in rows]
+    """), {"ids": ids, "src": sorted(sources), "n": MAX_EVIDENCE}).mappings().all()
     # No row from an opted-in source means every one of these records is unseen.
-    return shown, (rows[0]["unseen"] if rows else True)
+    return [dict(r) for r in rows], (rows[0]["unseen"] if rows else True)
 
 
-def _snippet(item: dict, terms: list[str]) -> str:
-    """The part of the item that mentions the claim, not just its first lines."""
+def _snippet(item: dict, terms: list[str], near: list[str] = ()) -> str:
+    """The part of the item that mentions the claim, not just its first lines: around the first of `terms` it names
+    (else of `near`, the other end's names and terms), and around both when both fit (a resume's role and the project
+    it names further on)."""
     body = re.sub(r"\s+", " ", item["body"])
-    for t in terms:
-        i = body.lower().find(t.lower())
-        if i >= 0:
-            return body[max(0, i - SNIPPET // 2): i + SNIPPET // 2]
-    return body[:SNIPPET]
+    low = body.lower()
+    at, other = (next((i for t in ts if t and (i := low.find(t.lower())) >= 0), None) for ts in (terms, near))
+    if at is None:
+        at, other = other, None
+    if at is None:
+        return body[:SNIPPET]
+    mid = (at + other) // 2 if other is not None and abs(other - at) < SNIPPET * 3 // 4 else at
+    return body[max(0, mid - SNIPPET // 2): mid + SNIPPET // 2]
 
 
 def _examples(s: Session, claim: tuple, batch: list[dict], sources: frozenset[str], k: int = EXAMPLES) -> list[str]:
@@ -504,21 +536,37 @@ def _examples(s: Session, claim: tuple, batch: list[dict], sources: frozenset[st
             for r in rows if r["a"] in names and r["b"] in names][:k]
 
 
-def _describe(edge: dict, evidence: list[dict], unseen: bool = False, names: dict[int, str] | None = None) -> str:
+def _grounds(s: Session, edge: dict, sources: frozenset[str]) -> dict:
+    """What a link rests on, as a prompt may give it (`_disclosed`): the reason its stage gave for it (props.why: "wrote
+    with you from dana@school.test", "what you wrote about your intern role names Heron") and, for an organization at
+    B, the domains its people write from."""
+    why = (edge.get("props") or {}).get("why")
+    why = "; ".join(why) if isinstance(why, list) else why
+    domains = edge.get("dst_domains") if edge["dst_type"] == "Organization" else None
+    return {"why": _disclosed(s, why, sources) if why else "",
+            "domains": [d for d in domains or [] if _domain_shown(s, d, sources)]}
+
+
+def _describe(edge: dict, evidence: list[dict], unseen: bool = False, names: dict[int, str] | None = None,
+              grounds: dict | None = None) -> str:
     """One edge as the judge reads it: both ends by the names a prompt may use (`names`, llm.nameable; any other is
-    not shared), the introducer of an introduction, and its evidence, each record with why the link cites it."""
-    names = names or {}
+    not shared), the introducer of an introduction, what it rests on (`_grounds`), and its evidence, each record from
+    the part that names its ends."""
+    names, grounds = names or {}, grounds or {}
     src, dst = names.get(edge["src_id"], "(not shared)"), names.get(edge["dst_id"], "(not shared)")
+    terms = [[name, *(edge.get(f"{end}_terms") or [])] for name, end in ((dst, "dst"), (src, "src"))]
     lines = [f"  - [{e['source']}, {when.record_day(e['occurred_at'], e.get('date_only', False))}"
              f"{f', {e['recipients']} recipients' if e['recipients'] else ''}] "
-             f"{e['title'][:100]} :: {_snippet(e, [dst, src])}"
-             + (f" [cited because: {'; '.join(e['why'])}]" if e.get("why") else "") for e in evidence
-             if e.get("occurred_at")]
+             f"{e['title'][:100]} :: {_snippet(e, *terms)}" for e in evidence if e.get("occurred_at")]
+    about = [edge.get("dst_kind")] + ([f"its addresses are at {', '.join(grounds['domains'])}"]
+                                      if grounds.get("domains") else [])
     head = (f"A = {edge['src_type']} '{src}'; B = {edge['dst_type']} '{dst}'"
-            + (f" ({edge['dst_kind']})" if edge.get("dst_kind") else ""))
+            + (f" ({'; '.join(a for a in about if a)})" if any(about) else ""))
     introducer = (edge.get("props") or {}).get("introducer")
     if edge["type"] == "INTRODUCED" and introducer is not None:
         head += f"; introducer = '{names.get(int(introducer), '(not shared)')}'"
+    if grounds.get("why"):
+        head += f"\nProposed because: {grounds['why']}"
     body = "\n".join(lines) or "  (no evidence items)"
     if unseen:
         body += "\n  (more records about them are in sources not shared with you)"
@@ -721,7 +769,7 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
                               VALUES (:e, :s, 'verified-on', '{}')"""), [{"e": edge["id"], "s": e["id"]} for e in evidence])
         claim = claim_of(edge)
         desc = (joined[_key(edge)] if _key(edge) in joined else _describe_identity(s, edge, sources)
-                if edge["type"] == "SAME_AS" else _describe(edge, evidence, unseen, names))
+                if edge["type"] == "SAME_AS" else _describe(edge, evidence, unseen, names, _grounds(s, edge, sources)))
         d = digest(claim, desc)
         prior = known.get(_key(edge))
         if prior and prior[0] == f"strong:{d}":

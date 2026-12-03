@@ -707,34 +707,43 @@ def test_with_nothing_opted_in_research_calls_no_model(graph, monkeypatch):
         assert s.execute(text("SELECT count(*) FROM research")).scalar() == 0
 
 
-def test_a_reason_names_an_address_only_an_opted_in_record_carries(db, monkeypatch):
-    """A link's reason names the address it was read from. Pat's school address is on your contact card only (not opted
-    in): the judge reads the reason with the address's kind in its place, while Sam's, which his opted-in mail
-    carries, is named."""
+def test_a_links_reason_names_only_what_an_opted_in_record_carries(db, monkeypatch):
+    """The judge reads the reason a link was proposed for, and an organization's domains. Pat's school address is on
+    your contact card only (not opted in), and so is the only address at the lab's domain: the reason gives the kind of
+    each in its place, while Sam's address, which his opted-in mail carries, and the school's domain are named. An
+    organization no prompt may name is "an organization" in a reason, and one inside a name it may give stays."""
     from igneous.graph import verify
 
     me = _node(db, "Person", "me", "Mo Self", {"self": True})
     notice = _item(db, "gmail", "n1", "Room change", "State University moved the seminar.", T0)
-    school = _node(db, "Organization", "school.test", "State University", {"kind": "school"}, item=notice)
+    school = _node(db, "Organization", "school.test", "State University",
+                   {"kind": "school", "domains": ["school.test", "lab.test"]}, item=notice)
+    _node(db, "Organization", "org:state", "State")  # no record names it on its own
+    _node(db, "Organization", "org:quiet", "Quiet Labs")
     sam = _node(db, "Person", "sam@school.test", "Sam Shared")
     pat = _node(db, "Person", "pat@school.test", "Sam Shared")  # a card's address for him, outside the opt-in
+    lab = _node(db, "Person", "ana@lab.test", "Ana Lab")
     card = _item(db, "vcard", "card/sam", "Sam Shared", "", T0)
     _named(db, pat, card, "Sam Shared")
+    _named(db, lab, card, "Ana Lab")
     mail = _item(db, "gmail", "m1", "Lab notes", "Notes attached.\n-- Sam Shared", T0)
     message = _node(db, "Message", "gmail:m1", "Lab notes", item=mail)
     _edge(db, sam, message, "SENT", item=mail)
     _edge(db, message, me, "RECEIVED", item=mail)
     _named(db, sam, mail, "Sam Shared")
     link = _edge(db, sam, school, "WORKED_AT", "organizations", item=mail)
-    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail) VALUES
-                       (:e, :i, 'wrote with you from sam@school.test', '{}'),
-                       (:e, :i, 'wrote with you from pat@school.test', '{}')"""), {"e": link, "i": mail})
+    why = ["wrote with you from sam@school.test", "wrote with you from pat@school.test",
+           "two-way mail with 3 people at lab.test", "a class you took while at State University, not Quiet Labs"]
+    db.execute(text("UPDATE edges SET props = jsonb_build_object('why', CAST(:w AS jsonb)) WHERE id = :e"),
+               {"w": json.dumps(why), "e": link})
     rec = Recorder()
     monkeypatch.setattr(llm, "chat", rec)
     monkeypatch.setattr(llm.settings, "llm_enabled", True)
     monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
     verify.run(db, log=None)
     (prompt,) = rec.prompts
-    assert "pat@" not in prompt
-    assert ("[cited because: wrote with you from an address at school.test; wrote with you from sam@school.test]"
-            in prompt)
+    assert "pat@" not in prompt and "lab.test" not in prompt and "Quiet" not in prompt
+    assert "B = Organization 'State University' (school; its addresses are at school.test)" in prompt
+    assert ("Proposed because: wrote with you from sam@school.test; wrote with you from an address at school.test; "
+            "two-way mail with 3 people at an email domain; a class you took while at State University, not an "
+            "organization") in prompt

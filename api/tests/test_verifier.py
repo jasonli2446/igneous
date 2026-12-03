@@ -532,28 +532,40 @@ def test_a_dropped_link_to_a_profile_no_opted_in_record_holds_is_judged_as_it_wa
     assert db.execute(text("SELECT count(*) FROM canonical")).scalar() == 2
 
 
-def test_a_link_is_judged_with_why_it_cites_each_record_and_a_one_off_event_as_a_record(db, monkeypatch):
-    """Dana is linked to her school because she writes from its domain: the judge reads each record with the reason its
-    stage cites it for, the address included (an opted-in record carries it), so a chat about climbing that she writes
-    from her school address isn't read as nothing about the school. A one-off event during a trip is judged as one of
-    the trip's records, not as a chat or series about it; a class's record need not show you took the class."""
+def test_a_link_is_judged_on_what_it_rests_on_and_a_one_off_event_as_a_record(db, monkeypatch):
+    """Dana is linked to her school because she writes from its domain: the judge reads the reason the stage gave, the
+    address included (an opted-in record carries it), and the school's domain, so a chat about climbing that she
+    writes from her school address isn't read as nothing about the school. A project is placed under the internship
+    your resume says was spent on it: the judge reads the resume from the role to the project it names further on. A
+    one-off event during a trip is judged as one of the trip's records, not as a chat or series about it, and a
+    record about a class is the class's whoever it is from."""
     monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
     me = node(db, "Person", "me", "Mo Self", {"self": True})
     dana = node(db, "Person", "dkimura@lakeshore.test", "Dana Kimura")
     sid, _m = mail(db, "c1", dana, [me], "Lakeshore climbing", "Bouldering at six?", T0)
     named, _m = mail(db, "u1", me, [dana], "Room change", "Lakeshore University moved the seminar.", T0)
-    school = node(db, "Organization", "lakeshore.test", "Lakeshore University", {"kind": "school"}, named)
-    link = edge(db, dana, school, "WORKED_AT", "organizations", {"why": ["wrote with you from dkimura@lakeshore.test"]},
-                source_item=sid)
-    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
-                       VALUES (:e, :i, 'wrote with you from dkimura@lakeshore.test', '{}')"""), {"e": link, "i": sid})
+    school = node(db, "Organization", "lakeshore.test", "Lakeshore University",
+                  {"kind": "school", "domains": ["lakeshore.test"]}, named)
+    edge(db, dana, school, "WORKED_AT", "organizations", {"why": ["wrote with you from dkimura@lakeshore.test"]},
+         source_item=sid)
+    resume = item(db, "gmail", "r1", "Resume", "Northwind Robotics - Software Engineering Intern, Jan 2025 - present. "
+                  "Part-time during the school year, full-time in summer 2025, on the telemetry pipeline that carries "
+                  "every reading off the Heron sampling boats. " + "Earlier work. " * 40, T0)
+    role = node(db, "Project", "backbone:northwind/intern", "Software Engineering Intern", {"kind": "role"}, resume)
+    heron = node(db, "Project", "thread:heron", "Heron field trials", {"kind": "project", "terms": ["Heron"]}, resume)
+    edge(db, heron, role, "PART_OF", "backbone",
+         {"why": "what you wrote about your Software Engineering Intern role (Jan 2025 - present) names Heron"},
+         source_item=resume)
     judge = Judge()
     monkeypatch.setattr(llm, "structured", judge)
     verify.run(db, log=None)
-    [(system, prompt, _model)] = judge.calls
-    assert "worked at / was a member of this organization" in system
-    assert "Bouldering at six? [cited because: wrote with you from dkimura@lakeshore.test]" in prompt
+    [member] = [prompt for system, prompt, _model in judge.calls if "was a member of this organization" in system]
+    assert "B = Organization 'Lakeshore University' (school; its addresses are at lakeshore.test)" in member
+    assert "Proposed because: wrote with you from dkimura@lakeshore.test" in member
+    [placed] = [prompt for system, prompt, _model in judge.calls if "was done in this role" in system]
+    assert "Proposed because: what you wrote about your Software Engineering Intern role" in placed
+    assert "Software Engineering Intern, Jan 2025" in placed and "Heron sampling boats" in placed
     one_off = {"type": "PART_OF", "extractor": "threads", "src_type": "Event", "src_series": False}
     assert verify.claim_of(one_off) == ("PART_OF", "threads")
     assert verify.claim_of({**one_off, "src_series": True}) == ("PART_OF", "threads", "group")
-    assert "whoever wrote it" in verify.system(("PART_OF", "threads"))
+    assert "whoever it is from" in verify.system(("PART_OF", "threads"))
