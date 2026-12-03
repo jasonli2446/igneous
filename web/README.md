@@ -42,6 +42,12 @@ This is Next.js 16 with React 19 and Tailwind CSS 4. Its APIs differ from older 
 - What is on screen is the centre's view plus layers: each expansion, each node opened from the panel, each link you
   made. Collapsing a node removes what it brought in. When the API's graph version changes, and after every
   correction, the view and each layer are fetched again in place: the selection, the panel and positions stay.
+- Opening a node brings in what it is made of and links it to what of that is on screen already (a trip's travellers
+  on your graph), one line per pair whichever end you opened. One thing is one node: an organization is its own
+  thread too (how you were hired there: its panel names it, and its records are the organization's), and a group chat
+  and the project made of it show as whichever is on screen.
+- Jump to and the pickers say who each person is beside their name: where they work or study, else their address's
+  domain, else what kind of profile it is, so two people with one name read apart.
 - One WebGL renderer lives as long as the Graph page; it is released (with its WebGL context) when the page unmounts
   or is hidden.
 
@@ -65,7 +71,8 @@ inferred links for, and goes when you remove it or undo it.
 - "+ Connect to…" offers the ways the API allows two things to connect, never "same person". A link you or an agent
   added shows as yours (or as added by the agent) in the Why panel, with Remove; Undo brings it back.
 - "Same person as…" merges two people after you confirm. A person's panel lists the other addresses, numbers and
-  profiles merged into them ("Also known as"), each with "Not the same person".
+  profiles merged into them ("Also known as"), each with "Not the same person", except, on your own panel, those your
+  own identity signals make yours (your account, your sent mail).
 - A project's panel lists your rename, your hide and what you merged into it, each with its own undo (Undo rename,
   Unhide, Separate), for as long as the correction stands.
 - "Links to check" lists the links the verifier was unsure about (`GET /graph/suggestions`), with how many there are

@@ -236,11 +236,19 @@ def test_a_person_is_opened_and_shown_as_their_identity_head(world, client):
     assert [(p["id"], p["items"]) for p in entity["people"] if p["name"] == "Sam Lee"] == [(w.sam, 8)]
 
 
-def test_a_person_lists_their_other_identities_by_key_for_not_the_same_person(world, client):
+def test_a_person_lists_their_other_identities_by_key_for_not_the_same_person(world, client, db):
     w = world
-    assert client.get(f"/graph/node/{w.sam2}").json()["identities"] == [{"key": "sam.lee@b.test", "name": "Sam Lee"}]
-    assert client.get(f"/graph/node/{w.me}").json()["identities"] == [{"key": "me@acme.test", "name": "Me Myself"}]
+    assert client.get(f"/graph/node/{w.sam2}").json()["identities"] == [
+        {"key": "sam.lee@b.test", "name": "Sam Lee", "own": False}]
+    assert client.get(f"/graph/node/{w.me}").json()["identities"] == [
+        {"key": "me@acme.test", "name": "Me Myself", "own": False}]
     assert client.get(f"/graph/node/{w.atlas}").json()["identities"] == []
+    # An address your own identity signals join to you (your sent mail: graph/self_identity.py) is yours, whatever
+    # else says so: it is marked, and offers no "not the same person".
+    _edge(db, w.me_work, w.me, "SAME_AS", "self", signals=["gmail_sent"])
+    assert client.get(f"/graph/node/{w.me}").json()["identities"] == [
+        {"key": "me@acme.test", "name": "Me Myself", "own": True}]
+    assert client.get(f"/graph/node/{w.sam}").json()["identities"][0]["own"] is False
 
 
 def test_a_suggestion_names_each_end_as_the_explorer_shows_it(world, client, db):
@@ -596,3 +604,137 @@ def test_why_two_strangers_are_linked_goes_around_hubs_and_hidden_nodes(db, monk
     why = traversal.explain(db, ann, bea)
     assert why["messages"] == 0 and why["direct"] == []
     assert [(hop["from"], hop["to"]) for hop in why["path"]] == [(ann, club), (club, bea)]
+
+
+def _expanded(client, seed, node, visible) -> tuple[set[int], dict[frozenset, list[dict]]]:
+    """What opening `node` adds (node ids) and draws ({pair: its lines}), with `visible` on screen."""
+    got = client.get("/graph/expand", params={"seed": seed, "node": node, "visible": visible}).json()
+    lines: dict[frozenset, list[dict]] = {}
+    for e in got["edges"]:
+        lines.setdefault(frozenset((e["src"], e["dst"])), []).append(e)
+    return {n["id"] for n in got["nodes"]}, lines
+
+
+def test_opening_a_project_links_its_people_already_on_screen_once(world, client):
+    """Atlas's people are on screen already: opening Atlas adds neither, and links it to both, as its panel lists them.
+    Opened from Sam, Atlas's line to Sam is the one Sam's opening drew: one line per pair, whichever end was opened."""
+    w = world
+    added, lines = _expanded(client, w.me, w.atlas, [w.me, w.sam, w.ana])
+    assert not {w.sam, w.ana} & added
+    assert [e["type"] for e in lines[frozenset((w.atlas, w.sam))]] == ["RELATED"]
+    assert [e["type"] for e in lines[frozenset((w.atlas, w.ana))]] == ["RELATED"]
+    added_by_sam, from_sam = _expanded(client, w.me, w.sam2, [w.me])
+    assert w.atlas in added_by_sam
+    assert [e["id"] for e in from_sam[frozenset((w.sam, w.atlas))]] == \
+        [e["id"] for e in lines[frozenset((w.atlas, w.sam))]]
+    # A member's part in a group is drawn once, as their part in it, never also as a generic line.
+    added, crew = _expanded(client, w.me, w.crew, [w.me])
+    assert {w.sam, w.ana, w.bo} <= added
+    assert all([e["type"] for e in crew[frozenset((w.crew, p))]] == ["PART_OF"] for p in (w.sam, w.ana, w.bo))
+
+
+def _project(db, key, name, records, days, **props) -> int:
+    start = T0 + timedelta(days=10)
+    return _node(db, "Project", key, name, records=records, start=start.isoformat(),
+                 end=(start + timedelta(days=days)).isoformat(), **props)
+
+
+def _stands_for(db, org, thread):
+    """`org` stands for `thread` (graph/backbone.py), as the backbone writes it."""
+    db.execute(text("UPDATE nodes SET props = props || jsonb_build_object('thread', CAST(:t AS bigint)) WHERE id = :o"),
+               {"t": thread, "o": org})
+    db.execute(text("UPDATE nodes SET props = props || jsonb_build_object('org', CAST(:o AS bigint)) WHERE id = :t"),
+               {"t": thread, "o": org})
+
+
+def test_opening_a_school_shows_every_class_it_holds_and_cuts_only_a_stray(world, client, db):
+    """Nine classes of a term each are under the school: none is cut because its siblings are bigger. A thread of
+    three records over a week is still cut for its size."""
+    w = world
+    school = _node(db, "Organization", "org:state-u", "State University")
+    own = _node(db, "Project", "backbone:org:state-u", "State University", derived="backbone", kind="organization")
+    _stands_for(db, school, own)
+    classes = [_project(db, f"thread:c{n}", f"CS {300 + i} class", n, 100)
+               for i, n in enumerate((77, 72, 65, 56, 55, 44, 36, 34, 19))]
+    stray = _project(db, "thread:stray", "Stray", 3, 6)
+    for c in [*classes, stray]:
+        _edge(db, c, own, "PART_OF", "backbone")
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    added, lines = _expanded(client, w.me, school, [w.me])
+    assert added == set(classes)
+    assert all([e["type"] for e in lines[frozenset((c, school))]] == ["PART_OF"] for c in classes)
+    # One of them on screen already: linked by its place under the school, never added again.
+    added, lines = _expanded(client, w.me, school, [w.me, classes[-1]])
+    assert added == set(classes[:-1])
+    assert [e["type"] for e in lines[frozenset((classes[-1], school))]] == ["PART_OF"]
+
+
+def test_an_organizations_own_thread_is_the_organization_wherever_it_shows(world, client, db):
+    """Acme stands for the thread of how you were hired there (graph/backbone.py). Opening Ana, who took part in it,
+    links her to Acme and never draws the thread beside it; centred on her, the thread is Acme too. Acme's panel names
+    the thread with its dates, and Acme's records include the thread's."""
+    w = world
+    hiring = _project(db, "thread:hiring", "Acme · Jan-Feb", 12, 40, derived="threads", kind="thread")
+    _stands_for(db, w.acme, hiring)
+    _edge(db, w.ana, hiring, "INVOLVED_IN", "threads", verdict="keep", items=4)
+    offer = _message(db, w, "offer", w.ana, [w.me], "Your offer", 44, project=hiring)
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    added, lines = _expanded(client, w.me, w.ana, [w.me, w.acme])
+    assert hiring not in added and w.acme not in added
+    assert frozenset((w.ana, w.acme)) in lines
+    added, _lines = _expanded(client, w.me, w.ana, [w.me])
+    assert hiring not in added
+    centred = [n["id"] for n in client.get("/graph/view", params={"seed": w.ana}).json()["nodes"]]
+    assert hiring not in centred and w.acme in centred
+    acme = client.get(f"/graph/node/{w.acme}").json()
+    assert (acme["own_thread"]["id"], acme["own_thread"]["name"]) == (hiring, "Acme · Jan-Feb")
+    assert acme["own_thread"]["start"] < acme["own_thread"]["end"]
+    item = db.execute(text("SELECT source_item_id FROM nodes WHERE id = :m"), {"m": offer}).scalar()
+    sources = client.get(f"/graph/node/{w.acme}/sources", params={"limit": 50}).json()["items"]
+    assert item in {c["id"] for c in sources}
+    # The thread the backbone makes for an organization with none of its own (named like it) isn't named again.
+    school = _node(db, "Organization", "org:state-u", "State University")
+    own = _node(db, "Project", "backbone:org:state-u", "State University", derived="backbone", kind="organization")
+    _stands_for(db, school, own)
+    assert client.get(f"/graph/node/{school}").json()["own_thread"] is None
+
+
+def test_a_group_chat_and_the_project_made_of_it_are_one_node(world, client, db):
+    """The entities stage made a project of the crew's chat, named like it, with the chat in it. With the chat on
+    screen, opening Sam links him to the chat and adds no project; with neither on screen, the chat comes in, not the
+    project; with only the project on screen, the chat is drawn as it."""
+    w = world
+    made = _node(db, "Project", "project:robotics crew:1", "Robotics crew", derived="entities")
+    _edge(db, w.crew, made, "PART_OF", "entities")
+    _edge(db, w.sam2, made, "INVOLVED_IN", "entities", verdict="keep", items=5)
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    added, lines = _expanded(client, w.me, w.sam, [w.me, w.crew])
+    assert not {made, w.crew} & added
+    assert [e["type"] for e in lines[frozenset((w.sam, w.crew))]] == ["PART_OF"]
+    added, _lines = _expanded(client, w.me, w.sam, [w.me])
+    assert made not in added and w.crew in added
+    added, lines = _expanded(client, w.me, w.sam, [w.me, made])
+    assert not {made, w.crew} & added and frozenset((w.sam, made)) in lines
+
+
+def test_find_tells_namesakes_apart(world, client, db):
+    """Four Pat Does: one writes to you from Acme, one is a LinkedIn profile at a bank, one has only a mail
+    provider's address, one an address at a domain no organization holds. Each row says what it can tell."""
+    w = world
+    pat = _node(db, "Person", "pat@acme.test", "Pat Doe")
+    _edge(db, pat, w.acme, "WORKED_AT", "organizations")
+    _message(db, w, "pat1", pat, [w.me], "Hello from Pat", 50)
+    _message(db, w, "pat2", w.me, [pat], "Re: Hello from Pat", 51)
+    bank = _node(db, "Organization", "org:beta-bank", "Beta Bank")
+    profile = _node(db, "Person", "linkedin:pat-doe-9", "Pat Doe", named_by="linkedin")
+    _edge(db, profile, bank, "MEMBER_OF", "linkedin")
+    mail = _node(db, "Person", "pat.doe@gmail.com", "Pat Doe")
+    lab = _node(db, "Person", "pdoe@lab.example.org", "Pat Doe")
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    rows = client.get("/graph/find", params={"q": "Pat Doe", "types": ["Person"]}).json()["results"]
+    by = {r["id"]: (r["detail"], r["context"]) for r in rows}
+    assert by[pat] == ("Acme Robotics", "2 messages with you")
+    assert by[profile] == ("Beta Bank", "LinkedIn profile")
+    assert (by[mail][0], by[lab][0]) == (None, "lab.example.org")
+    you = client.get("/graph/find", params={"q": "me myself"}).json()["results"]
+    assert [(r["detail"], r["context"]) for r in you if r["id"] == w.me] == [(None, "You")]
