@@ -442,7 +442,7 @@ def resolve(undo: bool = typer.Option(False, help="instead, delete the merges en
 @app.command()
 def export(target: str = typer.Argument(..., help="lightrag"),
            out: Path = typer.Argument(..., help="the JSON file to write"),
-           limit: int = typer.Option(None, help="newest N messages only")):
+           limit: int = typer.Option(None, min=1, help="newest N eligible evidence records only")):
     """Export the graph for an external engine: `lightrag` writes LightRAG's custom knowledge graph (its
     insert_custom_kg format) from the opted-in sources."""
     if target != "lightrag":
