@@ -273,7 +273,26 @@ def test_aliases_fold_but_same_named_project_and_org_stay_distinct(s):
     assert len(kg["entities"]) == 3
     assert sum(e["entity_name"] == "Sam Lee" for e in kg["entities"]) == 1
     assert {e["entity_name"] for e in kg["entities"] if e["entity_name"].startswith("Lab")} == {
-        f"Lab (project, igneous:{project})", f"Lab (organization, igneous:{org})"}
+        "Lab (project)", "Lab (organization)"}
+
+
+def test_namesakes_are_told_apart_by_where_they_work(s, monkeypatch):
+    """Two people named Alex Chen read as the MCP server's `find` tells them apart: by the organization each works at,
+    under the name a prompt may use, or else the kind of identity they are; never by a domain read from an address."""
+    sid, _ = record(s, "Alex Chen of Northwind Robotics and Alex Chen from class both work on Heron; Alex Chen too.")
+    heron = node(s, "Project", "Heron")
+    northwind = node(s, "Organization", "Northwind Robotics")
+    at_work = node(s, "Person", "Alex Chen", key="alex@northwind.example.com")
+    at_school = node(s, "Person", "Alex Chen", key="achen7@lakeshore.example.edu")
+    on_linkedin = node(s, "Person", "Alex Chen", key="linkedin:alex-chen-a7c21e")
+    edge(s, at_work, northwind, "WORKED_AT", item=sid, extractor="organizations")
+    for person in (at_work, at_school, on_linkedin):
+        edge(s, person, heron, "INVOLVED_IN", evidence=[sid])
+    kg = export(s)
+    assert_contract(kg)
+    assert {e["entity_name"] for e in kg["entities"] if e["entity_type"] == "person"} == {
+        "Alex Chen (Northwind Robotics)", "Alex Chen (LinkedIn profile)", f"Alex Chen (person, igneous:{at_school})"}
+    assert "lakeshore.example.edu" not in json.dumps(kg)
 
 
 def test_an_organizations_own_thread_is_the_organization(s):

@@ -25,8 +25,9 @@ is its record's source and id. A fact with no record a model may read is left ou
 may not name.
 
 LightRAG keeps one relationship per pair of entities, citing one chunk, so the facts about a pair share it: its
-description says each, and when they cite different records it cites a bundle of their excerpts. Two entities with
-the same name are told apart by their type and node id.
+description says each, and when they cite different records it cites a bundle of their excerpts. Namesakes are told
+apart as the MCP server's `find` tells them apart: a person by where they work or study, a thing by its type, and two
+still alike by their node ids.
 
 Schema (from LightRAG.ainsert_custom_kg):
   chunks:        content, source_id, chunk_order_index, file_path
@@ -193,6 +194,38 @@ def _about(node: dict, roles: list[str]) -> str:
     return about + "."
 
 
+def _labels(s: Session, names: dict[int, str], nodes: dict[int, dict], sources) -> dict[int, str]:
+    """Each entity's name, and for namesakes what tells them apart, as the MCP server's `find` says it: a person by
+    where they work or study (graph/find.py `who`), under the name a prompt may use for it, or else by the kind of
+    identity they are (a LinkedIn profile), never by a domain read from an address; anything else by its type. Two
+    namesakes still alike are told apart by their node ids."""
+    from igneous.graph.find import IDENTITY_KINDS, who
+
+    namesakes = defaultdict(list)
+    for i in sorted(names):
+        namesakes[names[i].casefold()].append(i)
+    alike = [i for group in namesakes.values() if len(group) > 1 for i in group]
+    people = who(s, [i for i in alike if nodes[i]["type"] == "Person"])
+    orgs = nameable(s, {w.org for w in people.values() if w.org is not None}, sources)
+    detail = {}
+    for i in alike:
+        if nodes[i]["type"] != "Person":
+            detail[i] = nodes[i]["type"].lower()
+        elif (w := people.get(i)) is not None:
+            detail[i] = orgs.get(w.org) if w.org is not None else w.text if w.text in IDENTITY_KINDS else None
+    label = {}
+    for group in namesakes.values():
+        said = [detail.get(i) for i in group]
+        for i in group:
+            if len(group) == 1:
+                label[i] = names[i]
+            elif detail.get(i) is not None and said.count(detail[i]) == 1:
+                label[i] = f"{names[i]} ({detail[i]})"
+            else:
+                label[i] = f"{names[i]} ({nodes[i]['type'].lower()}, igneous:{i})"
+    return label
+
+
 def export(s: Session, limit: int | None = None) -> dict:
     """The graph's facts, each citing a record from an opted-in source; with `limit`, only the facts the newest
     `limit` such records support. Changes nothing in the database."""
@@ -242,11 +275,7 @@ def export(s: Session, limit: int | None = None) -> dict:
             used.add(head)
     nodes = {r["id"]: dict(r) for r in s.execute(text("SELECT id, type, key, props FROM nodes WHERE id = ANY(:ids)"),
                                                  {"ids": sorted(used)}).mappings()}
-    namesakes = defaultdict(list)
-    for i in sorted(used):
-        namesakes[names[i].casefold()].append(i)
-    label = {i: names[i] if len(group) == 1 else f"{names[i]} ({nodes[i]['type'].lower()}, igneous:{i})"
-             for group in namesakes.values() for i in group}
+    label = _labels(s, {i: names[i] for i in used}, nodes, sources)
 
     texts = {f"igneous-c{i}": t for i, t in s.execute(text("SELECT id, text FROM chunks WHERE id = ANY(:ids)"), {
         "ids": sorted({r["chunk"] for r in facts.values() if r["chunk"] is not None})})}
