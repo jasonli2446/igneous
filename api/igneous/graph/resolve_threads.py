@@ -191,7 +191,7 @@ def same_anchor(a: dict, b: dict) -> dict | None:
 
 
 def _readable(s: Session, ts: list[dict]) -> tuple[set[int], dict[int, str]]:
-    """What the judge may read (#179): the threads' records in opted-in sources, and the names a prompt may use for
+    """What the judge may read (igneous/llm.py): the threads' records in opted-in sources, and the names a prompt may use for
     the threads and the people in them (llm.nameable)."""
     from igneous.llm import allowed_sources, nameable
 

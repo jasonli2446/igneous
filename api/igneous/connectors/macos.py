@@ -1,4 +1,4 @@
-"""The databases of the macOS apps Igneous reads (Messages, Contacts, Notes), opened read-only (CO-2).
+"""The databases of the macOS apps Igneous reads (Messages, Contacts, Notes), opened read-only.
 
 macOS shows them only to an app with Full Disk Access: without it, opening one is refused, and the error says how to
 grant it. A file that opens but holds no database SQLite can read (damaged, or not a database) is a different error,

@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     reranker_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     reranker_pool_size: int = 16  # as deep as evidence recall still rose on the baseline (eval/README.md)
     rerank_batch_size: int = 64
-    # Kill switch for every outbound model call (CO-1). Search and the graph still work without it.
+    # Kill switch for every outbound model call. Search and the graph still work without it.
     llm_enabled: bool = True
     # Comma-separated source ids (the Sources page shows them) whose records a hosted model may read: Ask, research,
     # extraction, link checks, thread naming. Empty, the default, sends nothing.

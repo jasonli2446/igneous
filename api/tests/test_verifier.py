@@ -1,4 +1,4 @@
-"""The verifier judges each claim as it is made, on its evidence (#141, #172): an introduction names its introducer, a
+"""The verifier judges each claim as it is made, on its evidence: an introduction names its introducer, a
 group chat or a class is judged with its own records, only the verdicts the model gave are stored, a changed prompt
 judges again, and a link its record settles (a chat member, an attendee) needs no model. An unsure link is asked once
 more of the strong model, and becomes a suggestion whose answer is a label."""

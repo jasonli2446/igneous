@@ -1,4 +1,4 @@
-"""What you talk about with someone (#154): a person's conversations with you, clustered from their stored embeddings,
+"""What you talk about with someone: a person's conversations with you, clustered from their stored embeddings,
 weighted by recency as closeness is, split into lately and earlier, named, and linked to their records and threads.
 
 A small graph: you (two addresses) and Dana (two addresses) talk about the garden lately, rent a while ago and a

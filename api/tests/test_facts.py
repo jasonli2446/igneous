@@ -1,4 +1,4 @@
-"""Facts you or an agent add (#100): one write path (graph/facts.py) for POST /facts and the MCP tools `remember` and
+"""Facts you or an agent add: one write path (graph/facts.py) for POST /facts and the MCP tools `remember` and
 `link`. A fact is a correction intent: it shows in the explorer with its origin, holds through every rebuild, and is
 undone in one click; the write tools exist only with writes on, and answer by the rule every MCP answer follows."""
 import asyncio

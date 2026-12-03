@@ -73,7 +73,7 @@ def test_entity_routes_are_registered():
 
 
 def test_adding_a_fact_accepts_only_pairs_the_menu_offers(db):
-    """POST /facts accepts only the pairs its menu offers for the two kinds of thing (#181)."""
+    """POST /facts accepts only the pairs its menu offers for the two kinds of thing."""
     from fastapi.testclient import TestClient
     from sqlalchemy import text
 

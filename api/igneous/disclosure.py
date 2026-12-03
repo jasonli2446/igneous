@@ -1,7 +1,7 @@
 """What an answer handed to an outside model may carry: the MCP server's tool results, and the research agent's.
 
 A tool's result reaches the model its client runs, an outbound path for the user's records like a hosted model's
-prompt (CO-1), so it follows the rule every prompt follows (igneous/llm.py):
+prompt, so it follows the rule every prompt follows (igneous/llm.py):
 
 - text (a record's title, body, excerpt, snippet, a quoted span, a model's claim read from it) only from records in
   the sources opted in to hosted models (`llm.allowed_sources`);
