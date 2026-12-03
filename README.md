@@ -373,7 +373,7 @@ by default, which means no model call at all; Ask then says to opt a source in (
 
 | What | Where to | When |
 |---|---|---|
-| Prompts: text from the opted-in sources only, names only of what those records name, counts for the rest | Amazon Bedrock | Ask, research, `--extract`, and a build's judgments, with a key and an opted-in source |
+| Prompts: text from the opted-in sources only, names only of what those records name, counts for the rest | Amazon Bedrock, or the Claude API with `ANTHROPIC_API_KEY` | Ask, research, `--extract`, and a build's judgments, with a key and an opted-in source |
 | MCP tool answers, under the same rule | The model your MCP client runs | When an agent calls a tool |
 | Read-only requests, with your token | Google, GitHub, and a calendar feed's host | When you sync that source |
 | Downloads | Hugging Face (the embedding and reranking models, once); Carnegie Mellon (the Enron corpus, `make enron`); the npm registry (Next.js checking for a newer version of itself) | Once, or when the web app starts |
