@@ -254,13 +254,15 @@ def suggestions(limit: int = Query(50, ge=1, le=200), s: Session = Depends(get_s
     first `limit` of `total`. Each end is shown as the explorer shows it: a person as their identity head, named as
     everywhere else, and never a hidden node or a service; a link between two identities of one person is not asked
     here (the person's panel lists their identities, each of which can be split off). A verdict recorded under a key
-    that stands for another now (an organization's earlier key) is asked about the link as it is keyed now."""
-    from igneous.graph.traversal import label, names
+    that stands for another now (an organization's earlier key) is asked about the link as it is keyed now. Each says
+    what the Why view says of it (`relation`, an introduction's `introducer`)."""
+    from igneous.graph.traversal import introducers, label, names, relation
     from igneous.graph.verify import CLAIMS, claim_of, verdicts_now
 
     verdicts, keyed = verdicts_now(s)
     rows = s.execute(text(f"""
-        SELECT e.id AS edge, e.type, e.extractor, a.type AS src_type, b.type AS dst_type, b.props->>'kind' AS dst_kind,
+        SELECT e.id AS edge, e.type, e.extractor, e.props, a.type AS src_type, b.type AS dst_type,
+               b.props->>'kind' AS dst_kind,
                ha.id AS src, ha.name AS src_name, hb.id AS dst, hb.name AS dst_name, v.reason, v.confidence,
                count(*) OVER () AS total
         FROM edges e JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst
@@ -272,10 +274,13 @@ def suggestions(limit: int = Query(50, ge=1, le=200), s: Session = Depends(get_s
         ORDER BY v.confidence DESC NULLS LAST, e.id LIMIT :n
     """), {"n": limit, **keyed}).mappings().all()
     named = names(s)
-    shown_rows = [{k: v for k, v in r.items() if k != "total"} for r in rows]
+    by = introducers(s, [{"id": r["edge"], "type": r["type"], "props": r["props"]} for r in rows], named)
+    shown_rows = [{k: v for k, v in r.items() if k not in ("total", "props")} for r in rows]
     return {"suggestions": [{**r, "src_name": label(r["src_name"], r["src_type"], named),
                              "dst_name": label(r["dst_name"], r["dst_type"], named),
-                             "claim": CLAIMS.get(claim_of(r), "")} for r in shown_rows],
+                             "relation": relation(r["type"], r["extractor"], props), "introducer": by.get(r["edge"]),
+                             "claim": CLAIMS.get(claim_of(r), "")}
+                            for r, props in zip(shown_rows, (r["props"] for r in rows), strict=True)],
             "total": rows[0]["total"] if rows else 0}
 
 

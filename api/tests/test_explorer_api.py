@@ -371,6 +371,47 @@ def test_every_edge_says_where_it_came_from(world, client, db):
     assert intro[0]["how"] == "Inferred from who wrote to whom, and when. Not checked yet."
 
 
+def test_each_link_says_what_it_records(world, client, db):
+    """An introduction names who introduced its two ends; a link to where someone worked or studied reads by what it
+    records: a degree is studied, an address at a school's domain says only that you were there, a job is work."""
+    w = world
+    db.execute(text("UPDATE edges SET props = jsonb_build_object('introducer', CAST(:b AS bigint)) WHERE id = :e"),
+               {"b": w.bo, "e": w.intro})
+    uni = _node(db, "Organization", "uni.test", "State University", kind="school")
+    _edge(db, w.me, uni, "WORKED_AT", "profile", school=True,
+          roles=[{"title": "B.S. Computer Science", "start": "2022", "end": "2026", "school": True}])
+    _edge(db, w.me_work, uni, "WORKED_AT", "organizations", why=["your address me@uni.test"], school=True)
+    _edge(db, w.ana, uni, "WORKED_AT", "user")
+    _edge(db, w.sam, uni, "WORKED_AT", "profile", roles=[{"title": "TA", "start": "2024"}, {"title": "B.S.",
+                                                                                        "school": True}])
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    (intro,) = client.get("/graph/explain", params={"a": w.sam, "b": w.ana}).json()["direct"]
+    assert (intro["relation"], intro["introducer"]) == ("was introduced to", {"id": w.bo, "name": "Bo Brown"})
+    (dated,) = [e for e in client.get("/timeline", params={"a": w.sam, "b": w.ana}).json()["edges"]
+                if e["type"] == "INTRODUCED"]
+    assert dated["introducer"] == {"id": w.bo, "name": "Bo Brown"}
+    said = lambda a, b: sorted((e["extractor"], e["relation"])  # noqa: E731
+                               for e in client.get("/graph/explain", params={"a": a, "b": b}).json()["direct"])
+    assert said(w.me, uni) == [("organizations", "was at"), ("profile", "studied at")]
+    assert said(w.me, w.acme) == [("organizations", "worked at"), ("profile", "worked at")]
+    assert said(w.ana, uni) == [("user", "worked or studied at")]
+    assert said(w.sam, uni) == [("profile", "worked and studied at")]
+    assert all(e["relation"] is None and e["introducer"] is None
+               for e in client.get("/graph/explain", params={"a": w.ana, "b": w.atlas}).json()["direct"])
+
+
+def test_the_why_view_counts_every_message_two_people_share(world, db):
+    """Its count is the person panel's: every message, however many conversations hold them and however many it
+    lists."""
+    from igneous.graph import summary, traversal
+
+    w = world
+    why = traversal.explain(db, w.me, w.sam, limit=1)
+    assert (why["messages"], why["conversation_count"], len(why["conversations"])) == (14, 2, 1)
+    panel = {c["id"]: c["count"] for c in summary.gather(db, w.me)["connections"] if c["kind"] == "person"}
+    assert panel[w.sam] == why["messages"]
+
+
 def test_find_says_how_much_each_person_talks_with_you_whoever_the_centre_is(world, client):
     w = world
     mine = client.get("/graph/find", params={"q": "ana"}).json()["results"]
