@@ -12,7 +12,8 @@ once. So a thread is found, not configured:
      and not background itself (in at most MAX_DF of all records, or fewer than BACKGROUND_FLOOR), is a candidate;
      its densest window is its span. Name seeds add
      long-running things named outright (a repository, a course code in the titles of your mail or calendar, a
-     calendar series, a named group chat); a seed's window follows its anchor, and a course's anchor is its term.
+     calendar series, a named group chat); a seed's window follows its anchor, and a course's anchor is its term: when
+     it was taught (`_course_terms`), which mail about it weeks later doesn't move.
   3. Members: records that name one of its defining terms (inside its span, give or take a month, unless it is
      ongoing); people who took part (its group chat, its events) or talk about it in its small conversations.
      Evidence: a notice sent to you (a booking, a confirmation; never marketing), a search, a page you visited or a
@@ -23,7 +24,9 @@ once. So a thread is found, not configured:
   5. Judge: with the model enabled and sources opted in (IGNEOUS_LLM_SOURCES), one cached structured call per
      candidate decides keep / kind (trip, class, job, hobby, project, ... free text) / the name you would use / its
      defining terms, from titles and short snippets of opted-in records only (counts for the rest). Without it, a
-     thread is named by its term and month ("Portland · Aug 2026"), kind "thread", and stays unjudged.
+     thread is named by its first term and the months it is shown with (`_fallback_name`: "Portland · Aug 2026",
+     "Northwind · Nov 2024-Feb 2025"), kind "thread", and stays unjudged; one whose term is the first name of someone
+     you know waits for the judge (`_waits`).
 
 A judged thread is a persistent identity in `thread_registry`, keyed by its first term (and month, for a burst): later
 runs attach new records to it by its defining terms, with no model call, and judge only what is new. Its lifecycle:
@@ -111,7 +114,9 @@ COURSE_WHOLE = re.compile(COURSE)
 # A course code as a class's own titles write it, the department in capitals, as a Postgres regular expression.
 COURSE_TITLE_SQL = r"\m[A-Z]{2,5} ?[0-9]{3}\M"
 COURSE_TITLES = source_catalog.values({"mail", "calendar"})  # where a class is named in titles: mail, calendar
-TERM_GAP = timedelta(days=45)  # a course's mentions with no longer gap between them are one term
+CALENDARS = source_catalog.values({"calendar"})
+SESSIONS = 4  # a course's sessions on your calendar (repeating events naming it) that say when it was taught
+TERM_GAP = timedelta(days=45)  # a course's sessions, or mentions, with no longer gap between them are one term
 MOSTLY = 0.5  # of a candidate's records naming a course code inside its term, for the candidate to be part of it
 PART = "part"  # thread_registry.merged_by of a class's part (its project, its demo day): a facet, never the class
 
@@ -260,7 +265,8 @@ def burst_candidates(items: list, excluded: set[str]) -> list[dict]:
 
 def candidates(s: Session, items: list) -> list[dict]:
     """Bursts in `items` (every record of the life sources: `_items`), never on a person's name (the owner's own name
-    words included: they are on everything the owner writes)."""
+    words included: they are on everything the owner writes). A burst on someone's first name is one: only the judge
+    can tell a friend from a place that shares a friend's name, so without it, it waits (`_waits`)."""
     people = {r[0] for r in s.execute(text(
         "SELECT lower(name) FROM nodes WHERE type = 'Person' AND name ~ ' '"))}
     people |= {w.lower() for (n,) in s.execute(text("""
@@ -268,6 +274,27 @@ def candidates(s: Session, items: list) -> list[dict]:
            OR n.id IN (SELECT c.node_id FROM canonical c JOIN nodes h ON h.id = c.canonical_id
                        WHERE COALESCE((h.props->>'self')::bool, false)))""")) for w in (n or "").split() if "@" not in w}
     return burst_candidates(items, people)
+
+
+def first_names(s: Session) -> set[str]:
+    """The first names, lowercased, of the people you know by a full name (a Person whose name has a surname, never a
+    service)."""
+    return {n.split()[0].lower() for n in s.execute(text("""
+        SELECT name FROM nodes WHERE type = 'Person' AND name ~ ' ' AND COALESCE(props->>'kind', '') <> 'service'
+    """)).scalars()}
+
+
+def _unjudged(row) -> bool:
+    """A registry row the model never named: found by a burst or a name seed, and not judged."""
+    return row.origin in ("burst", "name") and not row.judged
+
+
+def _waits(term: str, firsts: set[str]) -> bool:
+    """Whether a thread the model hasn't judged, defined by `term`, waits for the judge before it is one: one whose term
+    is the first name of someone you know (`first_names`). People write their friends' first names, so "Rafael" in his
+    mail, a file he shared and a chat about him within weeks is Rafael, not a trip; the judge still sees it, since a
+    place or a project can share a friend's name (Madison, Florence)."""
+    return term.lower() in firsts
 
 
 def _merge(cands: list[dict]) -> list[dict]:
@@ -356,11 +383,46 @@ def _sample(items: list, n: int = 40) -> list:
     return _by_time(out[:n])
 
 
-def _fallback_name(c: dict) -> str:
-    """A candidate's name without the model: its first term and its months, in your zone ("Portland · Aug 2026")."""
-    start, end = when.local(c["start"]), when.local(c["end"])
-    month = f"{start:%b %Y}" if f"{start:%b %Y}" == f"{end:%b %Y}" else f"{start:%b}-{end:%b %Y}"
-    return f"{c['terms'][0]} · {month}"
+def _fallback_name(term: str, start: datetime, end: datetime) -> str:
+    """A thread's name without the model: `term` and the months from `start` to `end` in your zone, each year said
+    where its months are ("Portland · Aug 2026", "Lisbon · Jan-Mar 2025", "Northwind · Nov 2024-Feb 2025"). A built
+    thread's months are those of the span it is shown with (`_span`), so its name never reads as other dates than the
+    ones beside it; a candidate's, until it is built, are those of its window."""
+    a, b = when.local(start), when.local(end)
+    if (a.year, a.month) == (b.year, b.month):
+        months = f"{a:%b %Y}"
+    elif a.year == b.year:
+        months = f"{a:%b}-{b:%b %Y}"
+    else:
+        months = f"{a:%b %Y}-{b:%b %Y}"
+    return f"{term} · {months}"
+
+
+HORIZON = timedelta(days=180)  # what is planned further ahead than this (a calendar repeat set for 2040) isn't activity
+
+
+def _span(row, members) -> tuple[datetime, datetime]:
+    """When a thread happened, as it is shown (props.start and props.end) and named without the model: a class's term
+    (its anchor: `_course_terms`), whatever mail about it came before or after; any other thread's first and last
+    record, leaving out what is planned more than HORIZON ahead."""
+    if row.anchor == "course" and row.span_start and row.span_end:
+        return row.span_start, row.span_end
+    horizon = datetime.now(UTC) + HORIZON
+    dates = sorted(r.occurred_at for r in members if r.occurred_at <= horizon) or sorted(r.occurred_at for r in members)
+    return dates[0], dates[-1]
+
+
+def _named(s: Session, row, span: tuple[datetime, datetime]) -> str:
+    """A registry row's name now. One the model never named (found by a burst or a name seed, unjudged) is named by
+    its first term and the months of `span` (`_fallback_name`), written back to the row when they changed: the name
+    follows its records, and its key, which everything else follows, stays. Any other keeps its name."""
+    if not _unjudged(row):
+        return row.name
+    name = _fallback_name(row.terms[0], *span)
+    if name != row.name:
+        s.execute(text("UPDATE thread_registry SET name = :n, updated_at = now() WHERE key = :k"),
+                  {"n": name, "k": row.key})
+    return name
 
 
 JUDGE_SYSTEM = (
@@ -419,8 +481,8 @@ def _judge(s: Session, c: dict, may_call: bool = True, tried: dict | None = None
     (`_ahead`), by key, with the error; they aren't asked again this run."""
     from igneous.llm import LLMDisabled, cache_lookup, cache_store
 
-    fallback = {"keep": True, "kind": "thread", "name": _fallback_name(c), "confidence": 0.6,
-                "judged": False, "defining_terms": [c["terms"][0]], "members": None}
+    fallback = {"keep": True, "kind": "thread", "name": _fallback_name(c["terms"][0], c["start"], c["end"]),
+                "confidence": 0.6, "judged": False, "defining_terms": [c["terms"][0]], "members": None}
     question = _question(c)
     if question is None:
         return fallback, False
@@ -538,33 +600,45 @@ NAMED_CODE = re.compile(r"(?<!\w)([a-z]{2,5}) ?([0-9]{3})(?!\w)")
 
 
 def _course_terms(s: Session, codes) -> dict[str, tuple[datetime, datetime]]:
-    """Each course's term: the longest run of the records naming its code (its notices too, never marketing) with no
-    gap over TERM_GAP inside (the first of runs as long), as (first, last); a course nothing names has none. A planning
-    note months before, or a resume line a year after, is outside it. One scan of the records finds every course's."""
+    """Each course's term, when it was taught, as (first, last): its sessions on your calendar (the occurrences of the
+    repeating events that name its code) when it has SESSIONS of them, else the records naming its code (its notices
+    too, never marketing); of those, the longest run with no gap over TERM_GAP inside (the first of runs as long). A
+    course nothing names has none. A planning note months before, a reference request or a grade question weeks after
+    its last session, or a resume line a year after is about the class without being part of its term. A course your
+    calendar doesn't hold has only its records' dates, which can't tell mail weeks after it from its own last weeks:
+    one within TERM_GAP of its last record is part of its run. One scan of the records finds every course's."""
     wanted = {c.lower(): c for c in codes}
     if not wanted:
         return {}
-    dates: dict[str, list] = defaultdict(list)
-    for at, hay in s.execute(text("""
-        SELECT si.occurred_at, lower(coalesce(si.title, '') || ' ' || left(coalesce(si.body_text, ''), 4000))
+    named: dict[str, list] = defaultdict(list)
+    sessions: dict[str, list] = defaultdict(list)
+    for at, hay, session in s.execute(text("""
+        SELECT si.occurred_at, lower(coalesce(si.title, '') || ' ' || left(coalesce(si.body_text, ''), 4000)),
+               si.source = ANY(:calendars) AND si.raw_meta->>'recurring' = 'true'
         FROM source_items si
         WHERE si.source = ANY(:src) AND si.occurred_at IS NOT NULL AND si.item_class IS DISTINCT FROM 'marketing'
           AND (coalesce(si.title, '') || ' ' || left(coalesce(si.body_text, ''), 4000)) ~* :codes
-        ORDER BY 1"""), {"src": list(SOURCES), "codes": r"\m(" + "|".join(
+        ORDER BY 1"""), {"src": list(SOURCES), "calendars": list(CALENDARS), "codes": r"\m(" + "|".join(
             rf"{dept} ?{num}" for dept, num in (c.split() for c in sorted(wanted))) + r")\M"}):
         for code in {f"{dept} {num}" for dept, num in NAMED_CODE.findall(hay)} & wanted.keys():
-            dates[code].append(at)
-    out = {}
-    for code, ats in dates.items():
-        runs: list[list] = []
-        for at in ats:
-            if runs and at - runs[-1][-1] <= TERM_GAP:
-                runs[-1].append(at)
-            else:
-                runs.append([at])
-        term = max(runs, key=len)
-        out[wanted[code]] = (term[0], term[-1])
-    return out
+            named[code].append(at)
+            if session:
+                sessions[code].append(at)
+    return {wanted[code]: _longest_run(sessions[code] if len(sessions[code]) >= SESSIONS else ats)
+            for code, ats in named.items()}
+
+
+def _longest_run(ats: list[datetime]) -> tuple[datetime, datetime]:
+    """(first, last) of the longest run of the dates `ats`, in order, with no gap over TERM_GAP inside; the first of
+    runs as long."""
+    runs: list[list] = []
+    for at in ats:
+        if runs and at - runs[-1][-1] <= TERM_GAP:
+            runs[-1].append(at)
+        else:
+            runs.append([at])
+    term = max(runs, key=len)
+    return term[0], term[-1]
 
 
 def _anchor_spans(s: Session, seeds: list[dict]) -> list:
@@ -760,18 +834,16 @@ def _named_from(row) -> str:
     return "model" if row.judged else "records"
 
 
-def _write_thread(w: Writer, row, members: list, facet_of: dict[int, str], aliases: list[str]) -> int:
-    """Upsert one thread and its links: PART_OF from each member record (marked with the facet it came through, for
-    a merge you made, so its undo can take them back), and its people."""
+def _write_thread(w: Writer, row, name: str, span: tuple[datetime, datetime], members: list,
+                  facet_of: dict[int, str], aliases: list[str]) -> int:
+    """Upsert one thread, named `name` and shown over `span` (`_span`), and its links: PART_OF from each member record
+    (marked with the facet it came through, for a merge you made, so its undo can take them back), and its people."""
     s = w.s
-    # Its span is what happened plus what's planned soon: a calendar repeat set for 2040 isn't activity.
-    horizon = datetime.now(UTC) + timedelta(days=180)
-    span = sorted(r.occurred_at for r in members if r.occurred_at <= horizon) or sorted(r.occurred_at for r in members)
     terms = list(row.terms)
     props = {"derived": "threads", "kind": row.kind or "thread", "terms": terms[:6], "start": span[0].isoformat(),
-             "end": span[-1].isoformat(), "sources": dict(sorted(Counter(r.source for r in members).items())),
+             "end": span[1].isoformat(), "sources": dict(sorted(Counter(r.source for r in members).items())),
              "records": len(members), "pinned": row.pinned, "named_from": _named_from(row), "aliases": aliases}
-    tid = w.project(row.key, row.name, props)
+    tid = w.project(row.key, name, props)
     for it in _by_time(members):
         if it.node_id:
             why = {"why": f"mentions {terms[0]}"}
@@ -923,7 +995,11 @@ def _build(w: Writer, row, rows: list, found: dict[str, dict]) -> set[int]:
                     facet_of[iid] = f"Project:{f.key}"
     if len(members) < 3 and not (row.pinned and members):
         return set()
-    _write_thread(w, row, list(members.values()), facet_of, sorted({f.name for f in facets if f.name != row.name}))
+    span = _span(row, members.values())
+    name = _named(w.s, row, span)
+    # Each facet is an alias, named as it would be on its own: by its own records.
+    aliases = {_named(w.s, f, _span(f, own.values())) if (own := found.get(f.key)) else f.name for f in facets}
+    _write_thread(w, row, name, span, list(members.values()), facet_of, sorted(aliases - {name}))
     return set(members)
 
 
@@ -1000,7 +1076,11 @@ def run(s: Session, log=print, report=None) -> dict:
     built: list[str] = []
     claimed: set[int] = set()
     held: dict[str, set[int]] = {}  # each thread built: its records
+    firsts = first_names(s)
+    yours_ = renamed | kept  # what you said is a thread: built whatever its name
     for row in sorted((r for r in rows if r.status == "active"), key=lambda r: (not r.pinned, r.key)):
+        if _unjudged(row) and _waits(row.terms[0], firsts) and row.key not in yours_:
+            continue  # someone you know by that name, and no judge has said it is a thread: none until one does
         members = _build(w, row, rows, found)
         if members:
             built.append(row.key)
@@ -1033,9 +1113,9 @@ def run(s: Session, log=print, report=None) -> dict:
             key = thread_key(c)
             if key not in by_key:
                 span = c.get("anchor") or (c["start"], c["end"])
-                row = SimpleNamespace(key=key, name=_fallback_name(c), kind=None, terms=[c["terms"][0]],
-                                      span_start=span[0], span_end=span[1], status="merged", merged_into=part,
-                                      origin="name" if c.get("seed") else "burst", confidence=None,
+                row = SimpleNamespace(key=key, name=_fallback_name(c["terms"][0], c["start"], c["end"]), kind=None,
+                                      terms=[c["terms"][0]], span_start=span[0], span_end=span[1], status="merged",
+                                      merged_into=part, origin="name" if c.get("seed") else "burst", confidence=None,
                                       anchor=c.get("seed"), anchor_name=c.get("seed_name"), judged=False,
                                       pinned=False, merged_by=PART)
                 s.execute(text("""
@@ -1072,9 +1152,12 @@ def run(s: Session, log=print, report=None) -> dict:
                               anchor=c.get("seed"), anchor_name=c.get("seed_name"), judged=verdict["judged"],
                               pinned=False, merged_into=None, merged_by=None)
         found[key] = registered([row], items).get(key, {})
-        keep = bool(verdict.get("keep")) and len(_belongs(c, verdict)) >= 3 and len(found[key]) >= 3
+        keep = (bool(verdict.get("keep")) and len(_belongs(c, verdict)) >= 3 and len(found[key]) >= 3
+                and (verdict["judged"] or not _waits(c["terms"][0], firsts)))
+        # Too small, or named for someone you know, without a model's say: no row, so a model judges it once it may
+        # read it.
         if not keep and not verdict["judged"]:
-            continue  # too small without a model's say: no row, so a model judges it once it may read it
+            continue
         row.status = "active" if keep else "rejected"
         s.execute(text("""
             INSERT INTO thread_registry (key, name, kind, terms, span_start, span_end, status, origin, confidence,

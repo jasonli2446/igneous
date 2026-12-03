@@ -2,8 +2,10 @@
 
   - Your own address at an organization's domain (you@employer.com) says you worked there, provided you wrote with
     someone else there too: a domain only you use is not an organization.
-  - A sustained two-way exchange with three or more people at one domain, two weeks or more from first to last
-    message, says you worked there (or closely with them); one-off contact never does.
+  - A sustained two-way exchange, by mail or chat, with three or more people at one domain, two weeks or more from
+    first to last message, says you worked there (or closely with them); one-off contact never does. Its reason says
+    what the exchanges came through: "two-way mail with 34 people at enron.com", "two-way chat ...", or "two-way
+    messages ..." for some of each, so it holds for whichever of them the link cites.
   - At those domains, everyone you wrote to and heard back from, at their address there, works there too.
   - A contact card's company: the person on the card works there, matched by every address and phone number on it.
 
@@ -52,7 +54,7 @@ from igneous.graph.derived import Writer, added_sql, follow
 
 EXTRACTOR = "organizations"
 VERSION = "2"
-MIN_PEOPLE = 3                         # people at a domain you exchange mail with, both ways...
+MIN_PEOPLE = 3                         # people at a domain you exchange messages with, both ways...
 SUSTAINED = timedelta(days=14)         # ...from first to last message at least this long
 EVIDENCE = 6                           # evidence items kept per fact (the most recent)
 NAME_CONFIDENCE = 0.6                  # a model's name for a domain below this is not used
@@ -65,7 +67,7 @@ PERSONAL_DOMAINS = frozenset({
     "msn.com", "outlook.com", "proton.me", "protonmail.com", "yahoo.com",
 })
 # The WORKED_AT edges from you that make an organization yours: your resume or LinkedIn profile (graph/profile.py),
-# what you said, and what this stage finds from your own mail.
+# what you said, and what this stage finds from your own mail and chats.
 YOUR_ORGS = ("profile", "user", EXTRACTOR)
 # SQL: the source item `si` is one this stage reads as an exchange with someone and cites. A notification or marketing
 # (graph/item_class.py) is not: a transit alert or an airline's deals that reached your school address say nothing about
@@ -124,7 +126,7 @@ class Fact:
 
 def _exchanges(s: Session, mine: list[int]) -> list:
     """Every conversation message between you and someone at a work address: (direction, address id, key, head, item,
-    date). A notification or a newsletter is no exchange (`CONVERSATIONAL`)."""
+    date, source). A notification or a newsletter is no exchange (`CONVERSATIONAL`)."""
     return s.execute(text(f"""
         WITH mine AS (SELECT unnest(CAST(:mine AS bigint[])) AS id),
         msgs AS (
@@ -135,7 +137,7 @@ def _exchanges(s: Session, mine: list[int]) -> list:
             SELECT 'in', snd.src, m.source_item_id
             FROM edges snd JOIN edges r ON r.src = snd.dst AND r.type = 'RECEIVED' JOIN nodes m ON m.id = snd.dst
             WHERE snd.type = 'SENT' AND r.dst IN (SELECT id FROM mine) AND snd.src NOT IN (SELECT id FROM mine))
-        SELECT msgs.dir, p.id, p.key, COALESCE(c.canonical_id, p.id) AS head, msgs.sid, si.occurred_at
+        SELECT msgs.dir, p.id, p.key, COALESCE(c.canonical_id, p.id) AS head, msgs.sid, si.occurred_at, si.source
         FROM msgs JOIN nodes p ON p.id = msgs.addr AND p.type = 'Person' AND p.key LIKE '%@%'
              AND COALESCE(p.props->>'kind', '') <> 'service'
         LEFT JOIN canonical c ON c.node_id = p.id
@@ -167,30 +169,39 @@ def _own_activity(s: Session, mine: list[int]) -> dict[str, list[tuple[int, date
     return out
 
 
-def _mail_facts(s: Session) -> list[Fact]:
-    """Your employers, from your own addresses and sustained exchanges, and the people you wrote with there."""
+def _carried_by(sources: set[str]) -> str:
+    """What exchanges came through, as their reason says it: "mail" or "chat" when every one came that way (the kind
+    of its record's source: source_catalog), else "messages", which each of them is, whichever the link cites."""
+    kinds = {source_catalog.BY_VALUE[v].kind if v in source_catalog.BY_VALUE else None for v in sources}
+    return kinds.pop() if len(kinds) == 1 and kinds <= {"mail", "chat"} else "messages"
+
+
+def _exchange_facts(s: Session) -> list[Fact]:
+    """Your employers, from your own addresses and sustained exchanges, by mail or chat, and the people you wrote with
+    there."""
     me = identity.self_id(s)
     if me is None:
         return []
     mine = identity.members(s, me)
     by_address: dict[int, dict] = {}
-    for direction, addr, key, head, sid, at in _exchanges(s, mine):
+    for direction, addr, key, head, sid, at, source in _exchanges(s, mine):
         a = by_address.setdefault(addr, {"key": key, "head": head, "in": False, "out": False, "items": []})
         a[direction] = True
-        a["items"].append((sid, at))
+        a["items"].append((sid, at, source))
     correspondents = {domain_of(a["key"]) for a in by_address.values()} - {None}
     # Two-way exchanges, per domain and per person there (an identity head).
-    two_way: dict[str, dict[int, list[tuple[str, int, datetime]]]] = defaultdict(lambda: defaultdict(list))
+    two_way: dict[str, dict[int, list[tuple[str, int, datetime, str]]]] = defaultdict(lambda: defaultdict(list))
     for a in by_address.values():
         if a["in"] and a["out"] and (domain := domain_of(a["key"])):
-            two_way[domain][a["head"]] += [(a["key"], sid, at) for sid, at in a["items"]]
+            two_way[domain][a["head"]] += [(a["key"], sid, at, source) for sid, at, source in a["items"]]
 
     yours: dict[str, list[tuple[str, int | None, datetime | None]]] = defaultdict(list)  # domain -> evidence
     for domain, people in two_way.items():
-        dates = [at for items in people.values() for _k, _sid, at in items if at is not None]
+        dates = [at for items in people.values() for _k, _sid, at, _src in items if at is not None]
         if len(people) >= MIN_PEOPLE and dates and max(dates) - min(dates) >= SUSTAINED:
-            why = f"two-way mail with {len(people)} people at {domain}"
-            yours[domain] += [(why, sid, at) for items in people.values() for _k, sid, at in items]
+            carried = _carried_by({src for items in people.values() for *_x, src in items})
+            why = f"two-way {carried} with {len(people)} people at {domain}"
+            yours[domain] += [(why, sid, at) for items in people.values() for _k, sid, at, _src in items]
     for key, items in _own_activity(s, mine).items():
         domain = domain_of(key)
         if domain and domain in correspondents:
@@ -199,7 +210,7 @@ def _mail_facts(s: Session) -> list[Fact]:
     facts = [Fact(me, domain, why, sid, at, 0.8) for domain, evidence in yours.items() for why, sid, at in evidence]
     for domain in yours:
         for head, items in two_way.get(domain, {}).items():
-            facts += [Fact(head, domain, f"wrote with you from {key}", sid, at, 0.7) for key, sid, at in items]
+            facts += [Fact(head, domain, f"wrote with you from {key}", sid, at, 0.7) for key, sid, at, _src in items]
     return facts
 
 
@@ -448,10 +459,10 @@ def run(s: Session) -> dict:
     organization it belongs to (props.domains), record where every key an organization had stands now, and name the
     domains that are organizations of their own. Returns {worked_at, organizations, rekeyed}."""
     s.execute(text("DELETE FROM edges WHERE extractor = :x"), {"x": EXTRACTOR})
-    mail = _mail_facts(s)
+    exchanged = _exchange_facts(s)
     cards = _card_facts(s)
     claims = _resume_claims(s)
-    names = _domain_names(s, {f.key for f in mail} | set(claims), claims)
+    names = _domain_names(s, {f.key for f in exchanged} | set(claims), claims)
     owners = _owners(names, claims, _companies(s) | {f.key for f in cards})
     spellings = {yours[0]: key for key, name in claims.values() if (yours := company_key(name)) and yours[0] != key}
     moved = _keys_now(s, owners, spellings, _standing(s) | {f.key for f in cards})
@@ -461,7 +472,7 @@ def run(s: Session) -> dict:
     for domain, key in sorted(owners.items()):
         domains[key].append(domain)
     grouped: dict[tuple[int, str], list[Fact]] = defaultdict(list)
-    for fact in mail:
+    for fact in exchanged:
         grouped[(fact.person, owners[fact.key])].append(fact)
     for fact in cards:
         grouped[(fact.person, fact.key)].append(fact)

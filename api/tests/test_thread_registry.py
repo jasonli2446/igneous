@@ -1,7 +1,10 @@
 """The thread registry keeps a found thread found: a failed or missing judgment never rejects a candidate, a
 thread named without the model is judged once its records may be read, the model budget goes only to what is new,
 merged threads keep every record, and a thread whose row or org is gone leaves the graph. Seeds and resume terms
-match whole names, never part of a word or a generic word."""
+match whole names, never part of a word or a generic word. Without the model a thread is named by the months it is
+shown with (a class by its term, which mail weeks later doesn't move), and a friend's first name makes none."""
+from datetime import datetime, timedelta
+
 import life_threads
 import pytest
 from life_threads import ME, at, life, trips  # noqa: F401
@@ -9,7 +12,7 @@ from pipeline_data import local_models, put  # noqa: F401
 from sqlalchemy import text
 
 from igneous import llm, pipeline
-from igneous.graph import threads
+from igneous.graph import derived_invariants, threads
 
 
 def project(s, name: str) -> int | None:
@@ -212,15 +215,16 @@ def rejecting(term: str):
 
 @pytest.mark.usefixtures("trips")
 def test_a_thread_judged_not_one_gives_back_what_was_found_to_be_the_same_thing(db, monkeypatch):
-    """Two threads named without the model, under one name, are one; once the model may read them it says the bigger
-    is no thread, and the other stands on its own again with its own records."""
+    """Two threads under one name are one without the model: the trip, named without it by its term and months, and
+    its group chat with the photos shared weeks later, which a model once named the same. Once the model may read the
+    trip it says it is no thread, and the chat stands on its own again with its own records."""
     for i in range(3):
         life_threads._mail(db, f"photos{i}", "cy@pals.test", [ME, "fay@pals.test"], f"Wanderers photo album {i}",
                            at(258 + i), "more pictures from our wanderings")
     db.execute(text("""
         INSERT INTO thread_registry (key, name, kind, terms, span_start, span_end, status, origin, judged) VALUES
-            ('thread:lisbon', 'Lisbon · Dec 2025', 'thread', '{Lisbon}', :a, :b, 'active', 'burst', false),
-            ('thread:wanderers', 'Lisbon · Dec 2025', 'thread', '{Wanderers}', :c, :d, 'active', 'burst', false)
+            ('thread:lisbon', 'Lisbon', 'thread', '{Lisbon}', :a, :b, 'active', 'burst', false),
+            ('thread:wanderers', 'Lisbon · Dec 2025', 'trip', '{Wanderers}', :c, :d, 'active', 'burst', true)
     """), {"a": at(185), "b": at(207), "c": at(193), "d": at(260)})
     db.commit()
     monkeypatch.setattr(llm.settings, "llm_sources", "")
@@ -436,10 +440,120 @@ def test_a_class_found_as_two_threads_before_comes_together(db):
     assert name.startswith("CS 481")  # the class keeps the thread and its name; its project and its event fold in
     aliases = set(db.execute(text("SELECT jsonb_array_elements_text(props->'aliases') FROM nodes WHERE id = :t"),
                              {"t": tid}).scalars())
-    assert {"Harborline · then", "Demo Day · then"} <= aliases
+    # Each part is named, without the model, by its term and its own records' months, whatever an earlier run said.
+    assert {"Harborline · Sep-Oct 2025", "Demo Day · Nov 2025"} <= aliases
     assert db.execute(text("""SELECT key, merged_by FROM thread_registry WHERE key IN ('thread:harborline',
                               'thread:demo-day') ORDER BY key""")).all() == [
         ("thread:demo-day", "part"), ("thread:harborline", "part")]
+
+
+def shown(s) -> list[tuple]:
+    """(id, key, name, start, end) of every thread, its dates as the explorer and the MCP server show them."""
+    return [(r.id, r.key, r.name, datetime.fromisoformat(r.start), datetime.fromisoformat(r.end))
+            for r in s.execute(text("""SELECT id, key, name, props->>'start' AS start, props->>'end' AS end FROM nodes
+                                       WHERE type = 'Project' AND props->>'derived' = 'threads' ORDER BY key"""))]
+
+
+@pytest.mark.usefixtures("local_models")
+def test_mail_weeks_after_a_class_leaves_it_in_its_term(db):
+    """With the model off: CS 401's lectures, a repeating event on your calendar, run from September 26 to December
+    12. A grade question three weeks after the last one is about the class, one of its records; a reference request
+    five weeks after names it too. Neither moves its term: the class is shown and named over its lectures, never into
+    January."""
+    life_threads._class(db, "CS 401", 115, "prof.kim@state.edu", "ta.lee@state.edu", "office hours are in the lab.")
+    first, last = at(116, hour=2), at(115 + 1 + 7 * 11, hour=2)  # its first and last lecture
+    life_threads._mail(db, "grade", ME, ["prof.kim@state.edu"], "CS 401 final grade", last + timedelta(days=20),
+                       "Could you look at my CS 401 final project grade again?")
+    life_threads._mail(db, "letter", ME, ["prof.kim@state.edu"], "CS 401 recommendation letter",
+                       last + timedelta(days=35), "Would you write me a recommendation? I loved CS 401.")
+    db.commit()
+    pipeline.run(db)
+    (tid, _key, name, start, end), = shown(db)
+    assert (name, start, end) == ("CS 401 · Sep-Dec 2025", first, last)
+    grade = db.execute(text("SELECT id FROM source_items WHERE external_id = 'grade'")).scalar_one()
+    assert grade in records(db, tid)
+    pipeline.run(db)
+    assert shown(db) == [(tid, _key, name, start, end)]
+
+
+@pytest.mark.usefixtures("local_models")
+def test_a_name_without_the_model_says_the_months_shown_beside_it_and_every_year_it_spans(db):
+    """Lisbon is first raised on November 20, its six busiest weeks are mail, an itinerary, chat and a flight from
+    December 10, and its photos come on February 23. Without the model its name says the months of its records, the
+    dates the explorer shows beside it, each year where its months are ("Lisbon · Nov 2025-Feb 2026"), never its
+    busiest weeks alone or "Dec-Feb 2026". A name an earlier run gave it gives way, and its key, node and records
+    stay."""
+    phones = ["+15550000003", "+15550000004"]
+    start = 191  # December 10, 2025
+    for d in range(0, 60, 10):
+        life_threads._mail(db, f"plans{d}", "cy@pals.test", [ME], "Lisbon plans", at(start + d),
+                           "Lisbon: who books the hostel?")
+    life_threads._doc(db, "drive", "drive/lisbon", "Lisbon itinerary", at(start + 25), "Lisbon day by day.")
+    for d in (5, 15, 35, 45, 55):
+        life_threads._chat_day(db, "chat-wander", "Wanderers", phones, at(start + d), "Lisbon countdown!")
+    life_threads._event(db, "cal/lisbon-flight", "Flight to Lisbon", at(start + 52), ["cy@pals.test"])
+    life_threads._mail(db, "first", "cy@pals.test", [ME], "Lisbon?", at(start - 20), "Lisbon this winter?")
+    life_threads._mail(db, "photos", "cy@pals.test", [ME], "Lisbon photos", at(start + 75), "Lisbon photos are up.")
+    db.commit()
+    pipeline.run(db)
+    (tid, key, name, first, last), = shown(db)
+    assert (name, first, last) == ("Lisbon · Nov 2025-Feb 2026", at(start - 20), at(start + 75))
+    busiest = db.execute(text("SELECT span_start, span_end, name FROM thread_registry WHERE key = :k"), {"k": key}).one()
+    assert (busiest.span_start, busiest.span_end, busiest.name) == (at(start), at(start + 55), name)
+    held = records(db, tid)
+    db.execute(text("UPDATE thread_registry SET name = 'Lisbon · Dec-Feb 2026' WHERE key = :k"), {"k": key})
+    db.execute(text("""UPDATE nodes SET name = 'Lisbon · Dec-Feb 2026',
+                                      props = props || '{"original_name": "Lisbon · Dec-Feb 2026"}' WHERE id = :t"""),
+               {"t": tid})
+    db.commit()
+    assert "thread_name_off_span" in {v.code for v in derived_invariants.check(db)}  # what check-graph reports
+    pipeline.run(db)
+    assert shown(db) == [(tid, key, name, first, last)] and records(db, tid) == held
+    assert "thread_name_off_span" not in {v.code for v in derived_invariants.check(db)}
+    assert [threads._fallback_name("Portland", at(a), at(b)) for a, b in ((70, 75), (60, 100), (200, 240))] == [
+        "Portland · Aug 2025", "Portland · Aug-Sep 2025", "Portland · Dec 2025-Jan 2026"]
+
+
+@pytest.mark.usefixtures("local_models")
+def test_a_friends_first_name_makes_no_thread_without_the_model(db, monkeypatch):
+    """Rafael Ortiz is in your contacts. His first name is in mail, a shared budget and the group chat within two
+    weeks, a burst like a trip's. Without the model it makes no thread, nor does a row an earlier build made for it;
+    with the model, the judge sees it and says what it is."""
+    life_threads._everyday(db)
+    put(db, "gcontacts", "acct/people/rafael", "Rafael Ortiz", {"emails": ["rafael@pals.test"], "phones": [],
+                                                                "orgs": [], "account": "acct"})
+    crew = ["+15550000001", "+15550000002"]
+    for i, (who, body) in enumerate([("ana@pals.test", "Rafael is cooking friday, bring dessert."),
+                                     (ME, "Rafael says seven works for everyone."),
+                                     ("rafael@pals.test", "Rafael here: I paid for the tickets.")]):
+        life_threads._mail(db, f"rafael{i}", who, [ME] if who != ME else ["bo@pals.test"], "friday", at(60 + 3 * i),
+                           body)
+    life_threads._doc(db, "drive", "drive/budget", "Weekend budget", at(64), "Rafael paid 120, the rest of us 80.")
+    for d, body in ((63, "Rafael pays you two back"), (68, "ask Rafael about the car"), (72, "Rafael got the keys")):
+        life_threads._chat_day(db, "chat-crew", "Crew", crew, at(d), body)
+    db.commit()
+    pipeline.run(db)
+    assert "Rafael" in {c["terms"][0] for c in threads.candidates(db, threads._items(db))}  # a burst like a trip's
+    assert [n for n in thread_names(db) if "Rafael" in n] == []
+    assert db.execute(text("SELECT count(*) FROM thread_registry WHERE 'Rafael' = ANY(terms)")).scalar() == 0
+    # A build before this rule made a thread of it: it waits for the judge too.
+    db.execute(text("""INSERT INTO thread_registry (key, name, kind, terms, span_start, span_end, status, origin, judged)
+                       VALUES ('thread:rafael', 'Rafael · Aug 2025', 'thread', '{Rafael}', :a, :b, 'active', 'burst',
+                               false)"""), {"a": at(60), "b": at(72)})
+    db.commit()
+    pipeline.run(db)
+    assert [n for n in thread_names(db) if "Rafael" in n] == []
+    asked: list[str] = []
+
+    def judge(system, user, schema, **options):
+        asked.append(user)
+        return life_threads.model(system, user, schema, **options)
+
+    monkeypatch.setattr(llm, "structured", judge)
+    monkeypatch.setattr(llm.settings, "llm_sources", life_threads.SOURCES)
+    pipeline.run(db)
+    assert any(user.startswith("Shared terms: Rafael") for user in asked)
+    assert db.execute(text("SELECT judged FROM thread_registry WHERE key = 'thread:rafael'")).scalar() is True
 
 
 def test_a_shared_course_code_within_one_term_is_one_thread():

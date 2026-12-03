@@ -4,6 +4,9 @@ An entry is one counterpart in one record: every link between the node and that 
 so a chat day you both wrote in and read is one entry with its SENT and RECEIVED links, not two. Two nodes' history is
 the links between them and the records both are on: the mail one sent the other, a chat day both took part in, an event
 both attended, a message filed under a project; an entry for such a record also gives the second node's links to it.
+Its `interval` gives each date as it was written (igneous/when.py): the day of a date-only record (a LinkedIn connection,
+an all-day event) as that date, which reads the same in every zone; a role your resume or LinkedIn states, at the
+precision it states ("2025-01"); any other as the instant.
 
 Each end is taken as why_connected takes it (graph/traversal.py `as_drawn`): a person is all of their identities, and
 an organization that stands for a thread (graph/backbone.py) is that thread too. A counterpart is shown the way the
@@ -14,13 +17,14 @@ body, external id, metadata or quoted span, only which record each entry came fr
 igneous/disclosure.py like every tool result.
 """
 from collections.abc import Mapping
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from igneous.graph import identity
 from igneous.graph.visibility import shown
-from igneous.when import answered, date_only_sql
+from igneous.when import answered, date_only_sql, stated_first, stated_last
 
 # The nodes that are records: what two nodes can both be on.
 RECORDS = ("Message", "Event", "File")
@@ -38,15 +42,42 @@ def _links(ids: list[int], types: list[str], outgoing: list[bool], by: dict[int,
             for i, t, out in zip(ids, types, outgoing, strict=True)]
 
 
+def _stated(props: list[dict | None]) -> tuple[str, str | None] | None:
+    """The span links state as their document wrote it (graph/profile.py: each role your resume or LinkedIn lists, its
+    start and end at the precision written, when.stated): (the first role's start, the last role's end, or None while
+    one goes on), as the link's own dates span them; None for links that state none."""
+    roles = [r for p in props if p for r in p.get("roles") or [] if isinstance(r, dict)]
+    starts = [r["start"] for r in roles if r.get("start")]
+    if not starts:
+        return None
+    ended = [r.get("end") for r in roles]
+    return (min(starts, key=lambda v: stated_first(v) or date.min),
+            None if not all(ended) else max(ended, key=lambda v: stated_last(v) or date.max))
+
+
+def _dated(at: datetime | None, date_only: bool) -> datetime | str | None:
+    """A link's date as an answer carries it: one a date-only record gives it (stored as UTC midnight of its date) as
+    that date, which reads the same in every zone; any other as the instant."""
+    return answered(at, date_only and at is not None and at.astimezone(UTC).time() == time())
+
+
+def _interval(row: Mapping) -> dict:
+    """When an entry's links held, each end as it was written: a date a document states, at its precision (a role
+    "2025-01"); a date-only record's date ("2022-07-30"); else the instant. A link dated at one end only is a point in
+    time; a role you still hold has no end (`to` is None)."""
+    if (stated := _stated(row["props"])) is not None:
+        return {"from": stated[0], "to": stated[1]}
+    at = answered(row["occurred_at"], row["date_only"])
+    start, end = _dated(row["valid_from"], row["date_only"]), _dated(row["valid_to"], row["date_only"])
+    return {"from": start or at or end, "to": end or at or start}
+
+
 def _entry(row: Mapping, others: list[dict] | None, by: dict[int, dict]) -> dict:
-    """One counterpart in one record: the links to it, their dates, and the record they came from."""
-    # A link dated at one end only is shown as a point in time.
-    start = row["valid_from"] or row["occurred_at"] or row["valid_to"]
-    end = row["valid_to"] or row["occurred_at"] or row["valid_from"]
+    """One counterpart in one record: the links to it, their dates (`_interval`), and the record they came from."""
     entry = {
         "links": _links(row["ids"], row["types"], row["outgoing"], by),
         "counterpart": {"id": row["other"], "type": row["other_type"], "name": row["other_name"]},
-        "interval": {"from": start, "to": end},
+        "interval": _interval(row),
         "provenance": {
             "extractor": row["extractor"],
             "extractor_version": row["extractor_version"],
