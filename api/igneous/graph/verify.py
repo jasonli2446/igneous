@@ -33,8 +33,9 @@ is judged differently afterwards. Like a rejection (graph/derived.py), a link yo
 end was folded into since (a folder's Project that joined the thread it is about, a merge).
 
 `apply_verdicts` puts them on the graph: no derived link joins a pair you rejected (graph/derived.py), a link the
-verifier dropped moves to `edges_dropped` (one row per natural key, deleted with its verdict), and every other verdict
-rides on its link (props.verdict, reason, confidence, verified_by), where the explorer reads it.
+verifier dropped moves to `edges_dropped` (one row per natural key, deleted with its verdict) with the records it cites,
+which come back with it when you say it's right, and every other verdict rides on its link (props.verdict, reason,
+confidence, verified_by), where the explorer reads it.
 
 The judge reads only what may reach a model (igneous/llm.py): evidence from opted-in sources, only edges whose two
 ends a prompt may name, and an identity's key (an address, a number, a profile) only when a record from an opted-in
@@ -698,6 +699,10 @@ def _confirmed_folded(s: Session) -> list[dict]:
 
 # Your confirmations through folds (`_confirmed_folded`), bound as :confirmed (JSON), as rows of a query.
 CONFIRMED = "jsonb_to_recordset(CAST(:confirmed AS jsonb)) AS y(a text, b text, t text, x text, r text)"
+# The records a dropped link `{d}` (a row of edges_dropped) cited when it was dropped, as rows c(source_item_id, kind,
+# detail).
+CITED = """SELECT * FROM jsonb_to_recordset(COALESCE({d}.props->'cited', '[]'))
+           AS c(source_item_id bigint, kind text, detail jsonb)"""
 
 
 def apply_verdicts(s: Session) -> int:
@@ -705,9 +710,10 @@ def apply_verdicts(s: Session) -> int:
       - your rejections: no derived link joins a pair you said is wrong, under any of their identities;
       - the verifier's drops (of a same-person link, only one as sure as entity resolution needs to keep the two
         apart: resolve.DROP_CONFIDENCE): the link moves to `edges_dropped` (kept for the why-view and undo, one row per
-        natural key), and a 'keep' of yours on a dropped link ('This is right' that lands while a rebuild drops it, or
-        one on the link it was before a fold: `_confirmed_folded`) brings it back; a row whose verdict no longer drops
-        it goes;
+        natural key) with the records it cites (props.cited), and a 'keep' of yours on a dropped link ('This is right'
+        that lands while a rebuild drops it, or one on the link it was before a fold: `_confirmed_folded`) brings it
+        back citing those of them that remain, as long as one does (a link cites a record); a row whose verdict no
+        longer drops it goes;
       - every other verdict rides on its link (props.verdict, reason, confidence, verified_by)."""
     from igneous.graph.derived import blocked_sql, rejections
     from igneous.graph.resolve import DROP_CONFIDENCE
@@ -720,7 +726,10 @@ def apply_verdicts(s: Session) -> int:
     """), {"blocked": blocked}).scalars().all() if blocked else []
     moved = s.execute(text(f"""
         WITH doomed AS (
-            SELECT e.id, a.type || ':' || a.key AS src_key, b.type || ':' || b.key AS dst_key, v.reason
+            SELECT e.id, a.type || ':' || a.key AS src_key, b.type || ':' || b.key AS dst_key, v.reason,
+                   (SELECT jsonb_agg(jsonb_build_object('source_item_id', ev.source_item_id, 'kind', ev.kind,
+                                                        'detail', ev.detail) ORDER BY ev.id)
+                    FROM edge_evidence ev WHERE ev.edge_id = e.id AND ev.source_item_id IS NOT NULL) AS cited
             FROM edges e JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst
             JOIN {verdicts} v ON v.src_key = a.type || ':' || a.key AND v.dst_key = b.type || ':' || b.key
                 AND v.type = e.type AND v.extractor = e.extractor
@@ -730,12 +739,13 @@ def apply_verdicts(s: Session) -> int:
                                                                                          v.extractor))
         ), d AS (
             DELETE FROM edges e USING doomed WHERE e.id = doomed.id
-            RETURNING e.*, doomed.src_key, doomed.dst_key, doomed.reason AS _reason)
+            RETURNING e.*, doomed.src_key, doomed.dst_key, doomed.reason AS _reason, doomed.cited AS _cited)
         INSERT INTO edges_dropped (id, src, dst, type, props, valid_from, valid_to, extractor, extractor_version, model,
                                    confidence, source_item_id, span_start, span_end, src_key, dst_key)
-        SELECT id, src, dst, type, props || jsonb_build_object('verdict', 'drop', 'reason', _reason), valid_from,
-               valid_to, extractor, extractor_version, model, confidence, source_item_id, span_start, span_end,
-               src_key, dst_key FROM d
+        SELECT id, src, dst, type, props || jsonb_build_object('verdict', 'drop', 'reason', _reason)
+                   || CASE WHEN _cited IS NULL THEN '{{}}'::jsonb ELSE jsonb_build_object('cited', _cited) END,
+               valid_from, valid_to, extractor, extractor_version, model, confidence, source_item_id, span_start,
+               span_end, src_key, dst_key FROM d
         ON CONFLICT (src_key, dst_key, type, extractor) DO UPDATE SET id = EXCLUDED.id, src = EXCLUDED.src,
             dst = EXCLUDED.dst, props = EXCLUDED.props, valid_from = EXCLUDED.valid_from, valid_to = EXCLUDED.valid_to,
             extractor_version = EXCLUDED.extractor_version, model = EXCLUDED.model,
@@ -746,8 +756,8 @@ def apply_verdicts(s: Session) -> int:
     back = s.execute(text(f"""
         INSERT INTO edges (id, src, dst, type, props, valid_from, valid_to, extractor, extractor_version, model,
                            confidence, source_item_id, span_start, span_end)
-        SELECT d.id, a.id, b.id, d.type, d.props - 'verdict' - 'reason', d.valid_from, d.valid_to, d.extractor,
-               d.extractor_version, d.model, d.confidence, d.source_item_id, d.span_start, d.span_end
+        SELECT d.id, a.id, b.id, d.type, d.props - 'verdict' - 'reason' - 'cited', d.valid_from, d.valid_to,
+               d.extractor, d.extractor_version, d.model, d.confidence, d.source_item_id, d.span_start, d.span_end
         FROM edges_dropped d
         JOIN (SELECT kv.src_key, kv.dst_key, kv.type, kv.extractor FROM {verdicts} kv
               WHERE kv.source = 'user' AND kv.verdict = 'keep'
@@ -755,9 +765,20 @@ def apply_verdicts(s: Session) -> int:
             ON (v.src_key, v.dst_key, v.type, v.extractor) = (d.src_key, d.dst_key, d.type, d.extractor)
         JOIN nodes a ON a.type || ':' || a.key = d.src_key JOIN nodes b ON b.type || ':' || b.key = d.dst_key
         WHERE (d.source_item_id IS NULL OR EXISTS (SELECT 1 FROM source_items si WHERE si.id = d.source_item_id))
+          AND (d.source_item_id IS NOT NULL OR EXISTS ({CITED.format(d="d")} JOIN source_items si
+                                                       ON si.id = c.source_item_id))
           {f"AND NOT {blocked_sql('a.id', 'b.id')}" if blocked else ""}
-        ON CONFLICT DO NOTHING RETURNING type
-    """), {"blocked": blocked, "confirmed": confirmed, **keyed}).scalars().all()
+        ON CONFLICT DO NOTHING RETURNING id, type, extractor
+    """), {"blocked": blocked, "confirmed": confirmed, **keyed}).all()
+    if back:  # each brings back the records it cited that remain
+        s.execute(text(f"""
+            INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+            SELECT d.id, c.source_item_id, c.kind, COALESCE(c.detail, '{{}}') FROM edges_dropped d
+            CROSS JOIN LATERAL ({CITED.format(d="d")}) c
+            JOIN unnest(CAST(:ids AS bigint[]), CAST(:types AS text[]), CAST(:xs AS text[])) AS r(id, type, x)
+              ON (r.id, r.type, r.x) = (d.id, d.type, d.extractor)
+            WHERE EXISTS (SELECT 1 FROM source_items si WHERE si.id = c.source_item_id)
+        """), {"ids": [r.id for r in back], "types": [r.type for r in back], "xs": [r.extractor for r in back]})
     # An archived link goes when its verdict, read as the graph is keyed now, doesn't drop it, or you confirmed it
     # before a fold.
     s.execute(text(f"""
@@ -775,7 +796,7 @@ def apply_verdicts(s: Session) -> int:
               AND COALESCE((SELECT canonical_id FROM canonical WHERE node_id = a.id), a.id)
                   = COALESCE((SELECT canonical_id FROM canonical WHERE node_id = b.id), b.id))
     """)).scalar()
-    if together or "SAME_AS" in [*removed, *moved, *back]:
+    if together or "SAME_AS" in [*removed, *moved, *(r.type for r in back)]:
         from igneous.graph.resolve import refresh_canonical
         refresh_canonical(s)
     # Each link's verdict as the graph is keyed now, yours first (one you gave a Project it was folded from included).

@@ -375,3 +375,38 @@ def test_identities_merged_by_score_are_split_only_by_a_confident_drop(db):
     drop(0.9)
     assert db.execute(text("SELECT count(*) FROM canonical")).scalar() == 0
     assert db.execute(text("SELECT count(*) FROM edges_dropped WHERE type = 'SAME_AS'")).scalar() == 1
+
+
+def test_a_dropped_link_you_keep_comes_back_citing_the_records_it_cited(db):
+    """Entity resolution's links cite their records through evidence rows, with none of their own. The verifier drops
+    two of Sam's, and "This is right" brings each back citing the records it cited, so no link stands in the graph
+    citing none (`igneous check-graph`'s link_cites_no_record). One whose every cited record is gone stays dropped."""
+    from igneous.graph.invariants import uncited_violations
+
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    sam, home, school = (node(db, "Person", key, "Sam Lee")
+                         for key in ("sam@work.test", "sam.lee@home.test", "slee@school.test"))
+    records = {who: mail(db, f"m-{who}", who, [me], "Budget", "Numbers attached.", T0)[0] for who in (sam, home)}
+    card = item(db, "vcard", "card/sam", "Sam Lee", "slee@school.test", T0)  # cited, then deleted
+    links = {other: edge(db, sam, other, "SAME_AS", "er") for other in (home, school)}
+    cites = [(links[home], records[sam], "src"), (links[home], records[home], "dst"), (links[school], card, "dst")]
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                       VALUES (:e, :i, 'name', jsonb_build_object('side', CAST(:side AS text)))"""),
+               [{"e": e, "i": i, "side": side} for e, i, side in cites])
+    for other in ("Person:sam.lee@home.test", "Person:slee@school.test"):
+        db.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, confidence,
+                                                      source)
+                           VALUES ('Person:sam@work.test', :b, 'SAME_AS', 'er', 'd', 'drop', 0.9, 'model')"""),
+                   {"b": other})
+    verify.apply_verdicts(db)
+    assert db.execute(text("SELECT count(*) FROM edges WHERE type = 'SAME_AS'")).scalar() == 0
+    db.execute(text("DELETE FROM source_items WHERE id = :i"), {"i": card})
+    for other in ("Person:sam.lee@home.test", "Person:slee@school.test"):
+        verify.record_correction(db, "Person:sam@work.test", other, "SAME_AS", "er", "keep")
+    verify.apply_verdicts(db)
+    assert db.execute(text("SELECT source_item_id, kind, detail->>'side' FROM edge_evidence WHERE edge_id = :e "
+                           "ORDER BY 1"), {"e": links[home]}).all() == [(records[sam], "name", "src"),
+                                                                        (records[home], "name", "dst")]
+    assert db.execute(text("SELECT props ? 'cited' FROM edges WHERE id = :e"), {"e": links[home]}).scalar() is False
+    assert db.execute(text("SELECT count(*) FROM edges WHERE id = :e"), {"e": links[school]}).scalar() == 0
+    assert [v for v in uncited_violations(db) if v.edge_id in links.values()] == []
