@@ -1,47 +1,58 @@
 """LightRAG answers from OUR graph, with no re-extraction and the same embedding model.
 
     uv run igneous export lightrag /tmp/igneous_kg.json
-    uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py /tmp/igneous_kg.json "Who mentioned UBS?"
+    uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py /tmp/igneous_kg.json "Who worked on <project>?"
 
 Loads the export with `insert_custom_kg`, then runs a hybrid query. Hosted calls are forbidden during load;
-ordinary queries use the hosted model (igneous.llm.complete) for keywords and answering. --context-only with
-explicit keywords forbids all hosted calls. Embeddings use the same local model as Igneous.
+ordinary queries use the hosted model (igneous.llm.complete) for keywords and answering, and each answer is cached
+(igneous.llm.cache_store), so the same question on the same export asks nothing again. --context-only with explicit
+keywords forbids all hosted calls. Embeddings use the same local model as Igneous.
 """
 import argparse
 import asyncio
+import hashlib
+import json
 import shutil
 import tempfile
 
 import numpy as np
 
 from igneous.config import settings
+from igneous.llm import cache_lookup, cache_store
 from igneous.llm import complete as model_complete
 from igneous.rag.embed import DIM, embed_texts
+
+CACHE = "lightrag-demo:v1:"  # + a digest of the model and the messages
 
 
 async def main(kg_path: str, question: str | None, *, load_only: bool = False,
                context_only: bool = False, keywords: list[str] | None = None):
-    import json
-
     from lightrag import LightRAG, QueryParam
     from lightrag.utils import EmbeddingFunc
 
     if context_only and not keywords:
         raise ValueError("context-only retrieval requires explicit keywords")
-    calls = {"llm": 0}
+    calls = {"llm": 0, "cached": 0}
     querying = False
 
     async def embed(texts: list[str]) -> np.ndarray:
         return np.array(embed_texts(texts))
 
     async def complete(prompt, system_prompt=None, history_messages=None, **kwargs) -> str:
-        calls["llm"] += 1
         if not querying or load_only or context_only:
+            calls["llm"] += 1
             raise RuntimeError("hosted calls are disabled during load and context-only retrieval")
         messages = ([{"role": "system", "content": system_prompt}] if system_prompt else [])
         messages.extend(history_messages or [])
         messages.append({"role": "user", "content": prompt})
-        return model_complete(messages, max_tokens=2000)
+        key = CACHE + hashlib.sha256(json.dumps([settings.llm_model, messages]).encode()).hexdigest()
+        if (cached := cache_lookup(key)) is not None:
+            calls["cached"] += 1
+            return cached["text"]
+        calls["llm"] += 1
+        answer = model_complete(messages, max_tokens=2000)
+        cache_store(key, {"text": answer})
+        return answer
 
     work = tempfile.mkdtemp(prefix="igneous-lightrag-")
     try:
@@ -66,7 +77,7 @@ async def main(kg_path: str, question: str | None, *, load_only: bool = False,
                 param.hl_keywords = ["project", "organization", "relationship"]
             answer = await rag.aquery(question, param=param)
             print(f"\nQ: {question}\n{'Context' if context_only else 'A'}: {answer}\n"
-                  f"(LLM calls during query: {calls['llm']})")
+                  f"(LLM calls during query: {calls['llm']}; answered from the cache: {calls['cached']})")
             if context_only and calls["llm"]:
                 raise RuntimeError("explicit-keyword context retrieval unexpectedly called the model")
         finally:

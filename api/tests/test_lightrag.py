@@ -114,7 +114,7 @@ def test_exports_projects_hierarchy_and_history_with_evidence(s, tmp_path):
         assert fact in said(kg)
     # Records are evidence: neither the message nor the group conversation is an entity.
     assert "Widget group" not in json.dumps(kg) and not any(e["entity_name"] == "record" for e in kg["entities"])
-    assert {c["file_path"] for c in kg["chunks"]} == {f"gmail/{sid}"}
+    assert {c["file_path"] for c in kg["chunks"]} == {f"gmail:{sid}"}
     assert "email archive" not in json.dumps(kg) and "email(s)" not in json.dumps(kg)
     assert export(s) == kg  # deterministic ordering, no cache writes
     out = tmp_path / "kg.json"
@@ -198,7 +198,7 @@ def test_limit_uses_newest_eligible_records_and_rejects_invalid_limits(s):
                                 year=year)
         edge(s, a, b, "INVOLVED_IN", item=items[year])
     kg = export(s, limit=1)
-    assert [c["file_path"] for c in kg["chunks"]] == [f"gmail/{items[2025]}"]
+    assert [c["file_path"] for c in kg["chunks"]] == [f"gmail:{items[2025]}"]
     assert said(kg) == "Sam Lee took part in Widget Tracker 2025."
     for invalid in (0, -1):
         with pytest.raises(ValueError, match="at least 1"):
@@ -219,7 +219,7 @@ def test_unindexed_profile_evidence_gets_read_only_export_chunks(s, monkeypatch)
     kg = export(s)
     assert_contract(kg)
     assert [(c["file_path"], c["content"]) for c in kg["chunks"]] == [
-        (f"linkedin/{profile}", "Your LinkedIn\nSam Lee: Engineer at Acme Corp")]  # as search would chunk it
+        (f"linkedin:{profile}", "Your LinkedIn\nSam Lee: Engineer at Acme Corp")]  # as search would chunk it
     assert "sam-lee-7f" not in json.dumps(kg)  # a record's external id (a handle here) never leaves
     assert said(kg) == "Sam Lee is a member of Acme Corp."
     assert s.execute(text("SELECT count(*) FROM chunks")).scalar() == before
@@ -256,7 +256,7 @@ def test_empty_opt_in_and_local_source_switch(s, monkeypatch):
     edge(s, a, b, "INVOLVED_IN", item=sid)
     assert not export(s)["chunks"]
     monkeypatch.setattr(llm.settings, "local_sources_model_enabled", True)
-    assert export(s)["chunks"][0]["file_path"] == f"fs/{sid}"
+    assert export(s)["chunks"][0]["file_path"] == f"fs:{sid}"
 
 
 def test_aliases_fold_but_same_named_project_and_org_stay_distinct(s):
@@ -355,7 +355,8 @@ def test_multiple_facts_for_one_pair_keep_both_facts_and_their_evidence(s):
     assert "Sam Lee worked at Example University." in rel["description"]
     assert "Sam Lee mentioned Example University." in rel["description"]
     evidence = next(c for c in kg["chunks"] if c["source_id"] == rel["source_id"])
-    assert f"Source: gmail/{sid}" in evidence["content"] and f"Source: gmail/{mentioned}" in evidence["content"]
+    assert f"Source: gmail:{sid}" in evidence["content"] and f"Source: gmail:{mentioned}" in evidence["content"]
+    assert set(evidence["file_path"].split(", ")) == {f"gmail:{sid}", f"gmail:{mentioned}"}
     assert "Sam Lee wrote about Project planning." in said(kg)
 
 
@@ -437,7 +438,8 @@ def test_lightrag_load_and_graph_retrieval_without_hosted_calls(s, tmp_path):
             assert "mentioned" in saved["description"] and "worked at" in saved["description"]
             assert saved["source_id"] != "UNKNOWN"
             cited = await rag.text_chunks.get_by_id(saved["source_id"])
-            assert f"gmail/{sid}" in cited["content"] and f"gmail/{mentioned}" in cited["content"]
+            assert f"gmail:{sid}" in cited["content"] and f"gmail:{mentioned}" in cited["content"]
+            assert set(cited["file_path"].split(", ")) == {f"gmail:{sid}", f"gmail:{mentioned}"}  # kept whole
             for question, keywords, wanted in [
                 ("Who worked on Widget Tracker?", ["Widget Tracker"], "Sam Lee took part in Widget Tracker"),
                 ("What is under Example University?", ["Example University"],

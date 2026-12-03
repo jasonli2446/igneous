@@ -21,8 +21,9 @@ makes no model call and changes nothing in the database.
 LightRAG sends what it loads to its model, so the export follows the rule every prompt follows (igneous/llm.py):
 text only from records in the opted-in sources (`allowed_sources`), each entity under the name `nameable` gives it
 (an introducer too), and no record's external id, which can be an address, a handle or a path: a chunk's `file_path`
-is its record's source and id. A fact with no record a model may read is left out, and so is one whose ends a prompt
-may not name.
+is its record's source and id ("email:412", the record `GET /items/412` reads; LightRAG keeps only what follows a
+path's last slash), and a bundle's lists its records'. A fact with no record a model may read is left out, and so is
+one whose ends a prompt may not name.
 
 LightRAG keeps one relationship per pair of entities, citing one chunk, so the facts about a pair share it: its
 description says each, and when they cite different records it cites a bundle of their excerpts. Namesakes are told
@@ -284,7 +285,7 @@ def export(s: Session, limit: int | None = None) -> dict:
     for key in sorted(facts):
         a, b, _t = key
         r = facts[key]
-        path = f"{r['source']}/{r['item']}"
+        path = f"{r['source']}:{r['item']}"
         chunks[r["source_id"]] = {"content": texts[r["source_id"]], "source_id": r["source_id"],
                                   "chunk_order_index": r["ord"], "file_path": path}
         intro = made_by.get(key)
@@ -302,7 +303,8 @@ def export(s: Session, limit: int | None = None) -> dict:
             source_id = refs[0]
         else:  # one chunk per relationship: a bundle of every record its facts cite, each with where it came from
             source_id = "igneous-evidence-" + hashlib.sha256("|".join(refs).encode()).hexdigest()[:20]
-            chunks[source_id] = {"source_id": source_id, "chunk_order_index": 0, "file_path": "igneous/evidence",
+            chunks[source_id] = {"source_id": source_id, "chunk_order_index": 0,
+                                 "file_path": ", ".join(chunks[ref]["file_path"] for ref in refs),
                                  "content": "\n\n".join(f"Source: {chunks[ref]['file_path']}\n{chunks[ref]['content']}"
                                                         for ref in refs)}
         relationships.append({"src_id": label[a], "tgt_id": label[b],
