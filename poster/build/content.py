@@ -33,13 +33,13 @@ LEAD_BODY = (
     "read-only, from 16 sources into one *knowledge graph* on your own computer: dots for people, chapters and "
     "records; lines for how they relate.")
 LEAD_QUESTION = (
-    "*Our question:* can it be built with nothing configured, while every inference stays traceable to its "
-    "records, open to correction, and gone when they go?")
+    "*Our question:* can it be built with nothing configured, while each link says how it is known, cites the "
+    "records behind it where it has them, and stays open to correction?")
 LEAD_WHY = (
     "*Why now:* assistants are adding \u201cpersonal context\u201d inside one company's apps. This map spans all "
     "your apps and stays yours.")
 
-HERO_HEAD = "One graph of a life, every line traceable to records"
+HERO_HEAD = "One graph of a life, every line marked by how it is known"
 
 S1_HEAD = "A chapter is a name your records keep using"
 S1_BODY = (
@@ -97,7 +97,7 @@ FOOT = [
      "Thymeflow (CIKM 2016) built a local knowledge base from email, calendar and contacts. Igneous adds inferred "
      "chapters, record-level retraction, an AI checker and access for AI assistants."),
     ("Who built what",
-     "Tara Girisaballa: foundation, evaluation · Jason Li: connectors · Joseph Falkenburg: graph construction · "
+     "Tara Girisaballa: foundation, evaluation · Jason Li: initial architecture, connectors, threads · Joseph Falkenburg: graph construction · "
      "Aadhav Bharadwaj: retrieval · Jessica Van Horne: explorer, Ask. A 17-stage pipeline, 15 tools for AI "
      "assistants; Python, PostgreSQL + pgvector, Next.js; 134 merged pull requests; 1,001 tests."),
 ]
