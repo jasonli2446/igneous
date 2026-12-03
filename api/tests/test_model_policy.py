@@ -390,6 +390,55 @@ def test_whole_corpus_tools_refuse_unless_every_source_is_opted_in(graph, monkey
         llm.require_whole_corpus(s)
 
 
+def test_ab_grader_reads_two_answers_blind_and_grades_them_again_from_the_cache(graph, monkeypatch, tmp_path):
+    """The blind A/B grader (eval/grade_ab.py) runs only when every source is opted in, and sends a gold question,
+    its reference and two answers without their citation markers, in an order drawn per question, never which config
+    wrote which. A verdict for the answer read first goes to the config shown first; the same answers are graded
+    again from the cache, and two answers with the same text are a tie, with no call."""
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "eval"))
+    import grade_ab
+
+    rows = [
+        {"config": "full", "id": "q001", "answerable": True, "answer": "Cindy Olson took it on.[c11]", "cited": []},
+        {"config": "baseline", "id": "q001", "answerable": True, "answer": "Nobody did [c12].", "cited": []},
+        {"config": "full", "id": "q066", "answerable": False, "answer": "The emails don't say.", "cited": []},
+        {"config": "baseline", "id": "q066", "answerable": False, "answer": "The emails don't say.", "cited": []},
+    ]
+    answers = tmp_path / "run-answers.jsonl"
+    answers.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    prompts: list[str] = []
+
+    def grader(messages, schema=None, **_options):
+        prompts.append("\n".join(str(m["content"]) for m in messages))
+        return ChatResult(json.dumps({"better": "1", "reason": "It answers."}), {"input_tokens": 0, "output_tokens": 0})
+
+    monkeypatch.setattr(llm, "chat", grader)
+    monkeypatch.setattr(llm.settings, "llm_enabled", True)
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    with pytest.raises(SystemExit, match="imessage"):
+        grade_ab.grade(answers, [("full", "baseline")])
+    assert prompts == []
+
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail,imessage,drive,fs")
+    monkeypatch.setattr(llm.settings, "local_sources_model_enabled", True)
+    report = grade_ab.grade(answers, [("full", "baseline")])
+    [prompt] = prompts
+    first = grade_ab.shown_first(0, "full", "baseline", "q001")
+    assert "Which Enron executive" in prompt and "Cindy Olson, Executive Vice President" in prompt
+    read_first = "Cindy Olson took it on." if first == "full" else "Nobody did."
+    assert f"Answer 1: {read_first}" in prompt and "[c1" not in prompt
+    assert "full" not in prompt.lower() and "baseline" not in prompt.lower()
+    verdicts = {v["id"]: v for v in report["verdicts"]}
+    assert verdicts["q001"]["better"] == first
+    assert verdicts["q066"]["better"] == "tie" and verdicts["q066"]["identical"]
+    assert report["summary"]["full:baseline"]["all"]["questions"] == 2
+
+    again = grade_ab.grade(answers, [("full", "baseline")])
+    assert len(prompts) == 1 and again["verdicts"] == report["verdicts"] and again["provenance"]["cached"] == 1
+
+
 def test_sources_page_says_what_a_model_may_read(test_db, monkeypatch):
     from fastapi.testclient import TestClient
 

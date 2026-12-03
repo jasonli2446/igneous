@@ -1,9 +1,9 @@
 {
   "date": "2026-12-03",
   "provenance": {
-    "commit": "5999d2f88b3e7a3a1c2dccb26a50a78d467b5334",
+    "commit": "35df7ace3a5c0e2a001257132364bdd6c5e287d7",
     "uncommitted_changes": false,
-    "database": "igneous_eval_poster",
+    "database": "igneous_eval_poster_eval",
     "corpus": {
       "source_items": {
         "email": 26259
@@ -12,6 +12,8 @@
       "embedded": 18516
     },
     "models": {
+      "answer": "us.anthropic.claude-sonnet-5-5",
+      "question_filters": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
       "embedding": "BAAI/bge-small-en-v1.5",
       "reranker": "Xenova/ms-marco-MiniLM-L-6-v2"
     },
@@ -25,7 +27,23 @@
         "email"
       ]
     },
-    "configs": {}
+    "configs": {
+      "full": {
+        "mode": "hybrid",
+        "use_graph": true,
+        "reranker": true
+      },
+      "graph": {
+        "mode": "hybrid",
+        "use_graph": true,
+        "reranker": false
+      },
+      "baseline": {
+        "mode": "dense",
+        "use_graph": false,
+        "reranker": false
+      }
+    }
   },
   "questions": {
     "answerable": 70,
@@ -44,18 +62,54 @@
   "evidence": {
     "full@16": {
       "evidence_recall": 0.914,
-      "p50_s": 1.08,
-      "p95_s": 1.96
+      "p50_s": 1.24,
+      "p95_s": 2.42
     },
     "graph@16": {
       "evidence_recall": 0.871,
-      "p50_s": 0.5,
-      "p95_s": 1.05
+      "p50_s": 0.46,
+      "p95_s": 1.08
     },
     "baseline": {
       "evidence_recall": 0.8,
-      "p50_s": 0.08,
-      "p95_s": 0.11
+      "p50_s": 0.07,
+      "p95_s": 0.1
     }
+  },
+  "full": {
+    "cited_gold": 0.857,
+    "cited_gold_multihop": 0.933,
+    "cited_gold_multihop-hard": 0.8,
+    "cited_gold_single": 0.84,
+    "abstention": 1.0,
+    "answerable_questions": 70,
+    "unanswerable_questions": 12,
+    "errors": 0,
+    "p50_s": 3.77,
+    "p95_s": 5.1
+  },
+  "graph": {
+    "cited_gold": 0.786,
+    "cited_gold_multihop": 0.867,
+    "cited_gold_multihop-hard": 0.6,
+    "cited_gold_single": 0.78,
+    "abstention": 1.0,
+    "answerable_questions": 70,
+    "unanswerable_questions": 12,
+    "errors": 0,
+    "p50_s": 2.0,
+    "p95_s": 3.07
+  },
+  "baseline": {
+    "cited_gold": 0.743,
+    "cited_gold_multihop": 0.933,
+    "cited_gold_multihop-hard": 0.0,
+    "cited_gold_single": 0.76,
+    "abstention": 1.0,
+    "answerable_questions": 70,
+    "unanswerable_questions": 12,
+    "errors": 0,
+    "p50_s": 1.77,
+    "p95_s": 2.68
   }
 }
