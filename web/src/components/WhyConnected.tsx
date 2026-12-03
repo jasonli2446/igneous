@@ -12,8 +12,11 @@ import { useSourceLabel } from "@/lib/sources";
 
 type Answer = "wrong" | "right" | "remove";
 
-/** One link: who and how, where it came from (the API says, in plain words), the verifier's reason when it has
- *  judged it, and the items it came from. An inferred link can be called wrong, one the verifier was unsure about
+/** Who checked a link the check kept, in words. */
+const CHECKED_BY = { evidence: "Settled by its records", model: "Checked by AI", user: "Confirmed by you" } as const;
+
+/** One link: who and how, where it came from (the API says, in plain words), who checked it and their reason, and
+ *  the items it came from. An inferred link can be called wrong, one the verifier was unsure about
  *  also right, and one you or an agent added (marked with who) removed. */
 function EdgeCard({ e, terms, onAnswer, busy }: { e: WhyEdge; terms: string[]; onAnswer: (e: WhyEdge, a: Answer) => void; busy: boolean }) {
   const by = addedBy(e.origin);
@@ -24,6 +27,9 @@ function EdgeCard({ e, terms, onAnswer, busy }: { e: WhyEdge; terms: string[]; o
           {e.src_name} <span className="font-normal text-muted">{relationLabel(e.type)}</span> {e.dst_name}
         </span>
         {e.verdict === "unsure" && <span className="shrink-0 rounded bg-hover px-1.5 py-px text-[10px] text-muted">To check</span>}
+        {e.verdict === "keep" && e.checked_by && !by && (
+          <span className="shrink-0 rounded bg-hover px-1.5 py-px text-[10px] text-muted">{CHECKED_BY[e.checked_by]}</span>
+        )}
         {by && (
           <span className="shrink-0 rounded bg-hover px-1.5 py-px text-[10px] text-muted">{by === "you" ? "Yours" : `Added by ${by}`}</span>
         )}

@@ -794,16 +794,21 @@ def _write_thread(w: Writer, row, members: list, facet_of: dict[int, str], alias
         if p not in real:
             continue  # a passing mention next to people who talk about it all the time
         is_part = p in participants or fallback
-        props = {"why": participants.get(p) or f"talked about it in {n} of its records", "items": n,
-                 "role": "participant" if is_part else "mentioned"}
-        if p in participants:
-            props["direct"] = True
+        if p in participants:  # a participant cites what makes them one: the chat's days, the events, the files
+            why, cited = participants[p]
+            props = {"why": why, "items": n, "role": "participant", "direct": True}
+            evidence = [(sid, "participant", {}) for sid in cited]
+        else:
+            props = {"why": f"talked about it in {n} of its records", "items": n,
+                     "role": "participant" if is_part else "mentioned"}
+            evidence = [(sid, "member", {}) for sid in ev or [] if sid]
         w.edge(p, tid, "INVOLVED_IN" if is_part else "RELATED_TO", props, confidence=0.8 if is_part else 0.5,
-               evidence=[(sid, "member", {}) for sid in ev or [] if sid])
-    for p, why in sorted(participants.items()):  # participants the mention rule didn't find (a quiet chat member)
+               evidence=evidence)
+    for p, (why, cited) in sorted(participants.items()):  # those the mention rule didn't find (a quiet chat member)
         if not s.execute(text("SELECT 1 FROM edges WHERE src = :p AND dst = :t AND type = 'INVOLVED_IN'"),
                          {"p": p, "t": tid}).first():
-            w.edge(p, tid, "INVOLVED_IN", {"why": why, "role": "participant", "direct": True}, confidence=0.8)
+            w.edge(p, tid, "INVOLVED_IN", {"why": why, "role": "participant", "direct": True}, confidence=0.8,
+                   evidence=[(sid, "participant", {}) for sid in cited])
     return tid
 
 
@@ -812,46 +817,75 @@ ON_FILES = {"owner": "owns its shared files", "writer": "edits its shared files"
             "shared": "shared its files with you", "commenter": "comments on its shared files"}
 
 
-def _participants(s: Session, item_ids: list[int]) -> dict[int, str]:
-    """{person: why} for the people who took part: members of the thread's main group chat (the group
-    conversation with the most of the thread's days, if it holds a real share of them), attendees of the thread's
-    events, and the people who own, edit, comment on or shared its Drive files (someone who may only read one isn't).
-    Canonical identities; you and services excluded."""
+PARTICIPANT_RECORDS = 6  # records a participant's link cites, the newest: as many as the verifier reads
+
+
+def _participants(s: Session, item_ids: list[int]) -> dict[int, tuple[str, list[int]]]:
+    """{person: (why, the records that show it)} for the people who took part: members of the thread's main group
+    chat (the group conversation with the most of the thread's days, if it holds a real share of them), attendees of
+    the thread's events, and the people who own, edit, comment on or shared its Drive files (someone who may only
+    read one isn't). A chat member's records are the thread's days of that chat they wrote in (any of its days, for a
+    member who only read); an attendee's, the events; someone on its files, those files. Newest first, at most
+    PARTICIPANT_RECORDS each. Canonical identities; you and services excluded."""
     chat = s.execute(text("""
         SELECT it.dst, count(*) AS days FROM nodes m JOIN edges it ON it.src = m.id AND it.type = 'IN_THREAD'
         JOIN nodes c ON c.id = it.dst AND COALESCE((c.props->>'group')::bool, false)
         WHERE m.source_item_id = ANY(:ids) AND m.type = 'Message'
         GROUP BY it.dst ORDER BY count(*) DESC, it.dst LIMIT 1"""), {"ids": item_ids}).first()
-    out: dict[int, str] = {}
+    whys: dict[int, str] = {}
+    cited: dict[int, list[int]] = defaultdict(list)
+    # A person who is no service and not you, as their identity head (`pn`), from the identity `x` names.
+    person = """LEFT JOIN canonical c ON c.node_id = {x} JOIN nodes pn ON pn.id = COALESCE(c.canonical_id, {x})
+                AND pn.type = 'Person' AND NOT COALESCE((pn.props->>'self')::bool, false)
+                AND COALESCE(pn.props->>'kind', '') <> 'service'"""
     if chat and chat.days >= max(3, 0.1 * len(item_ids)):
-        for p in s.execute(text("""
-            SELECT DISTINCT COALESCE(c.canonical_id, x.dst) FROM edges it JOIN edges x ON x.src = it.src AND x.type = 'RECEIVED'
-            LEFT JOIN canonical c ON c.node_id = x.dst JOIN nodes pn ON pn.id = COALESCE(c.canonical_id, x.dst)
-            WHERE it.dst = :chat AND it.type = 'IN_THREAD' AND pn.type = 'Person'
-              AND NOT COALESCE((pn.props->>'self')::bool, false) AND COALESCE(pn.props->>'kind', '') <> 'service'
-        """), {"chat": chat[0]}).scalars():
-            out[p] = f"in the group chat where it was planned ({chat.days} days)"
-    for p in s.execute(text("""
-        SELECT DISTINCT COALESCE(c.canonical_id, e.src) FROM nodes ev JOIN edges e ON e.dst = ev.id AND e.type = 'ATTENDED'
-        LEFT JOIN canonical c ON c.node_id = e.src JOIN nodes pn ON pn.id = COALESCE(c.canonical_id, e.src)
-        WHERE ev.type = 'Event' AND ev.source_item_id = ANY(:ids)
-          AND NOT COALESCE((pn.props->>'self')::bool, false) AND COALESCE(pn.props->>'kind', '') <> 'service'
-    """), {"ids": item_ids}).scalars():
-        out.setdefault(p, "attended its events")
+        days = s.execute(text("""
+            SELECT m.source_item_id FROM edges it JOIN nodes m ON m.id = it.src JOIN source_items si ON si.id = m.source_item_id
+            WHERE it.dst = :chat AND it.type = 'IN_THREAD' AND m.source_item_id = ANY(:ids)
+            ORDER BY si.occurred_at DESC, si.id DESC"""), {"chat": chat[0], "ids": item_ids}).scalars().all()
+        members = s.execute(text(f"""
+            SELECT DISTINCT pn.id FROM edges it JOIN edges x ON x.src = it.src AND x.type = 'RECEIVED'
+            {person.format(x="x.dst")}
+            WHERE it.dst = :chat AND it.type = 'IN_THREAD'"""), {"chat": chat[0]}).scalars().all()
+        wrote: dict[int, list[int]] = defaultdict(list)
+        for p, sid in s.execute(text(f"""
+                SELECT pn.id, m.source_item_id FROM edges it JOIN nodes m ON m.id = it.src JOIN source_items si ON si.id = m.source_item_id
+                JOIN edges x ON x.dst = m.id AND x.type = 'SENT' {person.format(x="x.src")}
+                WHERE it.dst = :chat AND it.type = 'IN_THREAD' AND m.source_item_id = ANY(:ids)
+                ORDER BY si.occurred_at DESC, si.id DESC"""), {"chat": chat[0], "ids": item_ids}):
+            if sid not in wrote[p]:
+                wrote[p].append(sid)
+        for p in members:
+            whys[p] = f"in the group chat where it was planned ({chat.days} days)"
+            cited[p] = (wrote.get(p) or days)[:PARTICIPANT_RECORDS]
+    for p, sid, _at in s.execute(text(f"""
+            SELECT DISTINCT pn.id, ev.source_item_id, si.occurred_at FROM nodes ev
+            JOIN edges e ON e.dst = ev.id AND e.type = 'ATTENDED' {person.format(x="e.src")}
+            JOIN source_items si ON si.id = ev.source_item_id
+            WHERE ev.type = 'Event' AND ev.source_item_id = ANY(:ids)
+            ORDER BY si.occurred_at DESC, ev.source_item_id DESC"""), {"ids": item_ids}).all():
+        if whys.setdefault(p, "attended its events") == "attended its events" and len(cited[p]) < PARTICIPANT_RECORDS:
+            cited[p].append(sid)
     roles, best = list(ON_FILES), {}
-    for p, role in s.execute(text("""
-        SELECT DISTINCT COALESCE(c.canonical_id, pn.id), f->>'role' FROM source_items si
+    files: dict[int, list[int]] = defaultdict(list)
+    for p, role, sid in s.execute(text("""
+        SELECT DISTINCT COALESCE(c.canonical_id, pn.id), f->>'role', si.id FROM source_items si
         CROSS JOIN LATERAL jsonb_array_elements(COALESCE(si.raw_meta->'people', '[]'::jsonb)) f
         JOIN nodes pn ON pn.type = 'Person' AND pn.key = f->>'email'
         LEFT JOIN canonical c ON c.node_id = pn.id JOIN nodes h ON h.id = COALESCE(c.canonical_id, pn.id)
         WHERE si.id = ANY(:ids) AND si.source = 'drive' AND f->>'role' = ANY(:roles)
           AND NOT COALESCE((h.props->>'self')::bool, false) AND COALESCE(h.props->>'kind', '') <> 'service'
+        ORDER BY si.id DESC
     """), {"ids": item_ids, "roles": roles}).all():
         if p not in best or roles.index(role) < roles.index(best[p]):
             best[p] = role
+        if sid not in files[p]:
+            files[p].append(sid)
     for p, role in best.items():
-        out.setdefault(p, ON_FILES[role])
-    return out
+        if p not in whys:
+            whys[p] = ON_FILES[role]
+            cited[p] = files[p][:PARTICIPANT_RECORDS]
+    return {p: (why, cited[p]) for p, why in whys.items()}
 
 
 def _candidate_from(row, members: list) -> dict:
