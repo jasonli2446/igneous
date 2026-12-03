@@ -50,7 +50,7 @@ from igneous.graph import dirty, identity
 
 log = logging.getLogger(__name__)
 
-VERSION = 1  # the agent's prompts, tools and briefing; a change makes earlier briefings stale
+VERSION = 2  # the agent's prompts, tools and briefing; a change makes earlier briefings stale
 
 
 @dataclass(frozen=True)
@@ -76,7 +76,7 @@ are joined into one graph of people, projects, trips, classes, organizations and
 The question names a person, a project, an organization or asks something: find what it is about, then gather what a
 briefing needs:
 - who is involved, and the part each plays;
-- what happened when;
+- what happened when, from its first record to its latest;
 - what is still open: promises not yet kept, decisions or answers pending, next steps.
 
 How to work:
@@ -85,14 +85,26 @@ How to work:
   `read_item` reads one; `search` finds passages by what they say; `commitments` lists promises found in a node's
   records; `timeline` gives dated activity; `correspondents` ranks someone's relationships; `topics` says what the
   user talks about with a person, lately and earlier; `me` says who the user is.
+- Read the subject through, from its first record to its latest. `open_node`'s `activity` says when its records begin
+  and end, and `sources` lists them newest first, a page at a time: page back with `offset` until `more` is false
+  (several pages in one turn), so the timeline starts where the subject starts. When no node holds it, `search` again
+  with the other words its records use (names, places, subjects, "RE:" and the subject line) until nothing new turns
+  up.
 - The briefing can cite only records you have seen text of: a search excerpt, a snippet among a node's records or in a
-  link's evidence, a promise, a record you read. Read the records behind each point you will make, and the most
-  important ones in full.
+  link's evidence, a promise, a record you read. Read the records behind each point you will make, and in full the
+  ones that carry the story: the first ones, plans, decisions, documents.
 - Call several tools in one turn when they don't depend on each other. You have {turns} turns and {tool_calls} tool
   calls in all; don't repeat a call.
 - A result's `withheld` counts records and names the user hasn't shared with you: never guess what they hold.
-- When you have enough, or nothing more turns up, stop calling tools and write short notes: the people and their
-  parts, the dated events and the open items, each with the item_ids that show it.
+- Before you stop, check two things, and keep going until both hold:
+  1. the subject is read through: `sources` paged until `more` was false, or, with no node for it, searches that turn
+     up nothing new;
+  2. each request, promise or question you would call open has been looked for its answer: list the user's exchanges
+     with the person it involves (`find` them, then `sources` on that person: newest first, so a reply comes before
+     what it answers), or `search` its subject with their `person_node_id`, and read the replies. An answered one is
+     part of the timeline, not open.
+  Then stop calling tools and write short notes: the people and their parts, the dated events and the open items, each
+  with the item_ids that show it.
 
 Today is {today}."""
 
@@ -224,12 +236,22 @@ def _short(found: Exploration) -> str | None:
             "before that; ask again for a complete one.")
 
 
+def _you() -> str | None:
+    """The user's name as a prompt may give it (llm.nameable), so the briefing can say "you"; None when no source says
+    who the user is, or no record the model may read names them."""
+    from igneous.db import read_only_session
+
+    with read_only_session() as s:
+        owner = identity.self_id(s)
+        return llm.nameable(s, [owner]).get(owner) if owner is not None else None
+
+
 def brief(question: str, step: Callable[[dict], None] = lambda _step: None, budget: Budget | None = None) -> dict:
     """Research `question` and write the briefing: {report, usage, incomplete}, `incomplete` saying why the research
     fell short (None when it didn't). `step` gets each trace step; `budget` is BUDGET unless given. Raises the
     providers' errors."""
     found = explore(question, step, budget)
-    written, usage = report.write(question, found.ledger, found.notes)
+    written, usage = report.write(question, found.ledger, found.notes, _you())
     step({"kind": "report", **written["checked"]})
     return {"report": written, "incomplete": _short(found), "usage": {
         "turns": found.turns, "tool_calls": found.tool_calls, "stopped": found.stopped,

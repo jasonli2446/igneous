@@ -86,6 +86,21 @@ def safe_meta(meta: dict | None) -> dict:
     return {k: v for k, v in (meta or {}).items() if k in SAFE_META}
 
 
+def sender(meta: dict | None) -> str | None:
+    """Who a record is from, as its own header says: an email's sender, an event's organizer, a code record's author.
+    The name the header gives, else its address or login; None when the header names no one (a file, a chat day,
+    whose text names each speaker)."""
+    for key in ("from", "organizer", "author"):
+        value = (meta or {}).get(key)
+        if isinstance(value, list):
+            value = value[0] if value else None
+        if isinstance(value, dict):
+            value = value.get("name") or value.get("email") or value.get("login")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 def snippet(body: str | None, n: int = 160) -> str:
     return " ".join((body or "").split())[:n]
 

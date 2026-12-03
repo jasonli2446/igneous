@@ -213,9 +213,13 @@ def test_automatic_extraction_requires_explicit_source_opt_in(monkeypatch):
         def __init__(self):
             self.calls = []
 
-        def execute(self, statement, params):
+        def execute(self, statement, params=None):
             self.calls.append((str(statement), params))
-            return type("Result", (), {"all": lambda self: []})()
+            return type("Result", (), {"all": lambda self: [],
+                                       "scalars": lambda self: type("Scalars", (), {"all": lambda self: []})()})()
+
+        def commit(self):
+            pass
 
     session = Session()
     messages = []
@@ -226,7 +230,7 @@ def test_automatic_extraction_requires_explicit_source_opt_in(monkeypatch):
 
     monkeypatch.setattr(llm.settings, "llm_sources", "ai_chats")
     assert extract.run(session) == 0
-    query, params = session.calls[0]
+    query, params = next(call for call in session.calls if "SELECT si.id" in call[0])
     assert "si.source = ANY(CAST(:sources AS text[]))" in query
     assert params["sources"] == ["ai_chats"]
 
@@ -551,13 +555,14 @@ def test_relationship_claims_require_verifiable_quotes_and_stay_derived():
     body = "I will send the draft by Friday. We decided to use Postgres."
     item = type("Item", (), {"id": 3, "node_id": 4, "occurred_at": datetime(2026, 1, 1)})()
     session = Session()
-    stats = store_claims(session, item, body, {
+    stats, keys = store_claims(session, item, body, {
         "commitments": [{"who": "sender", "what": "send the draft", "by_when": "Friday",
                            "quote": "I will send the draft by Friday."}],
         "decisions": [{"what": "use Postgres", "quote": "We decided to use Postgres."},
                       {"what": "unsupported", "quote": "not in body"}],
     }, "test-model")
     assert stats == {"commitments": 1, "decisions": 1, "dropped_claims": 1}
+    assert [k.split(":")[:2] for k in keys] == [["commitment", "3"], ["decision", "3"]]
     node_sql, node_params = session.calls[0]
     assert "'derived'" not in node_sql and node_params["props"].find('"derived": true') >= 0
     edge_sql, edge_params = session.calls[1]

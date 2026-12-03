@@ -267,10 +267,24 @@ def open_node(node_id: NodeId) -> dict:
                          "nearby": _briefs(s, d, [x["id"] for x in opened if x.get("nearby")])})
 
 
-def _record(card: dict) -> dict:
-    """An item card as a tool shows it (its text already checked readable)."""
-    return {"item_id": card["id"], "source": card["source"], "title": card.get("title"), "date": _day(card.get("date")),
-            "snippet": card.get("snippet")}
+def _senders(s: Session, ids: list[int]) -> dict[int, str]:
+    """Who each of the records `ids` is from, as its own header says (items.sender): part of the record's text, so
+    shown only with a record that may be read."""
+    from igneous.items import sender
+
+    if not ids:
+        return {}
+    rows = s.execute(text("SELECT id, raw_meta FROM source_items WHERE id = ANY(:i)"), {"i": sorted(set(ids))}).all()
+    return {i: who for i, meta in rows if (who := sender(meta))}
+
+
+def _records(d: "Disclosure", cards: list[dict]) -> list[dict]:
+    """Item cards as a tool shows them: each whose record may be read, with who it is from (`from`, when its header
+    says) and its snippet; the rest counted."""
+    kept = d.records(cards)
+    senders = _senders(d.s, [c["id"] for c in kept])
+    return [{"item_id": c["id"], "source": c["source"], "title": c.get("title"), "date": _day(c.get("date")),
+             "from": senders.get(c["id"]), "snippet": c.get("snippet")} for c in kept]
 
 
 def _introducer(d: "Disclosure", node_id: int, named: dict[int, str], key: str = "node_id") -> dict:
@@ -298,7 +312,7 @@ def _link(d: "Disclosure", e: dict) -> dict | None:
             **({"introducer": _introducer(d, by, named)} if by else {}),
             "made_by": e["extractor"], "origin": e.get("origin"), "stated": e.get("stated"), "how": e.get("how"),
             "checked": e.get("verdict"), "checked_by": CHECKED_BY.get(e.get("checked_by")), "reason": e.get("reason"),
-            "evidence": [_record(c) for c in d.records(e.get("evidence") or [])]}
+            "evidence": _records(d, e.get("evidence") or [])}
 
 
 @server.tool()
@@ -342,7 +356,7 @@ def why_connected(a: NodeId, b: NodeId) -> dict:
                          "b": {"node_id": r["b"]["id"], "name": d.name(r["b"]["id"])},
                          "messages_shared": r["messages"], "conversations_shared": r["conversation_count"],
                          "conversations": conversations, "events": events,
-                         "shared": [_record(c) for c in d.records(r.get("shared") or [])],
+                         "shared": _records(d, r.get("shared") or []),
                          "direct_links": direct, "path": path or None, "corrections": corrections})
 
 
@@ -398,13 +412,14 @@ def commitments(node_id: NodeId, status: Literal["open", "resolved", "all"] = "o
 def sources(node_id: NodeId, limit: Annotated[int, Field(ge=1, le=50)] = 10,
             offset: Annotated[int, Field(ge=0, le=10_000)] = 0) -> dict:
     """The records a node is made of, newest first (a person's messages with the user and the events they attended, a
-    project's emails, chats, files and events, a message's own record), with item_ids and a snippet. `read_item` reads
-    one in full; `offset` pages on while `more` is true."""
+    project's emails, chats, files and events, a message's own record), with item_ids, who each is from (`from`: an
+    email's sender, an event's organizer, as its header says; a chat day's text names each speaker) and a snippet.
+    `read_item` reads one in full; `offset` pages on while `more` is true."""
     from igneous.items import sources_of
 
     with _reading() as (s, d):
         r = sources_of(s, node_id, limit, offset, named={})
-        return d.report({"items": [_record(c) for c in d.records(r["items"])], "more": r["more"]})
+        return d.report({"items": _records(d, r["items"]), "more": r["more"]})
 
 
 @server.tool()
@@ -518,9 +533,10 @@ def _filters(d: "Disclosure", applied: dict) -> dict:
 def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_node_id: NodeId | None = None,
            include_browsing: bool = False, k: Annotated[int, Field(ge=1, le=20)] = 8) -> dict:
     """Keyword + semantic search over the records the user shares with you (email, texts, calendar, files, GitHub,
-    AI chats): passages best first, each with an item_id to cite and `matched`, how it was found: "lexical" when it
-    has the query's words, "dense" when its meaning is near the query's. Semantic search always returns its nearest
-    passages, so one matched only "dense" may not be about the query at all: read its excerpt before you cite it.
+    AI chats): passages best first, each with an item_id to cite, who its record is from (`from`, as its header says)
+    and `matched`, how it was found: "lexical" when it has the query's words, "dense" when its meaning is near the
+    query's. Semantic search always returns its nearest passages, so one matched only "dense" may not be about the
+    query at all: read its excerpt before you cite it.
     Filters the query states in plain words apply ("from Dana", "in my calendar", "in May 2025"). `person_node_id`
     keeps records that person sent or received; browsing and search history are left out unless `include_browsing`."""
     from dataclasses import replace
@@ -542,10 +558,12 @@ def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_no
                              "note": "The query asks for sources the user doesn't share with you."})
         f = replace(f, sources=tuple(sorted(within)))
         hits = d.records(hybrid(s, query, f, k=k), record=itemgetter("source_item_id", "source"))
+        senders = _senders(s, [h["source_item_id"] for h in hits])
         return d.report({"results": [{"item_id": h["source_item_id"], "chunk_id": h["chunk_id"], "node_id": h["node_id"],
                                       "source": h["source"], "title": h["title"],
                                       "date": when.record_day(h["occurred_at"], h["date_only"]),
-                                      "matched": h["matched"], "excerpt": h["text"][:600]} for h in hits],
+                                      "from": senders.get(h["source_item_id"]), "matched": h["matched"],
+                                      "excerpt": h["text"][:600]} for h in hits],
                          "filters": _filters(d, describe(s, f))})
 
 

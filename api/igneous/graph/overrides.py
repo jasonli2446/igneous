@@ -112,10 +112,18 @@ def load(s: Session, undone: bool = False) -> list[dict]:
         {'' if undone else 'WHERE undone_at IS NULL'} ORDER BY id""")).mappings()]
 
 
-def add(s: Session, op: str, node_keys: list[str], value: str | None = None, data: dict | None = None) -> int:
+def add(s: Session, op: str, node_keys: list[str], value: str | None = None, data: dict | None = None,
+        id_: int | None = None) -> int:
+    """Record one correction and return its id: `id_` when given and free (a correction taken out and put back keeps
+    the id it was undone by), else a new one."""
+    params = {"op": op, "k": node_keys, "v": value, "d": json.dumps(data) if data is not None else None}
+    if id_ is not None and s.execute(text("""
+            INSERT INTO overrides (id, op, node_keys, value, data) VALUES (:i, :op, :k, :v, CAST(:d AS jsonb))
+            ON CONFLICT (id) DO NOTHING RETURNING id"""), {**params, "i": id_}).scalar() is not None:
+        return id_
     return s.execute(text("""
         INSERT INTO overrides (op, node_keys, value, data) VALUES (:op, :k, :v, CAST(:d AS jsonb)) RETURNING id
-    """), {"op": op, "k": node_keys, "v": value, "d": json.dumps(data) if data is not None else None}).scalar_one()
+    """), params).scalar_one()
 
 
 def _ids(s: Session, keys) -> dict[str, int]:
@@ -273,8 +281,8 @@ def _reverse(s: Session, r: dict) -> None:
 
     data = r.get("data") or {}
     if r["op"] == "unlink" and data.get("user_link"):
-        for link in data.get("links", []):  # the facts it took out come back
-            add(s, link["op"], link["node_keys"], link["value"], link["data"])
+        for link in data.get("links", []):  # the facts it took out come back, each under its own id
+            add(s, link["op"], link["node_keys"], link["value"], link["data"], link.get("id"))
     elif r["op"] == "unlink":
         corrections.restore(s, r)
     elif r["op"] == "merge" and len(r["node_keys"]) == 2:

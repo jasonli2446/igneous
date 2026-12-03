@@ -128,6 +128,10 @@ def test_an_agents_fact_is_a_statement_taken_out_never_judged_wrong(db):
     client.delete(f"/overrides/{out['override_id']}")
     assert db.execute(text("SELECT extractor, props->>'why' FROM edges WHERE extractor LIKE 'agent:%'")).one() == (
         "agent:helper", "Pat planned it")
+    # Back under the id it was given (the one `remember` hands the agent), which still undoes it.
+    assert db.execute(text("SELECT id FROM overrides WHERE op = 'link'")).scalar() == theirs["override_id"]
+    assert client.delete(f"/overrides/{theirs['override_id']}").status_code == 200
+    assert db.execute(text("SELECT count(*) FROM edges WHERE extractor LIKE 'agent:%'")).scalar() == 0
 
 
 # --- The MCP write tools: only with writes on, checked first, and answering by the rule ---------------------------

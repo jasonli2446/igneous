@@ -182,7 +182,7 @@ def split(s: Session, a: int, b: int) -> dict:
     links = [dict(r) for r in s.execute(text("""
         DELETE FROM overrides WHERE op = 'link' AND value = 'SAME_AS' AND undone_at IS NULL
             AND node_keys @> CAST(:k AS text[]) AND cardinality(node_keys) = 2
-        RETURNING op, node_keys, value, data"""), {"k": keys}).mappings()]
+        RETURNING id, op, node_keys, value, data"""), {"k": keys}).mappings()]
     oid, _snapshots = _reject(s, {(*keys, "SAME_AS", "user"): {"src": a, "dst": b}},
                               "you said they are not the same person", {"links": links})
     return {"override_id": oid, "pairs": [(a, b)]}
@@ -190,8 +190,9 @@ def split(s: Session, a: int, b: int) -> dict:
 
 def remove_link(s: Session, edge_id: int) -> dict:
     """Record "take out this link": the facts behind link `edge_id`, one you or an agent added (its extractor, 'user'
-    or 'agent:<name>'), go, kept in an override 'unlink' (data.user_link) whose undo puts them back. Something new
-    only they named goes with them. Raises LookupError for no such link and ValueError for a link no one added."""
+    or 'agent:<name>'), go, kept in an override 'unlink' (data.user_link) whose undo puts them back, each under the id
+    it had (the one that undoes it, which `remember` gave the agent). Something new only they named goes with them.
+    Raises LookupError for no such link and ValueError for a link no one added."""
     from igneous.graph.derived import follow, merges
 
     edge = _edge(s, edge_id)
@@ -212,7 +213,7 @@ def remove_link(s: Session, edge_id: int) -> dict:
         s.execute(text("DELETE FROM overrides WHERE id = ANY(:i)"), {"i": [r["id"] for r in links]})
     oid = overrides.add(s, "unlink", sorted(ends) if edge["type"] == "SAME_AS" else [edge["b"], edge["a"]], edge["type"],
                         {"user_link": True,
-                         "links": [{k: r[k] for k in ("op", "node_keys", "value", "data")} for r in links]})
+                         "links": [{k: r[k] for k in ("id", "op", "node_keys", "value", "data")} for r in links]})
     return {"removed": edge_id, "override_id": oid, "pairs": [tuple(sorted((edge["src"], edge["dst"])))]}
 
 
@@ -318,9 +319,9 @@ def restore(s: Session, row: dict) -> list[int]:
                 WHERE ev.source_item_id IS NULL OR EXISTS (SELECT 1 FROM source_items WHERE id=ev.source_item_id)
                 ON CONFLICT DO NOTHING
             """), {"ev": json.dumps(ev)})
-    # A 'same person' link you added that "not the same person" took out comes back.
+    # A 'same person' link you added that "not the same person" took out comes back, under its own id.
     for link in data.get("links", []):
-        overrides.add(s, link["op"], link["node_keys"], link["value"], link["data"])
+        overrides.add(s, link["op"], link["node_keys"], link["value"], link["data"], link.get("id"))
     if any(e["type"] == "SAME_AS" for e in data.get("edges", [])) or any(
             v["type"] == "SAME_AS" for v in data.get("verdicts", [])):
         from igneous.graph.resolve import refresh_canonical

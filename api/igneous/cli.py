@@ -405,7 +405,7 @@ def pipeline(stage: list[StageName] = typer.Option(
                  None, help="run only this stage (repeatable); stages run in pipeline order, a run that reads your "
                             "sources starts with redact, and every run ends with corrections, which publishes. "
                             "Default: every stage except extract"),
-             extract: int = typer.Option(0, min=0, help="also read up to N newest messages with the model for "
+             extract: int = typer.Option(0, min=0, help="also read up to N newest conversations with the model for "
                                                         "people, topics and promises (costs money; 0 = skip)")):
     """Build the graph: read what is new in your sources, then recompute everything derived from it and publish it
     at once (Rebuild on the Sources page does the same, without extract, and the page shows this run as it shows a
@@ -415,8 +415,9 @@ def pipeline(stage: list[StageName] = typer.Option(
 
 @app.command()
 def extract(limit: int = typer.Option(200, min=1, help="max messages to read with the model this run")):
-    """Read the newest messages of opted-in sources with the model: people and organizations mentioned (MENTIONS),
-    topics (ABOUT), promises and decisions, each with the quoted span. Costs money."""
+    """Read the newest conversations of opted-in sources with the model (never marketing or notifications): people
+    and organizations mentioned (MENTIONS), topics (ABOUT), promises and decisions, each with the quoted span. Costs
+    money."""
     _run_stages(["extract"], limit)
 
 

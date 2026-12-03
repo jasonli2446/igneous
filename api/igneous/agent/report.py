@@ -1,9 +1,9 @@
 """The briefing: one schema-constrained model call over the evidence ledger, then every citation checked against it.
 
-The writer sees the question, the records the agent read (as much of each as one read gives the agent, PER_RECORD
-characters, under an id like [i123]), the
-people and things the tools named, and the agent's notes: all of it came through igneous/disclosure.py, so the prompt
-follows the rule every prompt follows. Each statement it writes cites record ids. `check` keeps a citation only when it
+The writer sees the question, the user's name (only as a prompt may give it, llm.nameable), the records the agent read
+(as much of each as one read gives the agent, PER_RECORD characters, under an id like [i123], with who each is from
+when its header says), the people and things the tools named, and the agent's notes: all of it came through
+igneous/disclosure.py, so the prompt follows the rule every prompt follows. Each statement it writes cites record ids. `check` keeps a citation only when it
 names a record the writer was shown, which is a record the agent read, and drops a statement left with none: every
 citation in a briefing is valid by construction, and nothing in it is uncited.
 """
@@ -16,7 +16,8 @@ WRITE_RETRIES = 1
 SHOWN = 120_000  # characters of records in all; records read after that are left out of the prompt, and uncitable
 
 SYSTEM = """You write a briefing for the person whose records these are, answering what they asked, from the records
-below and nothing else. Each record has an id like [i123].
+below and nothing else. Each record has an id like [i123], and says who it is from when its header names someone
+("from ..."); a chat's lines name their speakers.
 
 - summary: two to four sentences that answer the question.
 - people: who is involved and the part each plays, as the records show it. Give the node_id the list of people and
@@ -27,8 +28,10 @@ below and nothing else. Each record has an id like [i123].
   steps; who owes each and when it is due, when the records say.
 
 Every entry cites the ids of the records that show it, as numbers (cites: [123]). Leave out what no record shows, and
-add nothing from what you know otherwise. Call the person whose records these are "you". An empty section is better
-than a padded one."""
+add nothing from what you know otherwise. Say who wrote, said or did something only as its record shows it: a record
+that names no sender doesn't say who wrote it. Call the person whose records these are "you". These are the records
+the research read, not every record there is, so never write that the records don't show something. An empty section
+is better than a padded one."""
 
 CITES = {"type": "array", "items": {"type": "integer"}, "description": "ids of the records that show it"}
 NULLABLE = {"type": ["string", "null"]}
@@ -69,12 +72,14 @@ def shown(ledger: Ledger) -> list[Read]:
 
 
 def _record(read: Read) -> str:
-    head = ", ".join(x for x in (read.source, read.date) if x)
+    head = ", ".join(x for x in (read.source, read.date, f"from {read.sender}" if read.sender else None) if x)
     return f"[i{read.item_id}] ({head}) {read.title or ''}".rstrip() + "\n" + "\n...\n".join(read.texts)[:PER_RECORD]
 
 
-def prompt(question: str, records: list[Read], nodes: dict[int, dict], notes: str) -> str:
-    parts = [f"Question: {question}", "Records read:\n\n" + "\n\n---\n\n".join(_record(r) for r in records)]
+def prompt(question: str, records: list[Read], nodes: dict[int, dict], notes: str, you: str | None = None) -> str:
+    """The writer's prompt. `you` is the name of the person whose records these are, as a prompt may give it."""
+    parts = [f"Question: {question}"] + ([f'You ("you" in the briefing): {you}'] if you else []) + [
+        "Records read:\n\n" + "\n\n---\n\n".join(_record(r) for r in records)]
     if nodes:
         parts.append("People and things named:\n" + "\n".join(
             f"node_id {i}: {n['name']}" + (f" ({n['type']})" if n.get("type") else "") for i, n in nodes.items()))
@@ -132,14 +137,15 @@ def empty(read: int) -> dict:
             "checked": {"records_read": read, "records_cited": 0, **dict.fromkeys(COUNTS, 0)}}
 
 
-def write(question: str, ledger: Ledger, notes: str = "") -> tuple[dict, dict]:
+def write(question: str, ledger: Ledger, notes: str = "", you: str | None = None) -> tuple[dict, dict]:
     """The briefing for `question` from what the agent read, and the model's usage ({} when no model was called: with
-    no record read there is nothing to write from). Raises the providers' errors."""
+    no record read there is nothing to write from). `you` is the user's name, as a prompt may give it, or None.
+    Raises the providers' errors."""
     records = shown(ledger)
     if not records:
         return empty(len(ledger.items)), {}
-    raw, usage = llm.structured(SYSTEM, prompt(question, records, ledger.nodes, notes), SCHEMA, max_tokens=16000,
-                                effort="medium", timeout=WRITE_TIMEOUT, retries=WRITE_RETRIES)
+    raw, usage = llm.structured(SYSTEM, prompt(question, records, ledger.nodes, notes, you), SCHEMA,
+                                max_tokens=16000, effort="medium", timeout=WRITE_TIMEOUT, retries=WRITE_RETRIES)
     return check(raw, records, ledger.nodes, len(ledger.items)), usage
 
 

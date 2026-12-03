@@ -4,7 +4,7 @@ BASELINE_BOXES := lay-k skilling-j allen-p arnold-j delainey-d lavorato-j
 SCALE_BOXES := $(BASELINE_BOXES) kaminski-v kean-s dasovich-j beck-s
 
 IGN := cd api && uv run igneous
-# Messages to LLM-extract per run (needs AWS_BEARER_TOKEN_BEDROCK and IGNEOUS_LLM_SOURCES=email). EXTRACT=0 skips model calls.
+# Conversations to read with the model per run (needs a model key and IGNEOUS_LLM_SOURCES=email). EXTRACT=0 skips model calls.
 EXTRACT ?= 100
 
 # The synthetic persona's own database: never igneous or igneous_personal. CLEAN=1 replaces it.
