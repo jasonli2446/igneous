@@ -5,8 +5,26 @@ to ChatGPT or Gemini. Most of it belongs to no thread, which is what makes the t
 from datetime import date, timedelta
 
 from igneous.persona import work
-from igneous.persona.cast import FIRST_DAY, ICELAND, LAKESHORE, LAST_DAY, LISBON, ME, TERMS, at, days, p
-from igneous.persona.life import Life, PageVisit, Prompt, Task, TaskList
+from igneous.persona.cast import (
+    FALL_2024,
+    FALL_2025,
+    FIRST_DAY,
+    ICELAND,
+    LAKESHORE,
+    LAST_DAY,
+    LISBON,
+    ME,
+    MOVE_OUT,
+    TERMS,
+    THEO_LEAVES,
+    at,
+    days,
+    finals,
+    midterms,
+    p,
+    term,
+)
+from igneous.persona.life import Life, PageVisit, Prompt, Task, TaskList, turns
 
 BANK = ("Lakeshore Credit Union", "alerts@lakeshorecu.example.com")
 PARCEL = ("QuickParcel", "updates@quickparcel.example.com")
@@ -130,51 +148,402 @@ def apartment(life: Life) -> None:
              "forward mail to 8 Pier Rd, Pier Lofts #4\n")
 
 
+# When a line can be said: each takes the day.
+def anytime(_day: date) -> bool:
+    return True
+
+
+def in_term(day: date) -> bool:
+    return term(day) is not None
+
+
+def school_day(day: date) -> bool:
+    return day.weekday() < 5 and term(day) is not None
+
+
+def months(*which: int):
+    return lambda day: day.month in which
+
+
+def field_season(day: date) -> bool:  # Dana samples the lake and its creeks from April to November
+    return 4 <= day.month <= 11
+
+
+def settled_in(day: date) -> bool:  # a school day two weeks or more into a term, when its groups have formed
+    return school_day(day) and (day - term(day).start).days >= 14
+
+
+# The words of a shared apartment's small talk. A line of three words or more is said once (life.Talk), so what
+# recurs (groceries, dinner, the plants) comes back with something new to say. Each line comes with the replies that
+# fit it, and only when it can be said: in term time, in its season, by whoever it is about.
+STORES = ["the co-op", "the market", "the corner store", "the bodega on Linden", "the big grocery store",
+          "the Asian grocery", "the grocery store by campus"]
+GROCERY_ASKS = {"at {}, need anything?": anytime, "I'm at {} right now, list?": anytime,
+                "{} run, anything for you?": anytime, "stopping at {} on the way home, need anything?": anytime,
+                "heading to {} in 10, need anything?": anytime, "going to {} after class, want anything?": school_day}
+GROCERIES = ["eggs", "oat milk", "limes", "rice", "cilantro", "tortillas", "coffee", "bread", "spinach", "onions",
+             "garlic", "lemons", "yogurt", "tofu", "black beans", "bananas", "apples", "cheddar", "pasta",
+             "tomatoes", "avocados", "chicken thighs", "frozen dumplings", "hot sauce"]
+GOT_IT = ["got it", "on it", "👍", "ok!", "will do", "noted", "sure"]
+DISHES = ["arroz con pollo", "black bean soup", "veggie curry", "pozole", "shakshuka", "a frittata", "fried rice",
+          "lentil stew", "tacos", "pad thai", "mac and cheese", "chili", "dumplings", "pupusas", "pesto pasta",
+          "ramen", "enchiladas", "a stir fry", "risotto", "empanadas", "tamales", "gumbo", "paella", "chicken soup"]
+DISH_ASKS = ["I'm making {}, want some?", "{} tonight, there's extra", "making {} for dinner, you in?"]
+YES = ["always", "yes please", "obviously", "yes!!", "omg yes", "🙏", "in", "please"]
+OH = ["oh no", "nooo", "😬", "ugh", "🥲"]
+NICE = ["yay", "nice!!", "love that", "ooh", "🎉", "!!!", "amazing"]
+GREEN = [*NICE, "🌱"]
+# The plants: each line once, none contradicting another whatever their order, in its season.
+PLANT_NEWS = {"the pothos has a new leaf": (GREEN, anytime),
+              "the monstera has a new leaf, it's huge": (GREEN, anytime),
+              "the snake plant needs a bigger pot": (["there's one in the closet", "I'll get one saturday"], anytime),
+              "the fern looks thirsty, did anyone water it?": (["oops, on it", "watering it now"], anytime),
+              "the basil on the balcony got aphids": (OH, months(6, 7, 8, 9)),
+              "the mint is taking over the balcony": (["mojitos?", "let it"], months(6, 7, 8, 9)),
+              "the peace lily is flowering": (GREEN, anytime),
+              "the spider plant has babies, want one for your desk?": (["yes please", "obviously"], anytime),
+              "the cactus is flowering!!": (GREEN, months(4, 5, 6)),
+              "turned the rosemary, it was leaning toward the window": (["👍", "good call"], anytime),
+              "the tomato seedlings are up": (GREEN, months(4, 5)),
+              "the cilantro bolted again": (OH, months(6, 7, 8)),
+              "first tomato from the balcony!!": (GREEN, months(7, 8, 9)),
+              "brought the basil in, it's getting cold": (["good call", "👍"], months(10, 11)),
+              "the monstera is touching the ceiling": (["we need a taller apartment", "lol"], anytime),
+              "the pothos is taking over the bookshelf": (["let it", "lol"], anytime),
+              "the peace lily is drooping again": (["watering it now", "oops, my turn"], anytime),
+              "repotted the snake plant, it looks so happy": (GREEN, anytime),
+              "the fern is shedding everywhere": (["ugh", "it's so dramatic"], months(12, 1, 2)),
+              "the herbs on the windowsill made it through winter": (GREEN, months(3, 4))}
+SITES = ["the creek", "the north beach", "the marsh", "the outfall", "the boardwalk", "the river mouth", "the harbor"]
+RESULTS = {"came back clean": NICE, "were a little high": OH, "were way over": OH, "came back normal": NICE}
+# Why someone is home late: who can say it ("me", "dana" or "either") and when.
+REASONS = {"lab ran over": ("either", school_day), "study group": ("either", settled_in),
+           "office hours": ("either", school_day), "group project meeting": ("me", settled_in),
+           "library till close": ("either", school_day), "a review session": ("me", lambda day: finals(day)),
+           "a career fair": ("me", lambda day: school_day(day) and day.month in (2, 9, 10)),
+           "a seminar talk": ("dana", school_day), "the printer queue was a disaster": ("me", school_day),
+           "work thing": ("me", lambda day: work.shift(day) is not None),
+           "climbing after work": ("me", lambda day: day.weekday() == 1 and work.shift(day) is not None),
+           "the bus is late again": ("either", anytime), "a club meeting": ("either", school_day),
+           "dinner with Sofia": ("either", anytime),
+           "field day ran long": ("dana", lambda day: day.weekday() < 5 and field_season(day))}
+LATE_ASKS = ["home late tonight, {}", "won't be home till 10, {}"]
+LATE_OK = ["ok!", "👍", "noted", "see you later", "I'll leave the light on", "save you some dinner?"]
+SHOWS = ["something with boats", "the one about the lighthouse keeper", "a documentary", "the heist one",
+         "anything funny", "a horror movie, I dare you", "an old musical", "the cooking competition",
+         "a nature documentary", "the one with the talking dog", "a mystery", "the sequel we said we'd never watch",
+         "a romcom", "the animated one", "the courtroom drama"]
+CHORES = {"trash goes out tonight, your turn": ["on it", "ugh fine", "👍"],
+          "can you grab toilet paper on the way home": ["on it", "will do", "👍"],
+          "the smoke alarm is chirping again": ["I'll get a battery", "ugh"],
+          "dishwasher is clean if you want to unload": ["on it", "👍"],
+          "I mopped, don't walk in the kitchen": ["lol ok", "thank you!"],
+          "recycling is tomorrow morning": ["👍", "noted"],
+          "who left the stove on": ["oops, my bad", "not me!!"],
+          "the bathroom fan is making that noise again": ["ugh", "I'll tell Greg"],
+          "can we deep clean saturday": ["yes, after brunch", "deal"],
+          "I bought a new shower curtain": ["thank you!", "finally"],
+          "we're out of dish soap": ["I'll grab some", "on my list"],
+          "the fridge door was open all afternoon": ["oops, my bad", "not me!!"],
+          "your laundry is in the dryer": ["thank you!", "oops, getting it"],
+          "can you move your bike out of the hall": ["sorry! moving it", "on it"],
+          "the sink is clogged again": ["ugh, I'll get the plunger", "I'll tell Greg"],
+          "I defrosted the freezer": ["thank you!!", "hero"],
+          "we need lightbulbs for the hallway": ["I'll grab some", "on my list"],
+          "the mailbox key is on the hook": ["👍", "got it"],
+          "someone keeps parking in our spot": ["ugh", "leave a note?"],
+          "I fixed the wobbly table": ["hero", "thank you!!"],
+          "the bathroom window won't close": ["I'll tell Greg", "ugh"],
+          "we're out of coffee filters": ["I'll grab some", "emergency"],
+          "I took out the compost": ["thank you!", "🙏"],
+          "paid the internet bill, you owe me $30": ["sending now", "on it"],
+          "the radiator is clanking again": ["ugh", "it does that"]}
+PARCELS = ["it's a lamp", "it's books", "it's my new hiking boots", "it's a rug", "it's my sister's birthday present",
+           "it's plant pots", "it's a printer", "it's yarn, don't judge", "it's a kettle", "it's my lab goggles",
+           "it's a frame for the poster", "it's a desk chair", "it's a rain jacket", "it's seeds", "it's a tent"]
+SIGN = ["sure", "will do", "👍", "ok!", "got it", "I'll be home"]
+# Plans for the weekend (made Wednesday to Friday): the replies, when, and whether only housemates make them.
+OUTINGS = {"farmers market saturday morning?": (YES, months(5, 6, 7, 8, 9, 10), False),
+           "brunch sunday? the place with the waffles": (YES, anytime, False),
+           "want to walk the pier after dinner?": (YES, months(5, 6, 7, 8, 9), True),
+           "beach day if it stays warm?": (YES, months(6, 7, 8), False),
+           "thrift store run saturday?": (YES, anytime, False),
+           "game night at Sofia's friday": (YES, anytime, False),
+           "should we have people over saturday?": (YES, anytime, True),
+           "bike ride to the lighthouse sunday?": (YES, months(4, 5, 6, 7, 8, 9, 10), False),
+           "pottery class has two spots saturday": (YES, anytime, False),
+           "let's make dumplings sunday": (YES, anytime, True),
+           "hike at the bluffs saturday?": (YES, months(4, 5, 6, 7, 8, 9, 10, 11), False),
+           "night market is back this weekend": (YES, months(5, 6, 7, 8, 9), False),
+           "museum is free on sunday": (YES, anytime, False),
+           "picnic in the park saturday?": (YES, months(5, 6, 7, 8, 9), False),
+           "let's finally hang the shelves this weekend": (["yes, I'll find the drill", "deal"], anytime, True),
+           "karaoke friday? the union has a night": (YES, in_term, False)}
+# School: who says it, the replies, when.
+STUDY = {"I have a midterm tomorrow, wish me luck": ("either", ["good luck!!", "you got this", "🍀"], midterms),
+         "pulling a late one at the library": ("either", ["bring snacks", "🫡", "good luck"], in_term),
+         "my lab report is due at midnight": ("me", ["you got this", "🫡"],
+                                              lambda day: term(day) in (FALL_2024, FALL_2025)),
+         "finished my problem set!!": ("me", NICE, in_term),
+         "I think I bombed that quiz": ("either", ["I'm sure it was fine", "🫂"], in_term),
+         "final exam is at 8am, why": ("either", ["who schedules that", "😭", "good luck!!"], finals),
+         "my group finally met": ("me", ["finally", "🎉"], in_term),
+         "office hours were packed today": ("me", ["everyone's stressed", "rip"], school_day),
+         "I got an A on the paper!!": ("either", NICE, in_term),
+         "reading for three classes tonight": ("me", ["🫂", "tea?"], in_term),
+         "my professor cancelled class 🙌": ("either", ["free afternoon!", "🙌"], school_day),
+         "presentation went fine!": ("either", NICE, in_term),
+         "statistics is melting my brain": ("me", ["you'll get it", "🫂"], lambda day: term(day) == FALL_2024),
+         "writing my essay in the kitchen if you need me": ("me", ["I'll be quiet", "👍"], in_term),
+         "exam room changed last minute": ("either", ["ugh", "classic"], lambda day: midterms(day) or finals(day))}
+DANA_NEWS = {"my advisor liked my thesis outline": (NICE, lambda day: day.year == 2025),
+             "field station had a snake today": (["nope", "😳"], months(5, 6, 7, 8, 9)),
+             "I adopted another plant, sorry": (["we're out of windowsill", "lol"], lambda day: day < MOVE_OUT),
+             "my sister is visiting next weekend": (["yay", "I'll clean the bathroom"], anytime),
+             "the lab freezer died, we lost samples": (OH, anytime),
+             "I'm presenting at lab meeting friday": (["you'll be great", "good luck!!"],
+                                                      lambda day: day.weekday() < 3 and in_term(day)),
+             "found a loon nest on the transect": (["!!!", "pics?"], months(5, 6, 7)),
+             "my waders have a hole": (["oh no", "duct tape?"], field_season),
+             "seminar speaker was amazing today": (["what about?", "nice!!"], school_day),
+             "the van broke down at the marsh": (["oh no", "are you ok??"], field_season),
+             "my map made it into the city report": (NICE, anytime),
+             "I'm TAing the intro lab next semester": (NICE, lambda day: d(2025, 9, 1) <= day <= d(2025, 12, 1))}
+# Once they live apart: the reply, and the days after the move it can be said on (from, until).
+CATCH_UPS = {"how's work going?": ("busy but good", 14, 400), "coffee this weekend?": ("yes!", 7, 400),
+             "saw your plants made it": ("barely, they hated the move", 3, 60),
+             "I miss our kitchen": ("me too", 10, 400), "dinner at the market thursday?": ("yes please", 14, 400),
+             "Greg says your mail still goes to Linden": ("oops, I'll forward it", 7, 90),
+             "found your scarf in my boxes": ("I looked everywhere for it", 3, 60),
+             "I walked past Linden today, felt weird": ("the end of an era", 14, 400),
+             "how's the commute?": ("12 minutes", 7, 400),
+             "do you still have my cast iron pan?": ("it's on my stove, sorry", 7, 120)}
+# At most once in this many days, so the plants or the groceries never crowd out the rest.
+HOME_EVERY = {"groceries": 5, "dinner": 4, "plants": 16, "samples": 12, "late": 5, "movie": 9, "chores": 5,
+              "parcel": 12, "outing": 6, "study": 6, "news": 12}
+APART_EVERY = {"catch_up": 10, "news": 20, "samples": 20, "outing": 20}
+
+
 def roommate_chat(life: Life) -> None:
+    """Mira and Dana's texts: what happened, on its day (moving in, the heater, the lease, birthdays, two job offers,
+    graduation, moving out), and between those days the small talk of a shared apartment, never the same twice."""
     dana = p("dana")
     life.space("dm-dana", "", [ME, dana])
-    rng = life.rng("dm-dana")
-    banks = [
-        [(dana, "groceries? I'm at the market"), (ME, "eggs, oat milk, limes"), (dana, "got it")],
-        [(ME, "rent is due friday, I paid my half"), (dana, "doing mine tonight")],
-        [(dana, "the plants are thriving"), (ME, "the basil is out of control")],
-        [(ME, "home late, work thing"), (dana, "leftovers in the fridge")],
-        [(dana, "movie night?"), (ME, "yes! your pick"), (dana, "something with boats, for you")],
-        [(dana, "my water samples came back clean"), (ME, "yay for the creek")],
-        [(ME, "did you take my umbrella"), (dana, "...yes. sorry"), (ME, "lol")],
-        [(dana, "interview with Great Lakes Water Trust went well!"), (ME, "!!! tell me everything")],
-        [(ME, "landlord says the heater guy comes wednesday"), (dana, "finally")],
-        [(dana, "climbing tonight?"), (ME, "yes, 7 at Boulder Barn")],
-        [(ME, "I'm making arroz con pollo, want some?"), (dana, "always")],
-        [(dana, "can you sign for my package"), (ME, "got it, it's on your bed")],
-        [(ME, "presentation went fine!"), (dana, "told you"), (ME, "🥲")],
-        [(dana, "dishes?"), (ME, "doing them now I swear")],
-    ]
+    rng, talk = life.rng("dm-dana"), life.talk("dm-dana")
+    dated = {
+        d(2024, 8, 19): ("16:10", [(dana, "keys are under the mat, I'm at the field station till 5"),
+                                   (ME, "perfect, the movers come at 3")]),
+        d(2024, 8, 24): ("11:20", [(ME, "where do you want the couch?"),
+                                   (dana, "under the window, the plants get the corner")]),
+        d(2024, 10, 4): ("21:05", [(dana, "waders are in my trunk for tomorrow"), (ME, "coffee at 7:20 then")]),
+        d(2024, 11, 3): ("21:40", [(ME, "the heater just died, it's freezing in here"), (dana, "noooo"),
+                                   (ME, "I'll email Greg first thing tomorrow")]),
+        d(2024, 11, 4): ("11:30", [(ME, "landlord says the heater guy comes wednesday"), (dana, "finally")]),
+        d(2024, 11, 6): ("15:40", [(dana, "heat's back!! the technician just left"), (ME, "🥲 thank you")]),
+        d(2025, 3, 2): ("19:20", [(ME, "movie night? the space one Theo recommended"),
+                                  (dana, "yes!! I'll make popcorn")]),
+        d(2025, 4, 2): ("10:30", [(ME, "Greg wants $1,480 a month to renew"),
+                                  (dana, "still cheaper than anything near campus"), (ME, "renew?"),
+                                  (dana, "renew. I'll write him tomorrow")]),
+        d(2025, 4, 9): ("18:10", [(dana, "signed the renewal, your turn"), (ME, "signed! one more year of basil")]),
+        d(2025, 4, 14): ("08:05", [(dana, "happy birthday!! cake in the fridge, don't look"), (ME, "🥹")]),
+        d(2025, 5, 6): ("16:40", [(ME, "poster session went great, a robotics company asked about our model"),
+                                  (dana, "told you!!")]),
+        d(2026, 3, 4): ("17:15", [(dana, "interview with Great Lakes Water Trust went well!"),
+                                  (ME, "!!! tell me everything")]),
+        d(2026, 3, 9): ("15:30", [(ME, "I got the full-time offer!!"), (dana, "!!!!! I knew it")]),
+        d(2026, 3, 19): ("12:45", [(dana, "Great Lakes Water Trust offered me the field tech job!!"),
+                                   (ME, "DANA. celebrating tonight")]),
+        d(2026, 4, 14): ("07:50", [(dana, "happy 22nd!! dinner's on me tonight"), (ME, "🥹🥹")]),
+        d(2026, 5, 16): ("19:30", [(dana, "we're graduates!!"), (ME, "best day, best people")]),
+        d(2026, 7, 30): ("22:10", [(ME, "last night at Linden 😭"), (dana, "last arroz con pollo, I'm making it")]),
+        d(2026, 7, 31): ("11:05", [(dana, "walkthrough done, Greg says we get the whole deposit back"), (ME, "🙌")]),
+        d(2026, 8, 3): ("20:30", [(dana, "how's the studio?"), (ME, "tiny, but I can see the lake from bed")]),
+    }
+    for day, (hhmm, lines) in dated.items():
+        life.chat("dm-dana", at(day, hhmm), lines)
+
+    def either() -> list:
+        return talk.rng.sample([ME, dana], 2)
+
+    def by(first, who: str) -> bool:  # whether `first` may say a line `who` ("me", "dana", "either") says
+        return who == "either" or (first == ME) == (who == "me")
+
+    def rent(day):  # near a month's end: $1,420 a month, $1,480 from the renewal (August 2025); one message a month
+        if day.day < 26 or day >= MOVE_OUT - timedelta(days=5):
+            return None
+        due = (day.replace(day=1) + timedelta(days=32)).replace(day=1)
+        half = 740 if due >= d(2025, 8, 1) else 710
+        said = talk.pick([[f"rent for {due:%B} is in, ${half}", f"paid my ${half} for {due:%B}",
+                           f"{due:%B} rent sent, ${half}"][due.month % 3]])
+        return said and turns(*either(), [said, talk.rng.choice(["same", "done!", "👍", "sent mine"])])
+
+    def groceries(day):
+        said = talk.pick([ask.format(store) for store in STORES for ask, when in GROCERY_ASKS.items() if when(day)])
+        a, b, c = talk.rng.sample(GROCERIES, 3)
+        return said and turns(*either(), [said, f"{a}, {b} and {c}", talk.rng.choice(GOT_IT)])
+
+    def dinner(_day):
+        said = talk.pick([ask.format(dish) for dish in DISHES for ask in DISH_ASKS])
+        return said and turns(*either(), [said, talk.rng.choice(YES)])
+
+    def plants(day):
+        said = talk.pick([line for line, (_replies, when) in PLANT_NEWS.items() if when(day)])
+        return said and turns(*either(), [said, talk.rng.choice(PLANT_NEWS[said][0])])
+
+    def samples(day):
+        results = {f"my water samples from {site} {what}": replies for site in SITES
+                   for what, replies in RESULTS.items()}
+        said = talk.pick(results) if field_season(day) else None
+        return said and turns(dana, ME, [said, talk.rng.choice(results[said])])
+
+    def late(day):
+        first, second = either()
+        said = talk.pick([ask.format(why) for why, (who, when) in REASONS.items() if by(first, who) and when(day)
+                          for ask in LATE_ASKS])
+        return said and turns(first, second, [said, talk.rng.choice(LATE_OK)])
+
+    def movie(_day):
+        said = talk.pick([f"movie night? {show}" for show in SHOWS])
+        return said and turns(*either(), [said, talk.rng.choice(YES)])
+
+    def chores(_day):
+        said = talk.pick(CHORES)
+        return said and turns(*either(), [said, talk.rng.choice(CHORES[said])])
+
+    def parcel(_day):
+        said = talk.pick([f"can you sign for my package? {what}" for what in PARCELS])
+        return said and turns(*either(), [said, talk.rng.choice(SIGN)])
+
+    def outing(day):
+        home = day < MOVE_OUT
+        said = talk.pick([line for line, (_replies, when, shared) in OUTINGS.items()
+                          if when(day) and (home or not shared)]) if day.weekday() in (2, 3, 4) else None
+        return said and turns(*either(), [said, talk.rng.choice(OUTINGS[said][0])])
+
+    def study(day):
+        first, second = either()
+        said = talk.pick([line for line, (who, _replies, when) in STUDY.items() if by(first, who) and when(day)])
+        return said and turns(first, second, [said, talk.rng.choice(STUDY[said][1])])
+
+    def news(day):
+        said = talk.pick([line for line, (_replies, when) in DANA_NEWS.items() if when(day)])
+        return said and turns(dana, ME, [said, talk.rng.choice(DANA_NEWS[said][0])])
+
+    def catch_up(day):
+        since = (day - MOVE_OUT).days
+        said = talk.pick([line for line, (_reply, first, last) in CATCH_UPS.items() if first <= since <= last])
+        return said and turns(*either(), [said, CATCH_UPS[said][0]])
+
+    home = [rent, groceries, groceries, dinner, dinner, plants, samples, late, movie, chores, chores, parcel, outing,
+            study, news]
+    apart = [catch_up, news, samples, outing]
     for day in days(FIRST_DAY, LAST_DAY):
-        if away(day) or (day > d(2026, 7, 31) and rng.random() < 0.6) or rng.random() > 0.62:
+        if day in dated or away(day) or rng.random() > (0.5 if day < MOVE_OUT else 0.25):
             continue
-        life.chat("dm-dana", at(day, f"{rng.randint(9, 22):02d}:{rng.randint(0, 59):02d}"), rng.choice(banks))
+        lines = (talk.one(day, home, HOME_EVERY) if day < MOVE_OUT else talk.one(day, apart, APART_EVERY))
+        if lines:
+            life.chat("dm-dana", at(day, f"{rng.randint(9, 21):02d}:{rng.randint(0, 59):02d}"), lines)
+
+
+WALLS = ["the cave", "the slab", "the overhang", "the prow", "the arete", "the comp wall"]
+COLORS = ["purple", "orange", "teal", "black", "white", "pink", "yellow", "green", "blue", "red"]
+HOLDS = ["heel hooks", "crimps", "slopers", "pinches", "one big dyno", "toe hooks", "mantles", "underclings"]
+SESSION_ASKS = ["barn tonight at {}?", "climbing at {}?", "anyone at the barn at {}?", "{} at the barn, who's in?",
+                "who's climbing tonight? I'll be there at {}", "heading to the barn at {}, come"]
+RESTS = {"skin is gone, rest day": (["rest up", "😢"], anytime),
+         "my forearms are fried, sitting tonight out": (["rest up", "😢"], anytime),
+         "rolled my ankle on the slab, resting": (["feel better", "oh no"], anytime),
+         "finger is taped, skipping tonight": (["feel better", "rest up"], anytime),
+         "too many deadlines, next week": (["noooo", "next week then"], in_term),
+         "shoulder is cranky, rest day": (["feel better", "rest up"], anytime),
+         "sick, don't come near me": (["feel better", "😢"], anytime),
+         "I have a lab till 9, go without me": (["noooo", "next time"], school_day)}
+GYM_NEWS = {"anyone want to split a 10-punch pass": ["me!", "yes"],
+            "the barn raised day passes to $22": ["ugh", "noooo", "rip"],
+            "new chalk buckets by the cave": ["finally", "nice"],
+            "yoga for climbers is back on sundays": ["👀", "I'm in"],
+            "the barn is closed monday": ["noted", "👍"],
+            "they replaced the slab mats finally": ["about time", "finally"],
+            "route setting clinic next week, free": ["👀", "signing up"],
+            "lost a brush by the cave, black handle": ["I'll look for it", "check the lost and found"],
+            "the fan in the back works now": ["finally", "🙏"]}
+CLIMB_YES = ["in", "yes", "omw", "maybe", "yes!!", "next time", "👍", "can't tonight"]
+CLIMB_WOW = ["I'm scared", "😳", "on it", "say less", "trying it tonight", "nope", "👀"]
+CLIMB_YAY = ["LET'S GO", "🎉", "huge", "!!!", "proud", "beast"]
+CLIMB_EVERY = {"new_set": 14, "sent": 10, "rest": 21, "gym": 21}
 
 
 def climbing(life: Life) -> None:
-    """The climbing club: a chat with Sofia, Theo and Rafael, the club's list mail, and evenings at the gym."""
+    """The climbing club: a chat with Sofia, Theo and Rafael, the club's list mail, and evenings at the gym. What
+    happened is said on its day (the comps, the outdoor trips, Theo's last night before Chicago, his visit); the rest is
+    the gym's small talk, never the same twice. After Theo moves, he climbs with them only on his visit."""
     sofia, theo, rafael = p("sofia"), p("theo"), p("rafael")
     life.space("climbing", "Lakeshore climbing", [ME, sofia, theo, rafael])
-    rng = life.rng("climbing")
-    banks = [
-        [(sofia, "Boulder Barn tonight at 7?"), (ME, "yes"), (theo, "I'll be there by 7:30")],
-        [(theo, "new set on the cave wall, there's a purple V4 that's all heel hooks"), (ME, "I'm scared")],
-        [(sofia, "club comp is Saturday, sign up by Thursday"), (rafael, "signed up"), (ME, "me too")],
-        [(ME, "finally sent the orange V3!!"), (sofia, "LET'S GO")],
-        [(theo, "anyone want to split a 10-punch pass"), (ME, "me")],
-        [(rafael, "skin is gone, rest day"), (sofia, "tape and come anyway")],
-        [(sofia, "outdoor trip to the ledges in october?"), (theo, "if it's dry"), (ME, "yes please")],
-    ]
+    rng, talk = life.rng("climbing"), life.talk("climbing")
+    dated = {
+        d(2024, 9, 3): ("12:40", [(sofia, "fall kickoff at the barn tonight, belay checks at 7"), (ME, "yes"),
+                                  (theo, "I'll be there by 7:30")]),
+        d(2024, 9, 21): ("15:10", [(sofia, "outdoor trip to the ledges in october?"), (theo, "if it's dry"),
+                                   (ME, "yes please")]),
+        d(2024, 10, 15): ("13:30", [(sofia, "club comp is Saturday, sign up by Thursday"), (rafael, "signed up"),
+                                    (ME, "me too")]),
+        d(2024, 10, 19): ("17:20", [(ME, "comp results are up, Sofia got second!!"), (theo, "SOFIA"),
+                                    (rafael, "👑")]),
+        d(2025, 3, 25): ("12:15", [(sofia, "spring comp in two weeks, who's in"), (rafael, "in"), (theo, "in"),
+                                   (ME, "only if there's a slab round")]),
+        d(2025, 7, 1): ("17:05", [(theo, "last session before Chicago, tonight?"), (ME, "wouldn't miss it"),
+                                  (sofia, "bringing a cake to the barn")]),
+        d(2025, 9, 16): ("13:05", [(theo, "Chicago gyms are so crowded, I miss the barn"), (sofia, "come back!!")]),
+        d(2025, 10, 4): ("16:30", [(sofia, "ledges trip saturday the 11th, forecast is dry"), (rafael, "I'll drive"),
+                                   (ME, "bringing the crash pad")]),
+        d(2025, 10, 18): ("14:20", [(theo, "back at the barn for one day!!"), (ME, "THEO"),
+                                    (sofia, "we'll be there at 2")]),
+        d(2026, 4, 11): ("15:45", [(ME, "Sofia defended her thesis yesterday, climbing to celebrate?"),
+                                   (rafael, "obviously"), (sofia, "first round is on me")]),
+        d(2026, 5, 9): ("13:10", [(sofia, "last climb before graduation, saturday?"), (rafael, "yes"),
+                                  (ME, "I'll bring the chalk bag Theo left here")]),
+    }
+    for day, (hhmm, lines) in dated.items():
+        life.chat("climbing", at(day, hhmm), lines)
+
+    def climbers(day) -> list:
+        return [ME, sofia, rafael] + ([theo] if day < THEO_LEAVES else [])
+
+    def session(day):
+        said = talk.pick([ask.format(t) for t in ("6", "6:30", "7", "7:30", "8") for ask in SESSION_ASKS])
+        a, b, c = talk.rng.sample(climbers(day), 3)
+        return said and [(a, said), (b, talk.rng.choice(CLIMB_YES)), (c, talk.rng.choice(CLIMB_YES))]
+
+    def new_set(day):
+        said = talk.pick([f"new set on {wall}, there's {'an' if color[0] in 'aeiou' else 'a'} {color} V{grade} "
+                          f"that's all {holds}" for wall in WALLS for color in COLORS for grade in range(2, 7)
+                          for holds in HOLDS])
+        a, b = talk.rng.sample(climbers(day), 2)
+        return said and [(a, said), (b, talk.rng.choice(CLIMB_WOW))]
+
+    def sent(day):
+        said = talk.pick([f"finally sent the {color} V{grade}!!" for color in COLORS for grade in range(2, 7)])
+        a, b = talk.rng.sample(climbers(day), 2)
+        return said and [(a, said), (b, talk.rng.choice(CLIMB_YAY))]
+
+    def rest(day):
+        said = talk.pick([line for line, (_replies, when) in RESTS.items() if when(day)])
+        a, b = talk.rng.sample(climbers(day), 2)
+        return said and [(a, said), (b, talk.rng.choice(RESTS[said][0]))]
+
+    def gym(day):
+        said = talk.pick(GYM_NEWS)
+        a, b = talk.rng.sample(climbers(day), 2)
+        return said and [(a, said), (b, talk.rng.choice(GYM_NEWS[said]))]
+
     for day in days(FIRST_DAY, LAST_DAY, "TS"):
         if away(day) or rng.random() < 0.4:
             continue
-        if rng.random() < 0.55:
-            life.chat("climbing", at(day, f"{rng.randint(12, 18):02d}:{rng.randint(0, 59):02d}"), rng.choice(banks))
+        if rng.random() < 0.55 and day not in dated:
+            lines = talk.one(day, [session, session, new_set, sent, rest, gym], CLIMB_EVERY)
+            if lines:
+                life.chat("climbing", at(day, f"{rng.randint(12, 18):02d}:{rng.randint(0, 59):02d}"), lines)
         life.visit("gym", at(day, "19:05" if day.weekday() == 1 else "14:10"), rng.randint(80, 140))
     month = d(2024, 9, 1)
     topics = ["Fall kickoff and belay checks", "Club comp this Saturday", "Outdoor trip sign-ups", "Dues for the "
@@ -252,8 +621,8 @@ def newsletters(life: Life) -> None:
                   "month's deals from Port Avalon", "Fly to Boston, Chicago, Reykjavik and Lisbon for less. Book by "
                   "Sunday.\n\nUnsubscribe | Manage preferences", headers=unsub)
         month = (month + timedelta(days=32)).replace(day=1)
-    for term in TERMS:
-        for day in days(term.start, term.end, "M"):
+    for t in TERMS:
+        for day in days(t.start, t.end, "M"):
             life.mail(at(day, "08:00"), CAREERS, [ME], "This week at the Career Center",
                       "Resume reviews, employer info sessions and the spring career fair.\n\nManage your email "
                       "preferences.", headers={"Precedence": "bulk"})
@@ -276,7 +645,7 @@ def places(life: Life) -> None:
         life.visit(home, at(day, "06:30"), rng.randint(60, 120))
         if shift := work.shift(day):
             life.visit("northwind", at(day, "12:50" if shift == "part" else "08:55"), 310 if shift == "part" else 500)
-        if day.weekday() < 5 and any(t.teaching(day) for t in TERMS) and rng.random() < 0.3:
+        if school_day(day) and rng.random() < 0.3:
             life.visit("library", at(day, f"{rng.randint(15, 18)}:{rng.randint(10, 50)}"), rng.randint(60, 180))
         if day.weekday() >= 5:
             if rng.random() < 0.5:
@@ -342,9 +711,10 @@ ASIDES = [
      "one big pan.", "Brown 8 seasoned thighs, set aside. Soften onion, pepper and garlic with sofrito, toast 3 cups "
      "of rice with a spoon of tomato paste and sazón, add 4 1/2 cups of stock and the chicken, cover and cook 25 "
      "minutes on low. Peas and olives at the end."),
-    (d(2024, 10, 13), "Budget for a student apartment", "I pay $710 rent and make about $600 a month. How should I "
-     "budget the rest of my expenses?", "Start from fixed costs (rent, phone, transit), then set weekly caps for "
-     "groceries and fun, and put any surplus first into an emergency fund of one month's expenses."),
+    (d(2024, 10, 13), "Budget for a student apartment", "I pay $710 rent and, since I quit my cafe job, have about $600 "
+     "a month from savings and my parents for everything else. How should I budget it?", "Start from fixed costs "
+     "(phone, transit), then set weekly caps for groceries and fun, and keep a small cushion for surprises until you "
+     "have income again."),
     (d(2025, 1, 5), "Gift ideas for a mom who gardens", "Birthday gift ideas under $50 for my mom, who gardens and "
      "likes to cook.", "A Japanese hori-hori garden knife, a set of heirloom seeds she can't find locally, a "
      "herb-drying rack, or a cookbook organized by what's in season."),

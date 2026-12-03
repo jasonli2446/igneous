@@ -138,8 +138,8 @@ to 9 on 4 cores:
 | HNSW, `ef_search` 1000 | 13, 12 | 14 | 0.92 / 0.92 on both | 6–9 ms |
 | **exact** | **15, 15** | **15** | **0.92 / 0.92 on both** | 12–21 ms |
 
-An exact search takes time in proportion to the chunks it reads. On a synthetic table of 150,240 chunks (the
-persona's forty times over), the dense query took about 0.25 s with two parallel workers, at a load of 5 to 6. Most of
+An exact search takes time in proportion to the chunks it reads. On a synthetic table of 150,240 chunks (about 45
+times the persona's), the dense query took about 0.25 s with two parallel workers, at a load of 5 to 6. Most of
 that time goes to reading vectors stored out of line (TOAST). With each vector stored in its row, the same scan took
 0.08 s. The scale test didn't need that: at its 81,285 chunks a dense search took 0.16 s at p50 (Scale, below).
 Rerun with `eval/persona_eval.py` on each build.
@@ -246,7 +246,7 @@ IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous
   uv run python eval/persona_eval.py
 ```
 
-On the default seed with the model off (measured 2026-12-02), after `make persona` (one pipeline run) and after a
+On the default seed with the model off (measured 2026-12-03), after `make persona` (one pipeline run) and after a
 second run:
 
 | | One run | Two runs |

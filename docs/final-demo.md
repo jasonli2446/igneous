@@ -6,10 +6,10 @@ shown in a demo (CLAUDE.md, Data and privacy).
 
 ## The persona
 
-Mira Castellanos studies computer science at Lakeshore University (fictional, like everything here) from August 2024
-to her graduation in May 2026. Her records: a mailbox, a Google Takeout export (chat, tasks, Meet, Maps, My Activity,
-Chrome, and her calendar), LinkedIn and ChatGPT exports, her phone's contacts (a Google Contacts export), and a
-documents folder with two resumes, class notes and a git checkout.
+Mira Castellanos studies computer science at Lakeshore University (fictional, like everything here) from 2022 to her
+graduation in May 2026; her records cover August 2024 to October 2026: a mailbox, a Google Takeout export (chat,
+tasks, Meet, Maps, My Activity, Chrome, and her calendar), LinkedIn and ChatGPT exports, her phone's contacts (a
+Google Contacts export), and a documents folder with two resumes, class notes and a git checkout.
 What is in them, so you know what to click:
 
 - **Classes**, each named by its code: CS 341, ENVS 210 (fall 2024), CS 375, CS 362 (spring 2025), CS 452 with its
