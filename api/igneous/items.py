@@ -141,7 +141,11 @@ def item_view(row: dict, named: dict[str, str] | None = None) -> dict:
 def node_detail(s: Session, node_id: int) -> dict:
     """A node as the inspector shows it (a person as their identity head), with its own record when it has one. A
     person's `identities` are the other addresses, numbers and profiles merged into them, each by its key (an identity
-    merged into someone is never named by its node id), for "not the same person". Raises identity.NotFound."""
+    merged into someone is never named by its node id), for "not the same person"; `own` marks one your own identity
+    signals join to you (graph/self_identity.py: your account, your sent mail), which is you whatever else says so. An
+    organization that stands for a thread found in your records (graph/backbone.py: how you were hired there) names
+    it, with its dates (`own_thread`). Raises identity.NotFound."""
+    from igneous.graph.self_identity import EXTRACTOR as SELF_EXTRACTOR
     from igneous.graph.traversal import category, label, names
 
     n = identity.node(s, node_id)
@@ -152,23 +156,39 @@ def node_detail(s: Session, node_id: int) -> dict:
                         {"i": n["source_item_id"]}).mappings().first()
         item = item_view(dict(row), named) if row else None
     props = n["props"] or {}
-    identities = [{"key": r["key"], "name": label(r["name"], "Person", named)} for r in identity.others(s, n["id"])
-                  ] if n["type"] == "Person" else []
+    identities = []
+    if n["type"] == "Person":
+        others = identity.others(s, n["id"])
+        own = set(s.execute(text("""
+            SELECT x FROM edges e, unnest(ARRAY[e.src, e.dst]) x
+            WHERE e.type = 'SAME_AS' AND e.extractor = :self AND (e.src = ANY(:i) OR e.dst = ANY(:i))"""),
+            {"i": [r["id"] for r in others], "self": SELF_EXTRACTOR}).scalars()) if others else set()
+        identities = [{"key": r["key"], "name": label(r["name"], "Person", named), "own": r["id"] in own}
+                      for r in others]
+    own_thread = None
+    if n["type"] == "Organization" and props.get("thread"):
+        t = s.execute(text("""SELECT id, name, props->>'start' AS start, props->>'end' AS end FROM nodes
+                              WHERE id = :t AND type = 'Project' AND props->>'derived' IS DISTINCT FROM 'backbone'"""),
+                      {"t": int(props["thread"])}).mappings().first()
+        own_thread = dict(t) if t else None
     return {"id": n["id"], "type": n["type"], "key": n["key"], "name": label(n["name"], n["type"], named),
             "category": category(n["type"], props.get("kind")), "props": props, "source_item": item,
-            "identities": identities}
+            "identities": identities, "own_thread": own_thread}
 
 
 def sources_of(s: Session, node_id: int, limit: int = 10, offset: int = 0,
                named: dict[str, str] | None = None) -> dict:
     """The records a node is made of, newest first: its own record (a message, file or event), the records filed under
-    a project or conversation, or, for a person, the messages between you and them (all of their identities) and the
-    events they attended; when they share nothing with you, their own. {items: [card], more}. A phone number in a
-    snippet reads as its contact (`named`, traversal.names by default). Raises identity.NotFound."""
+    a project or conversation (an organization's own thread's too: graph/backbone.py), or, for a person, the messages
+    between you and them (all of their identities) and the events they attended; when they share nothing with you,
+    their own. {items: [card], more}. A phone number in a snippet reads as its contact (`named`, traversal.names by
+    default). Raises identity.NotFound."""
     from igneous.graph.traversal import names
 
     n = identity.node(s, node_id)
     ids = identity.members(s, n["id"])
+    if n["type"] == "Organization" and (n["props"] or {}).get("thread"):
+        ids = [*ids, int(n["props"]["thread"])]
     params = {"ids": ids, "lim": limit + 1, "off": offset}
     if n["type"] == "Person":
         owner = identity.self_id(s)

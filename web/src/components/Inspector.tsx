@@ -11,8 +11,8 @@ import Sources, { participants } from "@/components/SourceList";
 import { InlineError, Section, Skeleton } from "@/components/ui";
 import { api, type Identity, type LinkAdded, type Thing } from "@/lib/api";
 import type { Corrected } from "@/lib/corrections";
-import { formatDayTime } from "@/lib/dates";
-import { nodeColor, typeLabel } from "@/lib/graph-style";
+import { formatDayTime, formatMonthRange } from "@/lib/dates";
+import { nodeColor, thingLine, typeLabel } from "@/lib/graph-style";
 import { useLiveSearch, useRequest } from "@/lib/hooks";
 
 type Props = {
@@ -85,6 +85,13 @@ export default function Inspector({ id, revision, onExpandAction, onCloseAction,
         <h2 className="mt-1 text-lg font-semibold leading-snug break-words">{node.name}</h2>
         {EMAIL.test(node.key) && node.key.toLowerCase() !== node.name.toLowerCase() && (
           <div className="mt-0.5 text-xs break-all text-muted">{node.key}</div>)}
+        {/* An organization that is its own thread (how you were hired there): what that thread holds is its own. */}
+        {node.own_thread && (
+          <div className="mt-0.5 text-xs text-muted">
+            Also known as {node.own_thread.name}
+            {formatMonthRange(node.own_thread.start, node.own_thread.end) && `, ${formatMonthRange(node.own_thread.start, node.own_thread.end)}`}
+          </div>
+        )}
       </header>
 
       <NodeSummary id={node.id} revision={revision} onSelectAction={onSelectAction} onWhyAction={onWhyAction} />
@@ -152,7 +159,7 @@ export default function Inspector({ id, revision, onExpandAction, onCloseAction,
 }
 
 /** One identity merged into this person, with "Not the same person": after you confirm, it becomes a person of its
- *  own on every rebuild, whatever joined them. */
+ *  own on every rebuild, whatever joined them. One of your own (your account, your sent mail) is you, and offers none. */
 function IdentityRow({ person, name, identity, onSplitAction }: {
   person: number; name: string; identity: Identity; onSplitAction: (c: Corrected) => void;
 }) {
@@ -175,7 +182,7 @@ function IdentityRow({ person, name, identity, onSplitAction }: {
           {identity.name && identity.name !== name && <span className="text-muted"> · {identity.name}</span>}
         </span>
         {/* Named for its identity: the list repeats it for every one. */}
-        {state === "idle" && (
+        {state === "idle" && !identity.own && (
           <button type="button" onClick={() => setState("confirm")} aria-label={`Not the same person: ${label}`}
             className="shrink-0 text-muted hover:text-danger hover:underline">
             Not the same person
@@ -248,7 +255,8 @@ function SamePerson({ id, name, onMergedAction }: { id: number; name: string; on
               {people.results?.map((n) => (
                 <li key={n.id}>
                   <button type="button" className="btn-option" onClick={() => setPicked(n)}>
-                    <span className="truncate">{n.name}</span><span className="shrink-0 text-muted">{n.context}</span>
+                    <span className="truncate">{n.name}</span>
+                    <span className="max-w-[65%] shrink-0 truncate text-muted">{thingLine(n)}</span>
                   </button>
                 </li>
               ))}
