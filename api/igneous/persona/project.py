@@ -7,8 +7,8 @@ issues and pull requests; most of the talk is in a direct chat with Rafael.
 """
 from datetime import date, timedelta
 
-from igneous.persona.cast import ME, at, days, p
-from igneous.persona.life import Life, Task, TaskList
+from igneous.persona.cast import ME, at, days, p, term
+from igneous.persona.life import Life, Task, TaskList, turns
 
 FORGE = ("Forge", "notifications@code.example.org")
 REMOTE = "https://code.example.org/mira-c/tidepool.git"
@@ -105,33 +105,142 @@ def notifications(life: Life) -> None:
         when += timedelta(days=rng.randint(4, 15))
 
 
+# Tidepool's everyday work between its own days, as its history has it (docs/roadmap.md, CHANGELOG.md, the Forge
+# issues; what a release shipped is said on its day): each piece taken up by one of them, its PR reviewed by the other
+# and merged into Tidepool, and some found later to have a bug and fixed. (the piece, who builds it, not before,
+# whether a bug turns up in it)
+PIECES = [("the beach map", "me", d(2025, 2, 10), True), ("the signup form", "rafael", d(2025, 2, 10), False),
+          ("email alerts", "me", d(2025, 2, 17), True), ("the map legend", "rafael", d(2025, 3, 1), False),
+          ("the unsubscribe link", "rafael", d(2025, 3, 20), False), ("the share button", "rafael", d(2025, 4, 1), True),
+          ("the sample age badge", "me", d(2025, 8, 21), False), ("the Python 3.12 bump", "me", d(2025, 9, 2), False),
+          ("dark mode", "rafael", d(2025, 10, 25), True), ("the contributor guide", "rafael", d(2025, 12, 1), False),
+          ("the subscriber export", "me", d(2026, 1, 20), False), ("the admin page", "rafael", d(2026, 2, 16), True),
+          ("the wind overlay", "rafael", d(2026, 6, 1), True), ("the rain overlay", "me", d(2026, 8, 1), False)]
+STEPS = ["start", "review", "merged", "bug", "fix"]
+WAIT = {"review": 2, "merged": 1, "bug": 10, "fix": 1}  # days after the step before
+BEACHES = ["Avalon North", "Avalon South", "Lighthouse Beach", "Pier Beach", "Mill Creek Beach", "East Shore"]
+BEACH_SAYS = {"{} crossed the threshold": ["ugh", "😬", "again?"], "{} is clean today": ["🌊", "nice", "🙌"],
+              "{} has a new sample in": ["🌊", "nice"], "{} sample is late": ["ugh", "again?"]}
+LONG_WEEKENDS = [d(2025, 5, 26), d(2025, 9, 1), d(2026, 5, 25), d(2026, 9, 7)]
+
+
+def _anytime(_day: date) -> bool:
+    return True
+
+
+def _in_term(day: date) -> bool:
+    return term(day) is not None
+
+
+RAFAEL_LIFE = {  # Rafael's line: Mira's answer, when
+    "did you do the reading for tomorrow?": ("half of it", lambda day: _in_term(day) and day.weekday() in (6, 0, 1, 2)),
+    "lunch at the union?": ("12:30", lambda day: _in_term(day) and day.weekday() < 5),
+    "are you watching the game": ("no I'm debugging lol", _anytime),
+    "my landlord finally fixed the shower": ("a miracle", _anytime),
+    "I'm adopting a cat, help me name her": ("Pixel", _anytime),
+    "my sister got into nursing school": ("tell her congrats!!", lambda day: day.month in (3, 4)),
+    "new ramen place on Front St, friday?": ("yes", lambda day: day.weekday() < 4),
+    "I lost my keys again": ("the hook by your door", _anytime),
+    "what are you doing for the long weekend": ("sleeping", lambda day: any(
+        timedelta(0) < weekend - day <= timedelta(days=6) for weekend in LONG_WEEKENDS)),
+    "I started running, it's awful": ("it gets better", _anytime),
+    "my parents are visiting, any restaurant ideas": ("the tapas place on Harbor St", _anytime),
+    "bought a used bike, it's orange": ("very you", _anytime),
+    "the hackathon wants judges, want to do it with me?": ("yes, free pizza",
+                                                           lambda day: d(2026, 1, 12) <= day <= d(2026, 2, 6)),
+    "are we climbing this week": ("tuesday", lambda day: day.weekday() in (5, 6, 0)),
+    "my neighbor's cat walked in again": ("keep her", _anytime),
+    "I finally beat that game": ("the boss with the boat?", _anytime),
+    "can I borrow your rice cooker": ("it's yours", _anytime),
+    "the library is closing early today": ("noted", _in_term),
+    "I need a haircut so bad": ("same", _anytime),
+    "my roommate is learning trumpet": ("I'm so sorry", _anytime),
+}
+TIDEPOOL_EVERY = {"beach": 6, "friends": 5}
+
+
 def chat(life: Life) -> None:
+    """Mira and Rafael's direct messages: Tidepool on its days (the poller, the alert rules, each release, the first
+    alert, the city's data, the hack night, the pilot, the SMS launch, the season's results), its everyday work
+    between them, and two friends' small talk, never the same twice."""
     rafael = p("rafael")
     life.space("dm-rafael", "", [ME, rafael])
-    rng = life.rng("dm-rafael")
-    tidepool = [
-        [(rafael, "pushed the poller, it checks the feed every 10 min"), (ME, "nice, alert rules next")],
-        [(ME, "Tidepool sent its first real alert today!! Avalon North"), (rafael, "🌊🚨")],
-        [(rafael, "should Tidepool text at night?"), (ME, "no, queue them for 7am"), (rafael, "ok")],
-        [(ME, "someone opened an issue for Spanish translations"), (rafael, "I can do those")],
-        [(rafael, "map tiles are blank on safari"), (ME, "it's the CSP header, fixing")],
-        [(ME, "Hannah wants a direct feed for Tidepool next season"), (rafael, "that's huge")],
-        [(rafael, "Tidepool has 300 subscribers"), (ME, "what!! from the hack night?"), (rafael, "yes")],
-        [(ME, "Tidepool v0.3 SMS is live"), (rafael, "tested on my phone, works")],
-    ]
-    other = [
-        [(rafael, "did you do the reading for tomorrow?"), (ME, "half of it"), (rafael, "same")],
-        [(ME, "lunch at the union?"), (rafael, "12:30")],
-        [(rafael, "climbing tonight?"), (ME, "can't, work"), (rafael, "next week then")],
-        [(ME, "happy birthday!!"), (rafael, "thank you 🎂")],
-        [(rafael, "are you watching the game"), (ME, "no I'm debugging lol")],
-        [(ME, "how was your interview?"), (rafael, "good I think! second round next week")],
-    ]
+    rng, talk = life.rng("dm-rafael"), life.talk("dm-rafael")
+    dated = {
+        d(2025, 2, 9): ("14:20", [(rafael, "pushed the poller, it checks the feed every 10 min"),
+                                  (ME, "nice, alert rules next")]),
+        d(2025, 2, 16): ("20:10", [(ME, "alert rules are in, 235 per 100 mL like the EPA"), (rafael, "👍")]),
+        d(2025, 3, 23): ("22:15", [(rafael, "importer dry run matches the city's totals"), (ME, "!!!")]),
+        d(2025, 4, 26): ("15:05", [(ME, "tagged v0.1, it's real"), (rafael, "🎉🎉")]),
+        d(2025, 5, 28): ("12:40", [(ME, "Tidepool sent its first real alert today!! Avalon North"),
+                                   (rafael, "🌊🚨")]),
+        d(2025, 9, 23): ("10:05", [(ME, "Hannah wants a direct feed for Tidepool next season"),
+                                   (rafael, "that's huge")]),
+        d(2025, 9, 30): ("18:20", [(ME, "the city sent their 2025 sampling export"),
+                                   (rafael, "1,204 samples, loading them tonight")]),
+        d(2025, 10, 9): ("09:00", [(ME, "happy birthday!!"), (rafael, "thank you 🎂")]),
+        d(2025, 10, 20): ("22:20", [(rafael, "v0.2 is out: the lab feed and the backfill"), (ME, "🚀")]),
+        d(2025, 11, 6): ("21:40", [(rafael, "the demo went great, people kept signing up"),
+                                   (ME, "best hack night")]),
+        d(2025, 11, 20): ("19:15", [(rafael, "Tidepool has 300 subscribers"), (ME, "what!! from the hack night?"),
+                                    (rafael, "yes")]),
+        d(2026, 2, 12): ("18:45", [(ME, "how was your interview?"),
+                                   (rafael, "good I think! second round next week")]),
+        d(2026, 3, 6): ("13:30", [(rafael, "Cobalt Health made me an offer!!"), (ME, "RAFAEL!!!")]),
+        d(2026, 4, 28): ("11:20", [(rafael, "a real pilot!!"), (ME, "SMS by May 15, no pressure")]),
+        d(2026, 5, 5): ("20:30", [(rafael, "should Tidepool text at night?"), (ME, "no, queue them for 7am"),
+                                  (rafael, "ok")]),
+        d(2026, 5, 12): ("21:10", [(rafael, "Spanish translations are in, my mom checked every one"),
+                                   (ME, "gracias, señora Ortiz")]),
+        d(2026, 5, 14): ("22:05", [(ME, "Tidepool v0.3 SMS is live"), (rafael, "tested on my phone, works")]),
+        d(2026, 9, 14): ("17:45", [(ME, "312 alerts this season!!"), (rafael, "and 19 hours ahead of the old page")]),
+        d(2026, 10, 9): ("08:30", [(ME, "happy birthday Rafael!! drinks tonight?"), (rafael, "yes!!")]),
+    }
+    for day, (hhmm, lines) in dated.items():
+        life.chat("dm-rafael", at(day, hhmm), lines)
+    done: dict[str, tuple[int, date]] = {}  # piece -> (steps done, the day of the last)
+    after: dict = {}
+
+    def work(day):  # the next step of the earliest piece that can take one; two pieces at most under way
+        under_way = sum(1 for n, _ in done.values() if 0 < n < 3)
+        steps = []
+        for piece, builder, first, buggy in PIECES:
+            n, last = done.get(piece, (0, first))
+            if n == 0 and day >= first and under_way < 2:
+                steps.append((piece, builder, n))
+            elif 0 < n < (5 if buggy else 3) and (day - last).days >= WAIT[STEPS[n]]:
+                steps.append((piece, builder, n))
+        if not steps:
+            return None
+        piece, builder, n = steps[0]  # the earliest piece first, as a release needs them
+        me, them = (ME, rafael) if builder == "me" else (rafael, ME)
+        after["work"] = (piece, (n + 1, day))
+        return {"start": [(me, f"starting on {piece}"), (them, talk.rng.choice(["👍", "nice", "🙏"]))],
+                "review": [(me, f"PR for {piece} is up"), (them, talk.rng.choice(["looking", "👀", "on it"]))],
+                "merged": [(them, f"merged {piece} into Tidepool"), (me, talk.rng.choice(["🚀", "🙏", "finally"]))],
+                "bug": [(them, f"found a bug in {piece}"), (me, talk.rng.choice(["ugh, looking", "on it", "👀"]))],
+                "fix": [(me, f"pushed a fix for {piece}"), (them, talk.rng.choice(["thanks!", "🙏", "works now"]))],
+                }[STEPS[n]]
+
+    def beach(day):
+        news = {say.format(b): replies for b in BEACHES for say, replies in BEACH_SAYS.items()}
+        said = talk.pick(news) if 5 <= day.month <= 9 else None
+        return said and turns(*talk.rng.sample([ME, rafael], 2), [said, talk.rng.choice(news[said])])
+
+    def friends(day):
+        said = talk.pick([line for line, (_answer, when) in RAFAEL_LIFE.items() if when(day)])
+        return said and turns(rafael, ME, [said, RAFAEL_LIFE[said][0]])
+
     active = [day for day in days(d(2025, 2, 9), d(2026, 10, 25))
-              if not (d(2025, 6, 1) <= day <= d(2025, 8, 20)) and rng.random() < 0.34]
+              if not (d(2025, 6, 1) <= day <= d(2025, 8, 20)) and rng.random() < 0.3]
     for day in active:
-        lines = rng.choice(tidepool if rng.random() < 0.5 else other)
-        life.chat("dm-rafael", at(day, f"{rng.randint(12, 23):02d}:{rng.randint(0, 59):02d}"), lines)
+        if day not in dated:
+            lines = talk.one(day, [work, work, beach, friends], TIDEPOOL_EVERY)
+            if talk.chosen == "work":
+                piece, state = after["work"]
+                done[piece] = state
+            if lines:
+                life.chat("dm-rafael", at(day, f"{rng.randint(12, 21):02d}:{rng.randint(0, 59):02d}"), lines)
 
 
 def ai(life: Life) -> None:
