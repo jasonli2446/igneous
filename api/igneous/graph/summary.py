@@ -7,9 +7,14 @@ evidence (the messages two people share, the records behind someone's organizati
 A model writes the summary only under the rule every hosted call follows (igneous/llm.py): the prompt names the node
 and its connections only when `llm.visible_nodes` allows it and every source behind the connection is opted in
 (IGNEOUS_LLM_SOURCES); any other connection is a count. It carries no record text except a few subject lines from
-opted-in records. Model summaries are cached in `llm_cache`, keyed by node and a hash of the exact prompt, so they
-refresh when the node's connections change. With the model off, unconfigured, or failing, or nothing it may name, a
-deterministic summary built from the same facts is returned instead.
+opted-in records. The note is written to you, its reader: the prompt names you on its Reader line (by your name only
+when the policy lets it, so the model knows you where a record, a file or an event names you), says whose messages a
+person's counts are (theirs, on their panel), states where a person stands among the people you share messages with
+(by how many, as a rank line: the model never works it out from their counts), and gives only facts that hold whenever
+it is read (when the messages began and ended, never how many came "lately"). Model summaries are cached in
+`llm_cache`, keyed by node and a hash of the exact prompt, so they refresh when the node's connections change. With
+the model off, unconfigured, or failing, or nothing it may name, a deterministic summary built from the same facts is
+returned instead.
 """
 import hashlib
 import logging
@@ -20,21 +25,26 @@ from sqlalchemy.orm import Session
 
 from igneous import when
 from igneous.config import settings
-from igneous.graph import identity
+from igneous.graph import dirty, identity
 from igneous.graph.organizations import PERSONAL_DOMAINS
 from igneous.graph.traversal import category, label, names
 from igneous.graph.visibility import group_conversation, shown, visible
 
 log = logging.getLogger(__name__)
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 MAX_CONNECTIONS = 14
 NO_SUBJECT = ("(no subject)", "")
 SCHEMA = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"],
           "additionalProperties": False}
 SYSTEM = (
     "You write a short note, 2 to 4 plain sentences, about how one item in someone's personal knowledge graph "
-    "connects to the rest of it. Use only the facts provided. Refer to people and things by name, never by id or "
-    "number code. Do not speculate about motives or content you were not given. No markdown, no lists.")
+    "connects to the rest of it. The note is for the person whose graph it is, its reader: call them \"you\" and "
+    "\"your\", never by name or in the third person, also where a name, file or event names them (\"your resume\", "
+    "\"your 1:1 with Priya\"). Use only the facts provided: say what they show, never what they suggest or amount to "
+    "(no \"suggesting\", \"appears to\", \"network\", \"hub\") or what they leave out. Compare or rank only as "
+    "the facts do: on someone's panel the counts are their messages, and only a Rank line says where they stand among "
+    "the people you share messages with. Refer to people and things by name, never by id or number code. No markdown, "
+    "no lists.")
 
 LABEL = {"Thread": "conversation", "Organization": "organization", "Person": "person"}
 # How someone's organization is known, by the extractor of the WORKED_AT or MEMBER_OF link.
@@ -58,6 +68,10 @@ def _plural(n: int, one: str, many: str | None = None) -> str:
     return f"{n:,} {one if n == 1 else (many or one + 's')}"
 
 
+def _ordinal(n: int) -> str:
+    return f"{n:,}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
 def _conn(row, kind: str, why: str, sources) -> dict:
     return {"id": row["id"], "name": row["name"], "type": row["type"],
             "category": category(row["type"], row.get("kind")), "count": int(row.get("n") or 0),
@@ -71,6 +85,27 @@ _MINE = f"""
                       UNION ALL SELECT src FROM edges WHERE dst = ANY(:ids) AND type = 'RECEIVED') x
                   JOIN nodes m ON m.id = x.m AND {visible('m')})
 """
+# Who is on each of them, as sender or recipient: (identity head, message), once each.
+_PAIRS = """
+    , pairs AS (SELECT COALESCE(c.canonical_id, e.src) AS id, mine.m FROM mine
+                JOIN edges e ON e.dst = mine.m AND e.type = 'SENT' LEFT JOIN canonical c ON c.node_id = e.src
+                UNION SELECT COALESCE(c.canonical_id, e.dst), mine.m FROM mine
+                JOIN edges e ON e.src = mine.m AND e.type = 'RECEIVED' LEFT JOIN canonical c ON c.node_id = e.dst)
+"""
+
+
+def with_you(s: Session) -> dict[int, int]:
+    """{person: the visible messages they share with you} for everyone who shares any and may be shown, kept per graph
+    version: the counts on their panels, and how they rank among the people you share messages with."""
+    def compute() -> dict[int, int]:
+        me = identity.self_id(s)
+        if me is None:
+            return {}
+        return dict(s.execute(text(_MINE + _PAIRS + f"""
+            SELECT n.id, count(*) FROM pairs JOIN nodes n ON n.id = pairs.id AND n.type = 'Person' AND {shown('n')}
+            WHERE pairs.id <> ALL(:ids) GROUP BY n.id
+        """), {"ids": identity.members(s, me)}).all())
+    return dirty.cached(s, ("summary-with-you",), compute)
 
 
 def _person_connections(s: Session, ids: list[int]) -> tuple[dict, list[dict]]:
@@ -81,11 +116,7 @@ def _person_connections(s: Session, ids: list[int]) -> tuple[dict, list[dict]]:
         FROM mine JOIN nodes m ON m.id = mine.m JOIN source_items si ON si.id = m.source_item_id
     """), {"ids": ids}).mappings().one()
     out: list[dict] = []
-    for r in s.execute(text(_MINE + f"""
-        , pairs AS (SELECT COALESCE(c.canonical_id, e.src) AS id, mine.m FROM mine
-                    JOIN edges e ON e.dst = mine.m AND e.type = 'SENT' LEFT JOIN canonical c ON c.node_id = e.src
-                    UNION SELECT COALESCE(c.canonical_id, e.dst), mine.m FROM mine
-                    JOIN edges e ON e.src = mine.m AND e.type = 'RECEIVED' LEFT JOIN canonical c ON c.node_id = e.dst)
+    for r in s.execute(text(_MINE + _PAIRS + f"""
         SELECT n.id, n.name, n.type, count(*) AS n, max(si.occurred_at) AS last, array_agg(DISTINCT si.source) AS sources
         FROM pairs JOIN nodes n ON n.id = pairs.id AND n.type = 'Person' AND {shown('n')}
         JOIN nodes msg ON msg.id = pairs.m JOIN source_items si ON si.id = msg.source_item_id
@@ -219,6 +250,9 @@ def gather(s: Session, node_id: int) -> dict:
         node["start"], node["end"] = props.get("start"), props.get("end")
     if node["type"] == "Person":
         stats, conns = _person_connections(s, identity.members(s, node["id"]))
+        shared = {} if node["you"] else with_you(s)
+        if node["id"] in shared:  # where they stand among the people you share messages with, by how many
+            stats["rank"] = {"place": 1 + sum(n > shared[node["id"]] for n in shared.values()), "of": len(shared)}
     elif node["type"] in ("Thread", "Event", "Organization", "Project"):
         stats, conns = _member_connections(s, node)
     else:
@@ -237,7 +271,9 @@ def gather(s: Session, node_id: int) -> dict:
     for k in ("first", "last"):
         if isinstance(stats.get(k), datetime):
             stats[k] = stats[k].isoformat()
-    return {"node": node, "stats": stats, "connections": conns}
+    reader = s.execute(text("SELECT id, name FROM nodes WHERE id = :i"), {"i": me}).first() if me else None
+    return {"node": node, "stats": stats, "connections": conns,
+            "reader": {"id": reader.id, "name": label(reader.name, "Person", named)} if reader else None}
 
 
 def snippets(s: Session, node_id: int, sources: frozenset[str], limit: int = 4) -> list[dict]:
@@ -266,25 +302,32 @@ def prompt_for(facts: dict, sources: frozenset[str], snips: list[dict], visible_
     """The user prompt, plus the source items it drew on. `visible_ids` are the nodes the model policy lets it name
     (llm.visible_nodes); every other connection is a count."""
     node, stats = facts["node"], facts["stats"]
-    what = ("the person whose graph this is: write to them as \"you\"" if node.get("you")
-            else LABEL.get(node["type"], node["type"].lower()))
-    lines = [f"Item: {node['name']} ({what})"]
+    reader = facts.get("reader") or {}
+    lines = [f"Reader: you, {reader['name']}" if reader and reader["id"] in visible_ids else "Reader: you",
+             "Item: you" if node.get("you")
+             else f"Item: {node['name']} ({LABEL.get(node['type'], node['type'].lower())})"]
     if stats.get("messages"):
-        lines.append(f"Messages: {stats['messages']:,}, from {_month(stats.get('first'))} to {_month(stats.get('last'))}"
-                     f"; {stats.get('recent', 0)} in the last 30 days")
+        lines.append(f"Messages: {stats['messages']:,}, "
+                     f"from {_month(stats.get('first'))} to {_month(stats.get('last'))}")
+    if rank := stats.get("rank"):
+        lines.append(f"Rank by messages with you: {_ordinal(rank['place'])} of the {rank['of']:,} people you share "
+                     "messages with")
     if stats.get("total_people"):
         lines.append(f"People involved: {stats['total_people']}")
     named = [c for c in facts["connections"] if _allowed(c, sources, visible_ids)]
     counted = [c for c in facts["connections"] if not _allowed(c, sources, visible_ids)]
+    if node["type"] == "Person" and named:
+        lines.append("Your connections, counting your messages:" if node.get("you")
+                     else f"Connections of {node['name']}, counting {node['name']}'s messages:")
     for c in named:
-        lines.append(f"- {c['type']} {c['name']}{' (you)' if c.get('you') else ''}: {c['why']}")
+        lines.append(f"- you: {c['why']}" if c.get("you") else f"- {c['type']} {c['name']}: {c['why']}")
     by_type: dict[str, int] = {}
     for c in counted:
         by_type[c["type"]] = by_type.get(c["type"], 0) + 1
     for t, n in by_type.items():
         lines.append(f"- {n} other {t.lower()} connection{'s' if n != 1 else ''} (details withheld)")
     if snips:
-        lines.append("Recent subjects:")
+        lines.append("Latest subject lines (a sample, not a count):")
         lines += [f"- {_month(x['occurred_at'])}: {x['title']}" for x in snips]
     return "\n".join(lines), [x["id"] for x in snips]
 
@@ -361,7 +404,8 @@ def summarize(s: Session, node_id: int, model=_model_summary) -> dict:
     highlights = [{k: c[k] for k in ("id", "name", "type", "category", "why")} for c in facts["connections"]]
     body = {"summary": "", "highlights": highlights, "sources": [], "generated_by": "fallback"}
     node_id = facts["node"]["id"]
-    may_name = visible_nodes(s, [node_id, *(c["id"] for c in facts["connections"])], sources) \
+    reader = [facts["reader"]["id"]] if facts.get("reader") else []
+    may_name = visible_nodes(s, [node_id, *reader, *(c["id"] for c in facts["connections"])], sources) \
         if settings.llm_enabled and sources else set()
     # The prompt names the node itself, so the policy must let it be named, and it must have something to say.
     if node_id in may_name and any(_allowed(c, sources, may_name) for c in facts["connections"]):

@@ -496,6 +496,22 @@ def test_the_why_view_counts_every_message_two_people_share(world, db):
     assert panel[w.sam] == why["messages"]
 
 
+def test_a_person_panel_says_where_they_stand_among_the_people_you_share_messages_with(world, db):
+    """By the messages each shares with you, as their panels count them: Sam 14, Ana 10, Bo 8 (the bank is a service,
+    and its mail hidden). The rank is a fact of the summary's own, never on your panel."""
+    from igneous.graph import summary
+
+    w = world
+    assert summary.with_you(db) == {w.sam: 14, w.ana: 10, w.bo: 8}
+    ana = summary.gather(db, w.ana)
+    assert ana["stats"]["rank"] == {"place": 2, "of": 3}
+    assert [c["count"] for c in ana["connections"] if c.get("you")] == [10]
+    assert summary.gather(db, w.sam)["stats"]["rank"] == {"place": 1, "of": 3}
+    assert "rank" not in summary.gather(db, w.me)["stats"]
+    lines = summary.prompt_for(ana, frozenset({"gmail"}), [], {w.ana, w.me})[0].splitlines()
+    assert "Rank by messages with you: 2nd of the 3 people you share messages with" in lines
+
+
 def test_find_says_how_much_each_person_talks_with_you_whoever_the_centre_is(world, client):
     w = world
     mine = client.get("/graph/find", params={"q": "ana"}).json()["results"]

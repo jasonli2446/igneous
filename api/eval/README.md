@@ -329,7 +329,7 @@ The second run changes nothing: the same nodes, links and identities, compared b
 scratch gives the same graph too.
 
 **With the model on.** The model-on build is `igneous_persona_poster_mon_fresh`, measured 2026-12-03 at commit
-`3f1282c` (main at `5cd0095` with #338's fixes):
+`3f1282c` (main at `5cd0095` with the fixes to the student's model-on threads):
 - It started as a copy of `igneous_persona_poster`, the model-off build, migrated to head and rebuilt.
 - It was then built through the Claude API with `IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard`,
   `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true` and `IGNEOUS_TIMEZONE=America/New_York`.
@@ -377,23 +377,18 @@ What the model changes, against the model-off build:
   - the model kept 848, dropped 20 and was unsure of 18;
   - it dropped no same-person link.
 
-  Some drops are wrong (#348), and the resumes become records of the classes their coursework names (#349). Neither
-  changes a number above.
+  Some of its drops are wrong, though none changes a number above.
 
-Before #338's fixes, a build the same way at `35df7ac` (121 calls) found 13 of 14 threads, two of them twice, and
-placed 11 of 12:
-- **CS 341 and CS 452 were folded into the resume's Raft key-value store.**
-  - The store's thread took "based" as a word that stands for it. That word is in "Raft-based", and only one other
-    record holds it, a ChatGPT chat about inode-based file systems for CS 341.
-  - Holding that chat and the resume, the store's records named three courses, so it counted as the same course as
-    both classes, and a resume project was kept over a class.
-- **Harborline, CS 481's capstone, stood beside its class.** The pair judge called it part of CS 481, which made it a
-  Project under the class rather than the class's part.
-- **Lakeshore University was counted twice.** The answer key read the library inside the school as the school again.
+Built again the same way at `95350d7` (`igneous_persona_poster_mon`, 2026-12-03), the rows above hold, and a resume
+is no record of a class: it shows you took the class, it isn't part of it. Each resume is a record only of the project
+it lists that stands on its own, Tidepool (2026) and the campus bike-share dashboard (2024). That build made 119 calls
+in three runs (118, 1, 0): to Haiku 79 batches of link checks, 14 umbrella questions and a batch of thread pairs; to
+Sonnet 13 thread judgments, 7 second looks at links, 2 batches of same-person checks, 2 resume readings and a screen of
+names.
 
-A copy built with the model before the checker's same-person instructions changed (#345) keeps that checker's
-same-person drops (#347). On such a copy, rebuilt at `3f1282c`, identity clusters stay at P 1.00 / R 0.74, while the
-thread rows above hold.
+A copy built with the model before the checker's same-person instructions changed keeps that checker's same-person
+drops. On such a copy, rebuilt at `3f1282c`, identity clusters stay at P 1.00 / R 0.74, while the thread rows above
+hold.
 
 Two other seeds, the same life with other times and everyday noise, score the same against the default seed's answer
 key (main at `0c55e34`, 2026-12-03): every gold thread found, none twice, no record leaked, 12 of 12 placed, no

@@ -619,8 +619,8 @@ def graph_node_topics(node_id: int = PathParam(ge=1), limit: int = Query(6, ge=1
                       s: Session = Depends(get_session)):
     """What you talk about with a person: topics clustered from your conversations with them (all of their
     identities), 'lately' (a record in the last 90 days) and 'earlier' (only before), recency-weighted as closeness
-    is, `limit` of each. Each topic has a name (a cheap model's, from opted-in records only, cached; else its
-    distinctive terms), how many records and cards of the newest (the next route pages through the rest), dates, the
+    is, `limit` of each. Each topic has a name (a cheap model's, given a page of topics at a time from opted-in
+    records only, cached; else its distinctive terms), how many records and cards of the newest (the next route pages through the rest), dates, the
     group conversations it happened in and the life thread it belongs to (graph/person_topics.py). 404 for an unknown
     node, 422 for anything but a person other than you."""
     try:

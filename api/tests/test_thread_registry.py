@@ -509,6 +509,66 @@ def test_a_resume_the_model_reads_puts_its_class_projects_in_their_classes_and_t
     assert state() == (rows, classes, names)  # a second run changes nothing
 
 
+# Two versions of a resume, each listing coursework by title, as the student's do: one written while CS 341 was taught,
+# one while CS 481 was, which also lists the capstone's project with its course.
+OLD_RESUME = ("Mo Self\nResume\nEducation\nState University, B.S. Computer Science\n"
+              "Coursework: Operating Systems (in progress), Data Structures\nProjects\n"
+              "Campus bike dashboard: dock availability from the city's open data.\n" + "experience " * 60)
+OLD_READING = {"is_about_owner": True, "person_name": "Mo Self", "experience": [], "education": [], "projects": [
+    {"name": "Campus bike dashboard", "description": "dock availability from the city's open data", "org": "",
+     "course": ""}]}
+NEW_RESUME = ("Mo Self\nResume\nEducation\nState University, B.S. Computer Science\n"
+              "Coursework: Operating Systems, Senior Capstone\nProjects\n"
+              "Harborline (CS 481 capstone): a live map of the harbor shuttle.\n" + "experience " * 60)
+NEW_READING = {"is_about_owner": True, "person_name": "Mo Self", "experience": [], "education": [], "projects": [
+    {"name": "Harborline", "description": "CS 481 capstone: a live map of the harbor shuttle.", "org": "",
+     "course": "CS 481"}]}
+TITLES = {"CS 341": "Operating Systems", "CS 481": "Senior Capstone"}  # how the judge named the student's classes
+
+
+@pytest.mark.usefixtures("local_models")
+def test_a_resume_shows_you_took_a_class_and_is_no_part_of_it(db, monkeypatch):
+    """With the model on, the judge gives each class its title as a defining term ("CS 341 Operating Systems"), and a
+    resume lists coursework by title. A resume written while a class was taught names its title, and the class's code
+    too when it lists the class's project, but describes you: it is no record of the class, even through the project it
+    lists for it, which the class holds as its part. The project of your resume that stands on its own still holds the
+    resume that lists it."""
+    capstone(db)
+    for i in range(6):
+        life_threads._mail(db, f"cs341-{i}", "prof.moss@state.edu", [ME], f"CS 341 week {i + 1}", at(5 + 7 * i),
+                           "This week: file systems.")
+    life_threads._doc(db, "fs", "school/cs341/fs-notes.md", "fs-notes.md", at(30), "Notes on CS 341 file systems.")
+    life_threads._doc(db, "fs", "Career/Mo_Self_Resume_2025.pdf", "Mo_Self_Resume_2025.pdf", at(20), OLD_RESUME)
+    life_threads._doc(db, "fs", "Career/Mo_Self_Resume.docx", "Mo_Self_Resume.docx", at(130), NEW_RESUME)
+    db.commit()
+
+    def model(system, user, schema, **options):
+        props = schema["properties"]
+        if "is_about_owner" in props:
+            return (OLD_READING if "bike dashboard" in user else NEW_READING), {}
+        out, usage = life_threads.model(system, user, schema, **options)
+        if "defining_terms" in props and (title := TITLES.get(out["name"])):
+            out = {**out, "name": f"{out['name']} {title}", "defining_terms": [*out["defining_terms"], title]}
+        return out, usage
+
+    monkeypatch.setattr(llm, "structured", model)
+    monkeypatch.setattr(llm.settings, "llm_sources", life_threads.SOURCES)
+    monkeypatch.setattr(llm.settings, "local_sources_model_enabled", True)
+    pipeline.run(db)
+
+    resumes = set(db.execute(text("SELECT id FROM source_items WHERE external_id LIKE 'Career/%'")).scalars())
+    classes = dict(db.execute(text("""SELECT name, id FROM nodes WHERE type = 'Project'
+                                      AND props->>'kind' = 'class'""")).all())
+    assert set(classes) == {"CS 341 Operating Systems", "CS 481 Senior Capstone"}
+    assert "Operating Systems" in db.execute(text("""SELECT terms FROM thread_registry
+                                                     WHERE name = 'CS 341 Operating Systems'""")).scalar()
+    for name, tid in classes.items():
+        assert records(db, tid) and not records(db, tid) & resumes, name
+    assert db.execute(text("SELECT merged_by FROM thread_registry WHERE name = 'Harborline'")).scalar() == "part"
+    old = db.execute(text("SELECT id FROM source_items WHERE external_id = 'Career/Mo_Self_Resume_2025.pdf'")).scalar()
+    assert records(db, project(db, "Campus bike dashboard")) == {old}
+
+
 def shown(s) -> list[tuple]:
     """(id, key, name, start, end) of every thread, its dates as the explorer and the MCP server show them."""
     return [(r.id, r.key, r.name, datetime.fromisoformat(r.start), datetime.fromisoformat(r.end))

@@ -489,7 +489,8 @@ def topics(person_node_id: NodeId, limit: Annotated[int, Field(ge=1, le=20)] = 6
                 else:
                     more[section] += 1
         shown = [*sections["lately"], *sections["earlier"]]
-        by_model = pt.named_by_model(c, shown, d.sources, may_call=False)  # names a model gave from shared records
+        # Names a model gave the page these topics are on, from shared records.
+        by_model = pt.named_by_model(c, (found.lately, found.earlier), shown, d.sources, may_call=False)
         blocked = rejected(s)
 
         def view(t: int, topic) -> dict:
