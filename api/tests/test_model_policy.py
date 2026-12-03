@@ -297,17 +297,87 @@ def test_a_cached_resume_still_counts_with_the_model_off(graph, monkeypatch):
         assert profile.extract(s, doc)["person_name"] == "Me Myself"
 
 
+def _cite_memberships(s, g) -> None:
+    """Each membership in a thread with a record of it: Sam's in his mail, Pat's in Pat's texts."""
+    for person, thread, message in (("sam", "platform", "g5"), ("pat", "platform", "i5"), ("sam", "atlas", "g1")):
+        s.execute(text("""
+            INSERT INTO edge_evidence (edge_id, source_item_id, kind)
+            SELECT e.id, m.source_item_id, 'member' FROM edges e, nodes m
+            WHERE e.src = :p AND e.dst = :t AND e.type = 'INVOLVED_IN' AND m.id = :m"""),
+            {"p": g[person], "t": g[thread], "m": g["items"][message]})
+
+
 def test_lightrag_export_holds_only_opted_in_records(graph, monkeypatch):
+    """LightRAG sends what it loads to its model: the export cites only opted-in records and names only what they
+    name. Sam's part in the Atlas platform is cited by his mail; Pat's, known from texts, is left out, and so is
+    Sam's part in Atlas, which you rejected."""
     from igneous.interop.lightrag import export
 
     monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
     with SessionLocal() as s:
+        _cite_memberships(s, graph)
         kg = export(s)
-    assert kg["chunks"] and all(c["file_path"].startswith("gmail/") for c in kg["chunks"])
-    assert "PRIVATEMARKER" not in json.dumps(kg) and "Pat Private" not in json.dumps(kg)
-    monkeypatch.setattr(llm.settings, "llm_sources", "")
-    with SessionLocal() as s:
+        monkeypatch.setattr(llm.settings, "llm_sources", "")
         assert export(s)["chunks"] == []
+        s.rollback()
+    assert kg["chunks"] and all(c["file_path"].startswith("gmail:") for c in kg["chunks"])
+    assert [r["description"] for r in kg["relationships"]] == ["Sam Shared took part in Atlas platform."]
+    assert "PRIVATEMARKER" not in json.dumps(kg) and "Pat Private" not in json.dumps(kg)
+
+
+def test_lightrag_demo_asks_through_llm_and_answers_a_question_again_from_the_cache(graph, monkeypatch, tmp_path):
+    """The LightRAG demo asks the model through llm.complete, with what LightRAG retrieved from the export (opted-in
+    records only), and caches each answer: the same question on the same export asks nothing again."""
+    import asyncio
+    import importlib.util
+    import sys
+    from pathlib import Path
+    from types import ModuleType, SimpleNamespace
+
+    from igneous.interop.lightrag import write
+
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    kg_file = tmp_path / "kg.json"
+    with SessionLocal() as s:
+        _cite_memberships(s, graph)
+        write(s, kg_file)
+        s.rollback()
+
+    class Retriever:
+        """LightRAG as far as the demo sees it: it loads the export, and asks the model with what it retrieved."""
+        def __init__(self, **kwargs):
+            self.model = kwargs["llm_model_func"]
+
+        async def initialize_storages(self):
+            pass
+
+        async def ainsert_custom_kg(self, kg):
+            self.kg = kg
+
+        async def aquery(self, question, param):
+            context = [r["description"] for r in self.kg["relationships"]] + [c["content"] for c in self.kg["chunks"]]
+            return await self.model(question + "\n\n" + "\n".join(context), system_prompt="Answer from the context.")
+
+        async def finalize_storages(self):
+            pass
+
+    fake = ModuleType("lightrag")
+    fake.LightRAG, fake.QueryParam = Retriever, SimpleNamespace
+    utils = ModuleType("lightrag.utils")
+    utils.EmbeddingFunc = lambda **_kw: object()
+    monkeypatch.setitem(sys.modules, "lightrag", fake)
+    monkeypatch.setitem(sys.modules, "lightrag.utils", utils)
+    spec = importlib.util.spec_from_file_location("lightrag_demo", Path(__file__).parents[1] / "eval/lightrag_demo.py")
+    demo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(demo)
+    rec = Recorder()
+    monkeypatch.setattr(llm, "chat", rec)
+    monkeypatch.setattr(llm.settings, "llm_enabled", True)
+    for _ in range(2):
+        asyncio.run(demo.main(str(kg_file), "Who worked on the Atlas platform?"))
+    assert len(rec.prompts) == 1
+    assert "Sam Shared took part in Atlas platform." in rec.prompts[0] and "Atlas status" in rec.prompts[0]
+    assert rec.leaked() == []
 
 
 def test_whole_corpus_tools_refuse_unless_every_source_is_opted_in(graph, monkeypatch):

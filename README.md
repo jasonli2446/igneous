@@ -23,6 +23,7 @@ and a synthetic persona, an invented student's two years across every kind of so
 [Configuration](#configuration) ·
 [Command line](#command-line) ·
 [MCP server](#mcp-server) ·
+[LightRAG export](#lightrag-export) ·
 [Evaluation](#evaluation) ·
 [Troubleshooting](#troubleshooting) ·
 [Known limits](#known-limits) ·
@@ -138,8 +139,8 @@ privacy](#hosted-models-and-privacy) covers what this means in practice.
   computer and the web app's origin (`access.py`).
 - **The CLI** (`igneous`): everything the Sources page does, plus search, research, checks and exports.
 - **The MCP server** (`igneous mcp`): the graph as tools for Claude Code, Claude Desktop, Cursor or any MCP client.
-- **The LightRAG export** (`igneous export lightrag DIR`): the graph as LightRAG's custom knowledge graph
-  (`api/eval/README.md` measures it).
+- **The LightRAG export** (`igneous export lightrag FILE`): the graph's facts and the records each cites, as
+  LightRAG's custom knowledge graph ([LightRAG export](#lightrag-export); `api/eval/README.md` measures it).
 
 ## Requirements
 
@@ -305,8 +306,9 @@ make persona CLEAN=1  # the same, replacing an igneous_persona that exists
 Point the API at it with `IGNEOUS_DATABASE_URL=postgresql+psycopg://igneous:igneous@localhost:5432/igneous_persona`.
 The persona database takes no other source and stores no account. The build places her classes under Lakeshore
 University, her job's threads under Northwind Robotics and the Heron field trials under her internship, and leaves
-her trips and her side project on their own. Without a model, threads are named by their term and months ("Lisbon ·
-Jan-Mar 2025"). With a key and the persona's sources opted in
+her trips and her side project on their own. Without a model, a thread is named by its term and the months it is
+shown with, each year where its months are ("Lisbon · Jan-Mar 2025", "Northwind · Nov 2024-Feb 2025"); a class's
+months are its term. With a key and the persona's sources opted in
 (`IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard`, `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`), a
 build also names them and checks each placement. Its gold set makes it an evaluation too (`api/eval/README.md`), and
 `docs/final-demo.md` is the demo that runs on it.
@@ -387,7 +389,7 @@ by default, which means no model call at all; Ask then says to opt a source in (
 
 | What | Where to | When |
 |---|---|---|
-| Prompts: text from the opted-in sources only, names only of what those records name, an address or number only when they carry it, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, and a build's judgments, with a key and an opted-in source |
+| Prompts: text from the opted-in sources only, names only of what those records name, an address or number only when they carry it, counts for the rest | Amazon Bedrock, or the Claude API with a Claude API key | Ask, research, `--extract`, a build's judgments, and the LightRAG demo's questions (`api/eval/lightrag_demo.py`), with a key and an opted-in source |
 | MCP tool answers, under the same rule | The model your MCP client runs | When an agent calls a tool |
 | Read-only requests, with your token | Google, GitHub, and a calendar feed's host | When you sync that source |
 | Downloads | Hugging Face (the embedding and reranking models, once); Carnegie Mellon (the Enron corpus, `make enron`); the npm registry (Next.js checking for a newer version of itself) | Once, or when the web app starts |
@@ -520,7 +522,7 @@ uv run igneous schedule install                     # macOS: sync and rebuild ev
 
 uv run igneous search "from John Arnold in 2001"   # as the Search page does, with the filters it reads
 uv run igneous research "Brief me on Tidepool"      # a cited briefing from the research agent (paid)
-uv run igneous export lightrag ../data/kg.json     # the graph for LightRAG, from the opted-in sources
+uv run igneous export lightrag ../data/kg.json     # the graph and its evidence for LightRAG, from the opted-in sources
 
 uv run igneous persona generate ../data/persona     # the synthetic persona's exports (make persona does it all)
 uv run igneous sync persona                         # import them: only into igneous_persona or an empty database
@@ -545,7 +547,7 @@ The exception is `research`, which also keeps its run.
 | `find(name)` | A name to node ids: people (every address and number they use, each other one listed with what joined it and the records it rests on), projects, trips, classes, organizations, conversations, events, places, files. Each says what it is in a line: how many messages a person shares with you, what a conversation is (an email thread, a group chat, a chat, an AI chat, a code discussion) and how many take part. A person's `detail` tells them apart from a namesake: where they work or study, when the records shared with the client name it, else the kind of identity they are (a LinkedIn profile, a phone number); never their address's domain |
 | `open_node(node_id)` | What a node is made of, as the explorer opens it; apart from that, the neighbours it adds for context when it has few things of its own (`nearby`); what it is part of; and its activity (message counts and dates). A thread that is an organization's own records (how you were hired there) says it stands for the organization, which names it as its own |
 | `why_connected(a, b)` | Each link between two nodes (its kind; what it says where its kind alone would say it wrong, such as a degree "studied at" a school, and who introduced two people; the rule, AI check or person that made it; who checked it: its own records, the AI checker or you; its reason and records), every message they share and how many conversations hold them, the busiest of those and the events they share, your corrections to the pair; else the shortest path. For two identities of one person, the identity links that make them one, each with its records |
-| `timeline(node_id, other_node_id, limit)` | Dated activity, one entry per record and counterpart with every link between them (a chat day you wrote in and read is one entry), or a pair's history: the links between the two and the records both are on (a mail one sent the other, a chat day both were in). Kinds, directions, dates, record ids and who made an introduction; no record text |
+| `timeline(node_id, other_node_id, limit)` | Dated activity, one entry per record and counterpart with every link between them (a chat day you wrote in and read is one entry), or a pair's history: the links between the two and the records both are on (a mail one sent the other, a chat day both were in). Kinds, directions, dates as written (a date-only record's day, a role's "2025-01"), record ids and who made an introduction; no record text |
 | `commitments(node_id, status, limit)` | Promises the model found in a node's records (`open`, `resolved` or `all`), each with the span it was read from |
 | `sources(node_id, limit, offset)` | The records a node is made of, newest first, with item ids and snippets |
 | `read_item(item_id, offset, max_chars)` | One record in full, in pages |
@@ -590,6 +592,59 @@ client gives it when it connects (Claude Code's: `agent:claude-code`). The explo
 ("Added by claude-code."), and **Remove** on it takes it out, with Undo. An agent can state facts only about you and
 about what it can see (what the opted-in records name), and never that two people are one.
 
+## LightRAG export
+
+`igneous export lightrag FILE` writes the graph as LightRAG's custom knowledge graph, which LightRAG loads with
+`insert_custom_kg` instead of extracting entities of its own. It holds the graph's facts, each citing a record:
+
+- **Entities:** the people (each person once, under all their identities), organizations, projects and life threads the
+  explorer shows, and the topics, commitments and decisions messages state. An organization's own thread is the
+  organization, as the explorer draws it, so what is placed under it is part of it. Messages, events, files and group
+  conversations are evidence, not entities.
+- **Facts:** who took part in what, what is part of what (a class in its school, a role at its company, a project in
+  its role), who worked or studied where, who belongs to what (a LinkedIn connection's company), who introduced whom,
+  what is connected (a person to a thread, two threads, two topics the same messages are about), and what a person's
+  messages mention, are about, promise and decide. Each says how many records support it when more than one does.
+- **Left out:** anything hidden or a service, a link the verifier dropped or a pair you rejected, what marketing mail
+  or a notification says, and a fact with no record a model may read.
+
+LightRAG sends what it loads to its model, so the export follows the rule every prompt follows ([What a model may
+read](#what-a-model-may-read)): text only from records in the sources in `IGNEOUS_LLM_SOURCES`, and each entity under
+the name a prompt may use, or not at all. A record is cited by its source and id (`email:412`, which `GET /items/412`
+opens), never by its address, path or handle. Use the Enron demo or the persona for anything you share, never
+personal data.
+
+```bash
+cd api
+IGNEOUS_LLM_SOURCES=email uv run igneous export lightrag ../data/kg.json
+uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/kg.json \
+  "Who introduced Barry Tycholiz to Phillip Allen?"
+```
+
+- Exporting makes no model call and changes nothing in the database. `--limit N` keeps the facts the newest N records
+  support, from any source.
+- A fact cites one of the records behind it: a stated link's before an inferred one's, the link's own before its
+  other evidence, then the newest. It cites the chunk of that record that holds the fact's quoted span, or else the
+  one that names its two ends. A record search doesn't index (a LinkedIn profile) is chunked for the export alone. The
+  other records behind the fact are counted in its description, not cited.
+- LightRAG keeps one relationship per pair of entities, so the facts about a pair share it: its description says each
+  one, and when they cite different records it cites a bundle of their excerpts, each with its source and id.
+  Namesakes are told apart as `find` tells them apart: Alex Chen (Northwind Robotics) and Alex Chen (Lakeshore
+  University).
+- Loading makes no model call: LightRAG takes the entities and relationships as they are and embeds them on this
+  computer. A question costs two calls, for its keywords and its answer, through `igneous.llm`, and the answer is
+  cached: the same question on the same export asks nothing again. `--context-only`, with the entity to look up named
+  by `--keyword`, shows what LightRAG retrieves without any call:
+
+```bash
+uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/kg.json \
+  "Who introduced Barry Tycholiz to Phillip Allen?" --context-only --keyword "Barry Tycholiz"
+```
+
+`api/eval/README.md` records what LightRAG answered from the persona and the Enron demo. `tests/test_lightrag.py`
+checks the export; run it with LightRAG installed to check LightRAG's own loader and retrieval on it too: `uv run
+--with lightrag-hku==1.5.7 python -m pytest -q tests/test_lightrag.py`.
+
 ## Evaluation
 
 `api/eval/README.md` has every measurement, how to reproduce it, and the conditions it was taken under.
@@ -601,6 +656,7 @@ about what it can see (what the opted-in records name), and never that two peopl
 | Entity resolution: 228 pairs labeled by a model, not by hand | Precision 0.955, recall 0.949, F1 **0.952** | 2026-12-02, commit `e3d426d` |
 | The persona's life threads and identities | 14 of 14 threads found, none twice, 12 of 12 placed; identities: precision 1.00, recall 0.96 | 2026-12-02, commit `e3d426d` |
 | Scale: ten Enron mailboxes, 120,139 emails | Built end to end, killed and resumed with the same graph; hybrid search p50 0.46 s; Ask's evidence 0.843 | 2026-12-02 (`api/eval/results/2026-12-02-scale*.json`) |
+| LightRAG answering from the export: who worked on a project and what is under an organization (the persona), who introduced two people (the Enron demo) | 3 of 3 right, each citing records; no model call to load, two per question | 2026-12-03, commit `2ce0fcb` |
 
 Ask's answers as it ships now haven't been graded: that needs the model key.
 

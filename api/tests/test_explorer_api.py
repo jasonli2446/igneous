@@ -613,6 +613,47 @@ def test_the_timeline_names_counterparts_as_the_explorer_does(world, client, mon
     assert people and all(c["name"] for c in people)
 
 
+def test_the_timeline_gives_each_date_as_it_was_written_west_of_utc(db, monkeypatch):
+    """In Los Angeles, UTC midnight is the evening before. Tomás is a LinkedIn connection made on 2022-07-30, a
+    date-only record: his link to his company reads that date, as its evidence does, through the API and the MCP tool.
+    A role your LinkedIn states from January 2025 reads "2025-01", with no end while you hold it; his mail stays an
+    instant; and the newest comes first, whichever each is."""
+    import asyncio
+
+    from pipeline_data import linkedin_profile, mail, put
+
+    from igneous import llm, mcp_server, pipeline
+
+    monkeypatch.setattr(llm.settings, "timezone", "America/Los_Angeles")
+    monkeypatch.setattr(llm.settings, "llm_sources", "linkedin,gmail")  # what the MCP tool may name
+    put(db, "linkedin", "connection/tomas-reyes", "Tomás Reyes", {
+        "kind": "connection", "name": "Tomás Reyes", "company": "Harbor Street Coffee", "position": "Barista",
+        "connected_on": "2022-07-30", "email": "tomas@harbor.test", "url": None, "date_only": True},
+        datetime(2022, 7, 30, tzinfo=UTC), "Tomás Reyes, Barista at Harbor Street Coffee. Connected on 2022-07-30.")
+    for i, (sender, to) in enumerate([("tomas@harbor.test", "sam@a.test"), ("sam@a.test", "tomas@harbor.test")]):
+        mail(db, f"coffee{i}", sender, [to], "Coffee?", datetime(2023, 3, 4, 2 + i, tzinfo=UTC), thread="t-coffee")
+    linkedin_profile(db, "Me Myself", [{"org": "Acme Robotics", "title": "Engineer", "start": "2025-01"}])
+    db.commit()
+    pipeline.run(db, ["spine", "self", "profile"])
+    tomas, me, acme = (db.execute(text(sql)).scalar_one() for sql in (
+        "SELECT id FROM nodes WHERE type = 'Person' AND name = 'Tomás Reyes'",
+        "SELECT id FROM nodes WHERE COALESCE((props->>'self')::bool, false)",
+        "SELECT id FROM nodes WHERE type = 'Organization' AND name = 'Acme Robotics'"))
+    client = TestClient(app)
+    entries = client.get("/timeline", params={"a": tomas}).json()["entries"]
+    assert [[x["type"] for x in e["links"]] for e in entries] == [["RECEIVED"], ["SENT"], ["MEMBER_OF"]]  # newest first
+    *mail_, member = (e["interval"] for e in entries)
+    assert [(datetime.fromisoformat(m["from"]), datetime.fromisoformat(m["to"])) for m in mail_] == [
+        (datetime(2023, 3, 4, h, tzinfo=UTC),) * 2 for h in (3, 2)]
+    assert member == {"from": "2022-07-30", "to": "2022-07-30"} == {
+        k: entries[-1]["provenance"]["evidence"]["occurred_at"] for k in ("from", "to")}
+    told = json.loads(asyncio.run(mcp_server.server.call_tool("timeline", {"node_id": tomas})).content[0].text)
+    assert [e["interval"]["from"][:10] for e in told["entries"]] == ["2023-03-04", "2023-03-04", "2022-07-30"]
+    assert told["entries"][-1]["interval"] == member
+    (role,) = client.get("/timeline", params={"a": me, "b": acme}).json()["entries"]
+    assert role["interval"] == {"from": "2025-01", "to": None}
+
+
 def test_why_two_strangers_are_linked_goes_around_hubs_and_hidden_nodes(db, monkeypatch):
     """With nothing in common, two people are joined by the shortest route through nodes that may be shown, never
     through a hub (more links than PATH_FANOUT), however many of the route's edges reach it."""

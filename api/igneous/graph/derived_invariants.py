@@ -4,6 +4,8 @@
   thread_without_row      a thread Project no active registry row builds
   merged_row_dangling     a merged registry row whose merged_into chain doesn't end at an active row
   duplicate_aliases       a Project lists one alias twice
+  thread_name_off_span    a thread named without the model whose name says other months than it is shown with (its
+                          first term and the months of props.start to props.end: graph/threads.py `_fallback_name`)
   dropped_edge_live       a link the verifier dropped is in the graph as well as in edges_dropped
   orphan_org_thread       an org thread the backbone made for an organization that no longer stands for it
   orphan_role             a role's thread (graph/backbone.py) not under the thread of the organization it is at
@@ -18,6 +20,8 @@
   affiliation_from_notice a link to where someone works or studies (WORKED_AT, MEMBER_OF) that cites a notification or
                           marketing record (graph/organizations.py)
 """
+from datetime import datetime
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -64,6 +68,20 @@ def alias_violations(s: Session) -> list[Violation]:
                   AND jsonb_array_length(n.props->'aliases') >
                       (SELECT count(DISTINCT a) FROM jsonb_array_elements_text(n.props->'aliases') a)
                 ORDER BY n.id"""))]
+
+
+def name_violations(s: Session) -> list[Violation]:
+    """A thread named without the model reads as the months it is shown with, never as a span it isn't."""
+    from igneous.graph.threads import _fallback_name
+
+    return [Violation(code="thread_name_off_span", node_id=r.id, details={"key": r.key, "name": r.name},
+                      message="a thread named without the model names other months than it is shown with")
+            for r in s.execute(text("""
+                SELECT id, key, props->>'original_name' AS name, props->'terms'->>0 AS term, props->>'start' AS a,
+                       props->>'end' AS b
+                FROM nodes WHERE type = 'Project' AND props->>'derived' = 'threads'
+                  AND props->>'named_from' = 'records' AND props ? 'start' AND props ? 'end' ORDER BY id"""))
+            if r.term and r.name != _fallback_name(r.term, datetime.fromisoformat(r.a), datetime.fromisoformat(r.b))]
 
 
 def dropped_violations(s: Session) -> list[Violation]:
@@ -171,6 +189,6 @@ def affiliation_violations(s: Session) -> list[Violation]:
 
 def check(s: Session) -> list[Violation]:
     """Every check above, in order."""
-    return [*rejected_pair_violations(s), *registry_violations(s), *alias_violations(s), *dropped_violations(s),
-            *orphan_project_violations(s), *domain_violations(s), *one_thing_violations(s),
+    return [*rejected_pair_violations(s), *registry_violations(s), *alias_violations(s), *name_violations(s),
+            *dropped_violations(s), *orphan_project_violations(s), *domain_violations(s), *one_thing_violations(s),
             *affiliation_violations(s)]
