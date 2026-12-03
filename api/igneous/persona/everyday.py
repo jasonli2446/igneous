@@ -711,9 +711,10 @@ ASIDES = [
      "one big pan.", "Brown 8 seasoned thighs, set aside. Soften onion, pepper and garlic with sofrito, toast 3 cups "
      "of rice with a spoon of tomato paste and sazón, add 4 1/2 cups of stock and the chicken, cover and cook 25 "
      "minutes on low. Peas and olives at the end."),
-    (d(2024, 10, 13), "Budget for a student apartment", "I pay $710 rent and make about $600 a month. How should I "
-     "budget the rest of my expenses?", "Start from fixed costs (rent, phone, transit), then set weekly caps for "
-     "groceries and fun, and put any surplus first into an emergency fund of one month's expenses."),
+    (d(2024, 10, 13), "Budget for a student apartment", "I pay $710 rent and, since I quit my cafe job, have about $600 "
+     "a month from savings and my parents for everything else. How should I budget it?", "Start from fixed costs "
+     "(phone, transit), then set weekly caps for groceries and fun, and keep a small cushion for surprises until you "
+     "have income again."),
     (d(2025, 1, 5), "Gift ideas for a mom who gardens", "Birthday gift ideas under $50 for my mom, who gardens and "
      "likes to cook.", "A Japanese hori-hori garden knife, a set of heirloom seeds she can't find locally, a "
      "herb-drying rack, or a cookbook organized by what's in season."),
