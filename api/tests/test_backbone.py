@@ -136,6 +136,37 @@ def test_a_second_thread_named_for_the_org_hands_its_children_up_with_the_record
                        WHERE e.src = :c AND e.dst = :t AND e.extractor = 'backbone'""", c=kiosk, t=kept) == [(record,)]
 
 
+def test_a_name_your_organization_goes_by_is_never_an_umbrella_over_its_threads(db, monkeypatch):
+    """With the model on, the umbrella check asks whether a word several threads share names an organization they sit
+    under, and the cheap model said yes to "Northwind" (#338), over Northwind's hiring and the field trials. Northwind
+    Robotics is on your backbone already, holding its threads: "Northwind", the word the backbone knows a thread named
+    for it by, is that org, never a second one above its threads. A word no org of yours goes by still can be one."""
+    from igneous.graph import threads
+    from igneous.graph.derived import Writer
+
+    me_id = me(db)
+    org = db.execute(text("""INSERT INTO nodes (type, key, name) VALUES ('Organization', 'org:northwind-robotics',
+                             'Northwind Robotics') RETURNING id""")).scalar_one()
+    db.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:me, :o, 'WORKED_AT', 'profile')"),
+               {"me": me_id, "o": org})
+    for name in ("Hiring", "Field trials"):
+        tid = thread(db, name, "2025-01-05", "2025-08-20")
+        for month in range(1, 9):
+            record = db.execute(text("""
+                INSERT INTO source_items (source, external_id, content_hash, title, body_text, occurred_at)
+                VALUES ('gmail', :e, :e, 'notes for the month', 'the Northwind sync, then the Maker Guild booth', :at)
+                RETURNING id"""), {"e": f"{name}/{month}", "at": datetime(2025, month, 10, tzinfo=UTC)}).scalar_one()
+            message = db.execute(text("""INSERT INTO nodes (type, key, name, source_item_id)
+                                         VALUES ('Message', :k, 'notes', :r) RETURNING id"""),
+                                 {"k": f"fp-{name}-{month}", "r": record}).scalar_one()
+            db.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:m, :t, 'PART_OF', 'threads')"),
+                       {"m": message, "t": tid})
+    monkeypatch.setattr(llm, "structured", lambda *_a, **_k: ({"umbrella": True, "confidence": 0.85}, {}))
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    threads.umbrellas(db, Writer(db, threads.EXTRACTOR, threads.VERSION))
+    assert rows(db, "SELECT name FROM nodes WHERE type = 'Project' AND (props->>'umbrella')::bool") == [("Maker Guild",)]
+
+
 def roles_at(s, me_id: int) -> dict[str, list[tuple]]:
     """Your organizations by key, each with its roles (title, start, end, via) as its one WORKED_AT link holds them."""
     return {key: [(r["title"], r["start"], r["end"], r["via"]) for r in props["roles"]]
@@ -173,6 +204,24 @@ def test_one_organization_spelled_two_ways_keeps_every_role_and_one_degree_spell
                                  ("B.S. Computer Science", "2020-09", "2024-05", "your resume")]}
     assert dict(rows(db, "SELECT key, name FROM nodes WHERE type = 'Organization'")) == {
         "org:northwind-robotics": "Northwind", "org:state-university": "State University"}
+
+
+def test_a_degree_your_resume_dates_only_by_graduation_is_the_one_your_linkedin_dates(db):
+    """With the model on, your resume is read too. Read as the model read the student's (#338), it gives your degree
+    only the month you graduate and spells it its own way; LinkedIn says when you started and finished. One degree,
+    starting when LinkedIn says, so the school has no role threads and its class sits right under it."""
+    me_id = me(db)
+    linkedin(db, education=[("Lakeshore University", "Bachelor of Science - BS, Computer Science", "2022", "2026")])
+    resume(db, datetime(2026, 2, 12, tzinfo=UTC), education=[
+        {"school": "Lakeshore University", "degree": "B.S. Computer Science, minor in Environmental Science",
+         "start": "", "end": "2026-05", "domain_hint": "lakeshore.example.edu"}])
+    db.commit()
+    profile.run(db, log=None)
+    assert roles_at(db, me_id) == {"org:lakeshore-university": [
+        ("B.S. Computer Science, minor in Environmental Science", "2022", "2026-05", "your resume")]}
+    thread(db, "CS 341", "2024-08-26", "2024-12-13", kind="class")
+    backbone.run(db, log=None)
+    assert parents(db) == {"CS 341": "Lakeshore University"}
 
 
 def test_a_newer_resume_wins_on_dates_and_an_older_one_adds_what_it_left_out(db):

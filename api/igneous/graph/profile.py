@@ -8,7 +8,7 @@ you use. So the biggest parts of your life come from there first, and everything
      each on a line of its own. Newest first. Every version is read once (cached by content), and counts only when it
      is about you and names you.
   2. One structured extraction per version: experience {org, title, start, end}, education {school, degree,
-     start, end}, projects {name, description}. Each fact keeps the document it came from, and each date the
+     start, end}, projects {name, description, course}. Each fact keeps the document it came from, and each date the
      precision the document gives it (a year, a month or a day: igneous/when.py `stated`): it covers every day it
      states, and reads as it was written, a degree "2022 - 2026", never "Jan 2022 - Dec 2026".
   3. Experience and education -> you WORKED_AT an Organization named as you name it ("BigCo", "Startup Studio",
@@ -20,14 +20,17 @@ you use. So the biggest parts of your life come from there first, and everything
      spans them all (valid_from, valid_to). The backbone gives an organization with several roles a thread for
      each, and places under it what your description of a role there names (graph/backbone.py). These are stated facts
      (extractor 'profile'): never judged by the verifier. Projects -> pinned rows in the thread registry (origin
-     'profile'), named as you name them and found by their full name, or a word of it that stands for the project in
-     your records ("Atlas" for "Atlas Mobile App", not "Mobile").
+     'profile'), named as you name them and found by their full name, or a name word of it that stands for the
+     project in your records ("Atlas" for "Atlas Mobile App", not "Mobile"; a word the name writes in lowercase, as
+     "based" in "Raft-based key-value store", is a common word, never a name). A project your document says you did
+     for a course ("Harborline (CS 481 capstone)") names that course on its row (anchor 'course'): the class holds it
+     as its part, one thread (graph/resolve_threads.py).
   4. A role is one title at one organization over one stretch of time: the same title in two documents, at dates
      that overlap, is one role, while a second stint is another; a degree at one school is one whatever each document
-     calls it ("B.S. Computer Science", "Bachelor of Science - BS, Computer Science") at dates that overlap. Every
-     version adds to it: an older version adds what the newer ones left out, and a newer one wins on title and dates,
-     except that an end it leaves open ("present") gives way to an end another document states for after the newer
-     one was written. Two names of one organization (your resume's "Northwind" and LinkedIn's "Northwind Robotics",
+     calls it ("B.S. Computer Science", "Bachelor of Science - BS, Computer Science") at dates that overlap. A date a
+     document leaves out covers any (a resume that gives only the month you graduate). Every version adds to it: an
+     older version adds what the newer ones left out, and a newer one wins on title and dates, except that an end it
+     leaves open ("present") gives way to an end another document states for after the newer one was written. Two names of one organization (your resume's "Northwind" and LinkedIn's "Northwind Robotics",
      the company its people name) are one organization with every role from both, named as the newest document
      names it. Each project comes from the newest version that names it the same way.
 
@@ -73,9 +76,9 @@ SCHEMA = {
             "properties": {"school": {"type": "string"}, "degree": {"type": "string"}, "start": {"type": "string"},
                            "end": {"type": "string"}, "domain_hint": {"type": "string"}}}},
         "projects": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False, "required": ["name", "description", "org"],
+            "type": "object", "additionalProperties": False, "required": ["name", "description", "org", "course"],
             "properties": {"name": {"type": "string"}, "description": {"type": "string"},
-                           "org": {"type": "string"}}}},
+                           "org": {"type": "string"}, "course": {"type": "string"}}}},
     },
 }
 
@@ -178,7 +181,7 @@ def _described(doc, entry: dict) -> str:
 
 def cache_key(body: str) -> str:
     """Where the reading of a document with this text is cached (llm_cache)."""
-    return "profile-extract:v3:" + hashlib.sha256(body.encode()).hexdigest()
+    return "profile-extract:v4:" + hashlib.sha256(body.encode()).hexdigest()
 
 
 def extract(s: Session, doc) -> dict | None:
@@ -205,7 +208,8 @@ def extract(s: Session, doc) -> dict | None:
             "project is the project or client ('Acme Client'); otherwise parent and project are ''. Dates as YYYY-MM "
             "(or YYYY, or 'present'). domain_hint: the organization's or school's own email/web domain if you can "
             "tell (employer.com, university.edu), else ''; a lab or program inside a university has no domain of its own (''). "
-            "A project's org: the employer or lab it was done for, else ''. If the "
+            "A project's org: the employer or lab it was done for, else ''. A project's course: the course it was "
+            "done for, by its code as written ('CS 481'), when the document says so, else ''. If the "
             "document isn't about its owner, is_about_owner=false and leave the lists empty. person_name: the full "
             "name of the person the document is about, exactly as written at the top.",
             doc.body_text[:12000], SCHEMA, max_tokens=3000)
@@ -240,15 +244,13 @@ def _last(role: dict) -> date:
 
 
 def _same_role(a: dict, b: dict) -> bool:
-    """Two documents' entries for one role: the same title, at dates that overlap (or one of them gives none); or, at a
-    school, a degree at dates that overlap, however each spells it ("B.S. Computer Science", "Bachelor of Science -
-    BS, Computer Science"). Two stints with one title are two roles. A date covers every day it states: "2026" ends
-    in December, "2025-05" at the end of May."""
-    same_title = norm(a["title"]) == norm(b["title"])
-    if not a["start"] or not b["start"]:
-        return same_title
+    """Two documents' entries for one role: the same title, at dates that overlap; or, at a school, a degree at dates
+    that overlap, however each spells it ("B.S. Computer Science", "Bachelor of Science - BS, Computer Science"). Two
+    stints with one title are two roles. A date covers every day it states ("2026" ends in December, "2025-05" at the
+    end of May), and one a document leaves out covers any: a resume that says only when you graduate ("May 2026")
+    holds the same degree as a profile that says when you started."""
     overlap = _first(a) <= _last(b) and _first(b) <= _last(a)
-    return overlap and (same_title or (a["school"] and b["school"]))
+    return overlap and (norm(a["title"]) == norm(b["title"]) or (a["school"] and b["school"]))
 
 
 def _merge_role(kept: dict, older: dict) -> None:
@@ -262,13 +264,15 @@ def _merge_role(kept: dict, older: dict) -> None:
 
 
 def aliases(s: Session, name: str) -> list[str]:
-    """Words of a project's name that stand for it on their own: at least ALIAS_SHARE of the life-source records
-    naming the word (as a whole word) name the whole project too. A word used for other things ("Mobile" in your
-    phone bills) isn't one, nor is a generic word."""
+    """Name words of a project's name that stand for it on their own: at least ALIAS_SHARE of the life-source records
+    naming the word (as a whole word) name the whole project too. A name word is one the name writes with a capital
+    ("Kestrel" in "Kestrel Mobile Suite"), as a thread's terms are (graph/threads.py): a word it writes in lowercase
+    ("based" in "Raft-based key-value store") is a common word whatever few records hold it. A word used for other
+    things ("Mobile" in your phone bills) isn't one, nor is a generic word."""
     from igneous.source_catalog import LIFE
 
     out = []
-    for word in dict.fromkeys(re.findall(r"[A-Za-z][A-Za-z0-9]{3,}", name)):
+    for word in dict.fromkeys(re.findall(r"[A-Z][A-Za-z0-9]{3,}", name)):
         if word.lower() in GENERIC_WORDS or word.lower() == name.lower():
             continue
         named, both = s.execute(text("""
@@ -426,20 +430,27 @@ def run(s: Session, log=print) -> dict:
                  sid=first["doc"])
         if e["project"]:
             named_projects.setdefault(oid, {}).setdefault(e["project"], e["project_doc"])
-    # Projects become pinned rows of the thread registry, named as you name them. A row keeps its state (a project
-    # folded into a thread stays its facet); a project your documents no longer list goes.
+    # Projects become pinned rows of the thread registry, named as you name them, each with the course your document
+    # says it was done for (anchor 'course': the class holds it as its part, graph/resolve_threads.py). A row keeps its
+    # state (a project folded into a thread stays its facet); a project your documents no longer list goes.
+    from igneous.graph.threads import course_codes
+
     keys = []
     for k, p in projects.items():
         key = "profile:" + hashlib.sha256(k.encode()).hexdigest()[:16]
         keys.append(key)
         terms = list(dict.fromkeys([p["name"], *aliases(s, p["name"])]))
+        course = set(course_codes(p.get("course") or ""))
+        course = course.pop() if len(course) == 1 else None
         s.execute(text("""
-            INSERT INTO thread_registry (key, name, kind, terms, status, pinned, origin, confidence)
-            VALUES (:k, :n, 'project', :t, 'active', true, 'profile', 1.0)
-            ON CONFLICT (key) DO UPDATE SET name = EXCLUDED.name, terms = EXCLUDED.terms, pinned = true,
-                updated_at = now()
-            WHERE (thread_registry.name, thread_registry.terms) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.terms)
-        """), {"k": key, "n": p["name"][:80], "t": terms})
+            INSERT INTO thread_registry (key, name, kind, terms, status, pinned, origin, confidence, anchor,
+                                         anchor_name)
+            VALUES (:k, :n, 'project', :t, 'active', true, 'profile', 1.0, :a, :c)
+            ON CONFLICT (key) DO UPDATE SET name = EXCLUDED.name, terms = EXCLUDED.terms, anchor = EXCLUDED.anchor,
+                anchor_name = EXCLUDED.anchor_name, pinned = true, updated_at = now()
+            WHERE (thread_registry.name, thread_registry.terms, thread_registry.anchor, thread_registry.anchor_name)
+                  IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.terms, EXCLUDED.anchor, EXCLUDED.anchor_name)
+        """), {"k": key, "n": p["name"][:80], "t": terms, "a": "course" if course else None, "c": course})
         oid = org_ids.get(_slug(p.get("org") or "")) or by_name.get(_slug(p.get("org") or ""))
         if oid:
             named_projects.setdefault(oid, {}).setdefault(p["name"], p["doc"])

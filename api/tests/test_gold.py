@@ -176,3 +176,29 @@ def test_thread_gold_names_records_by_key_and_says_what_sits_under_nothing(db, t
     db.execute(text("DELETE FROM edges WHERE src = :t AND dst = :s"), {"t": trip, "s": school})
     report = tools.threads.score(gold)
     assert report["threads"][1]["parent_ok"] is True and report["threads"][0]["records"] == 0
+
+
+def test_an_organization_inside_the_one_found_is_no_duplicate_of_it(db, tools):
+    """Read with the model, the student's 2024 resume lists a job at Lakeshore University Library, inside the school
+    (#338): the backbone gives that organization a thread under the school's. Its name holds the school's, but it is a
+    part of the school, not the school found twice; a second Project for the school still is."""
+    def org(key, name):
+        return db.execute(text("INSERT INTO nodes (type, key, name) VALUES ('Organization', :k, :n) RETURNING id"),
+                          {"k": key, "n": name}).scalar_one()
+
+    def thread(key, name, stands_for=None):
+        return db.execute(text("INSERT INTO nodes (type, key, name, props) VALUES ('Project', :k, :n, CAST(:p AS jsonb)) "
+                               "RETURNING id"), {"k": key, "n": name, "p": json.dumps(
+                                   {"org": stands_for} if stands_for else {})}).scalar_one()
+    school = thread("backbone:org:lakeshore-university", "Lakeshore University", org("org:lakeshore-university",
+                                                                                    "Lakeshore University"))
+    library = thread("backbone:org:lakeshore-university-library", "Lakeshore University Library",
+                     org("org:lakeshore-university-library", "Lakeshore University Library"))
+    db.execute(text("INSERT INTO edges (src, dst, type, extractor) VALUES (:a, :b, 'PART_OF', 'profile')"),
+               {"a": library, "b": school})
+    gold = {"threads": [{"name": "Lakeshore University", "terms": ["Lakeshore University"]}]}
+    (row,) = tools.threads.score(gold)["threads"]
+    assert (row["found"], row["duplicates"]) == ("Lakeshore University", 0)
+    thread("thread:lakeshore", "Lakeshore University · Sep 2025")  # the school again, as a thread of its own
+    (row,) = tools.threads.score(gold)["threads"]
+    assert (row["duplicates"], row["dup_names"]) == (1, ["Lakeshore University · Sep 2025"])

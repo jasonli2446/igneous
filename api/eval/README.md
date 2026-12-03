@@ -381,6 +381,73 @@ second run:
 The second run changes nothing: the same nodes, links and identities, compared by their keys. A second build from
 scratch gives the same graph too.
 
+**With the model on.** The model-on build is `igneous_persona_poster_mon_fresh`, measured 2026-12-03 at commit
+`3f1282c` (main at `5cd0095` with #338's fixes):
+- It started as a copy of `igneous_persona_poster`, the model-off build, migrated to head and rebuilt.
+- It was then built through the Claude API with `IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard`,
+  `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true` and `IGNEOUS_TIMEZONE=America/New_York`.
+- `igneous pipeline` ran until a run made no model call: three runs.
+
+The model-off column is another copy of the same template, rebuilt by the same code with `IGNEOUS_LLM_ENABLED=false`
+(two runs).
+
+| | Model off | Model on |
+|---|---|---|
+| Gold threads found (and the two roles at Northwind) | 14 of 14 | 14 of 14 |
+| Found twice or more | 0 | 0 |
+| Records that must not be in their thread, but are | 0 | 0 |
+| Placed right | 12 of 12 | 12 of 12 |
+| Who took part: missing or wrongly there | 0 | 0 |
+| Identities: clusters P / R | 1.00 / 0.96 | 1.00 / 0.96 |
+| Identities: pairs ≥ 0.5, P / R | 1.00 / 0.74 | 1.00 / 0.74 |
+| Ask retrieval, recall@10: hybrid / dense / lexical | 0.92 / 0.92 / 0.85 | the same |
+| Ask (`--qa`): answers citing a gold record; unanswerable questions abstained | needs the model | 12 of 13; 2 of 2 |
+
+The build made 89 model calls, all of them the checker's: 87 in its first run, 2 in the second and none in the third.
+- **Haiku 4.5:** 78 batches of link checks.
+- **Sonnet 5.5:** 2 batches of same-person checks, and 9 second looks at links Haiku was unsure of.
+
+Every other question the build asked was answered from the cache of earlier builds of the same template, copied in:
+its judgments of threads, its readings of the resumes, its batches of thread pairs and umbrella questions, and its
+screen of folders and series. Those builds made the same calls through the same API, with the same prompts.
+
+`--qa` made 29 more calls: 15 to Sonnet and 14 to Haiku. Every answer states its question's fact. One cites a record
+outside its gold set.
+
+What the model changes, against the model-off build:
+- **Names and kinds.** The judge names and kinds the threads: "Lisbon spring break" and "Iceland Ring Road graduation
+  trip" (trips), "CS 452 Distributed Systems" and the other classes (class), "Heron field trials" (project), and
+  "Northwind internship" for Northwind's hiring (job).
+- **More records.** Its defining terms find records the fallback's single term doesn't: Lisbon's flight and its Sintra
+  day on the calendar, the mail that introduced Ama in Reykjavik, and the days of the Harborline team chat in CS 481.
+- **The resumes are read.**
+  - Their class projects are parts of their classes: Harborline of CS 481, and the Raft key-value store of CS 452.
+  - Mira's degree, which her resumes and LinkedIn spell differently, is one degree.
+  - The 2024 resume's job at Lakeshore University Library is an organization inside the school. The answer key doesn't
+    count it as the school found twice.
+- **The checker.** It holds a verdict on 916 links:
+  - 30 were settled by their own records;
+  - the model kept 848, dropped 20 and was unsure of 18;
+  - it dropped no same-person link.
+
+  Some drops are wrong (#348), and the resumes become records of the classes their coursework names (#349). Neither
+  changes a number above.
+
+Before #338's fixes, a build the same way at `35df7ac` (121 calls) found 13 of 14 threads, two of them twice, and
+placed 11 of 12:
+- **CS 341 and CS 452 were folded into the resume's Raft key-value store.**
+  - The store's thread took "based" as a word that stands for it. That word is in "Raft-based", and only one other
+    record holds it, a ChatGPT chat about inode-based file systems for CS 341.
+  - Holding that chat and the resume, the store's records named three courses, so it counted as the same course as
+    both classes, and a resume project was kept over a class.
+- **Harborline, CS 481's capstone, stood beside its class.** The pair judge called it part of CS 481, which made it a
+  Project under the class rather than the class's part.
+- **Lakeshore University was counted twice.** The answer key read the library inside the school as the school again.
+
+A copy built with the model before the checker's same-person instructions changed (#345) keeps that checker's
+same-person drops (#347). On such a copy, rebuilt at `3f1282c`, identity clusters stay at P 1.00 / R 0.74, while the
+thread rows above hold.
+
 Two other seeds, the same life with other times and everyday noise, score the same against the default seed's answer
 key (main at `0c55e34`, 2026-12-03): every gold thread found, none twice, no record leaked, 12 of 12 placed, no
 participant error, and identity clusters P 1.00 / R 0.96. Build each with `igneous persona generate ../data/persona

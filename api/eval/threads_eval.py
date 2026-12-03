@@ -11,7 +11,9 @@ says it sits under nothing (a trip with school friends is not part of their scho
 duplicate of it. A record is a stable key (gold.py: {source, external_id} or {source, path}), which holds on any
 build, or a source_items id of the database the file was written on. A gold thread is "found" by the derived Project
 named exactly like it, or else by a Project whose name contains one of its terms (three letters or more), the one
-covering most of must_include. Its records are its own and those of every Project under it (a school holds its
+covering most of must_include; any other such Project is a duplicate, unless it is an umbrella or stands for an
+organization inside the one found (a library or lab your resume puts within the school: graph/backbone.py), which
+are things around it, not it again. Its records are its own and those of every Project under it (a school holds its
 classes'). Reported per thread and in total, so a change that fixes one case and breaks another shows.
 """
 import json
@@ -29,6 +31,7 @@ from igneous.db import SessionLocal
 def _projects(s) -> dict[int, dict]:
     rows = s.execute(text("""
         SELECT p.id, p.name, p.props->>'kind' AS kind, COALESCE((p.props->>'umbrella')::bool, false) AS umbrella,
+               (p.props->>'org')::bigint AS org,
                array_remove(array_agg(DISTINCT n.source_item_id), NULL) AS items
         FROM nodes p LEFT JOIN edges e ON e.dst = p.id AND e.type = 'PART_OF'
         LEFT JOIN nodes n ON n.id = e.src
@@ -84,7 +87,10 @@ def score(gold: dict) -> dict:
         named = [p for p in projects.values() if word.search((p["name"] or "").lower())] if word else []
         matches = by_name or named
         best = max(matches, key=lambda p: (p in by_name, len(held[p["id"]] & inc), len(held[p["id"]])), default=None)
-        dups = [p for p in by_name + named if p is not best and not p["umbrella"]]
+        # The org a found thread stands for may hold orgs of its own, whose names say whose they are ("Lakeshore
+        # University Library" in Lakeshore University): such a Project under it is a part of it, not it again.
+        dups = [p for p in by_name + named if p is not best and not p["umbrella"]
+                and not (p["org"] and best["org"] != p["org"] and (p["id"], best["id"]) in parents)]
         dups = list({p["id"]: p for p in dups}.values())  # a Project named exactly like it and by its terms is one
         found_ids[g["name"]] = best["id"] if best else None
         same_ids[g["name"]] = {best["id"], *(p["id"] for p in dups)} if best else set()
