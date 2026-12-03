@@ -1,0 +1,710 @@
+{
+ "bars": [
+  {
+   "rung": "name alone",
+   "a": "jdoe@north.org",
+   "b": "jane.d@south.org",
+   "score": 0.4,
+   "features": {
+    "name_sim": 1.0,
+    "first_compatible": true,
+    "shared_peers": 0,
+    "shared_weight": 0.0,
+    "jaccard": 0.0,
+    "same_domain": false,
+    "exact_name": true,
+    "same_local": false
+   },
+   "source": "igneous.graph.resolve.score (code at 597dd3f), on invented identities"
+  },
+  {
+   "rung": "+ same mail domain",
+   "a": "jdoe@north.org",
+   "b": "jane.d@north.org",
+   "score": 0.55,
+   "features": {
+    "name_sim": 1.0,
+    "first_compatible": true,
+    "shared_peers": 0,
+    "shared_weight": 0.0,
+    "jaccard": 0.0,
+    "same_domain": true,
+    "exact_name": true,
+    "same_local": false
+   },
+   "source": "igneous.graph.resolve.score (code at 597dd3f), on invented identities"
+  },
+  {
+   "rung": "+ same user name before the @",
+   "a": "jane.doe@north.org",
+   "b": "jane.doe@south.org",
+   "score": 0.76,
+   "features": {
+    "name_sim": 1.0,
+    "first_compatible": true,
+    "shared_peers": 0,
+    "shared_weight": 0.0,
+    "jaccard": 0.0,
+    "same_domain": false,
+    "exact_name": true,
+    "same_local": true
+   },
+   "source": "igneous.graph.resolve.score (code at 597dd3f), on invented identities"
+  },
+  {
+   "rung": "+ rare correspondents in common (weight 3, Jaccard 1.0)",
+   "a": "jdoe@north.org",
+   "b": "jane.d@south.org",
+   "score": 0.85,
+   "features": {
+    "name_sim": 1.0,
+    "first_compatible": true,
+    "shared_peers": 3,
+    "shared_weight": 3.0,
+    "jaccard": 1.0,
+    "same_domain": false,
+    "exact_name": true,
+    "same_local": false
+   },
+   "source": "igneous.graph.resolve.score (code at 597dd3f), on invented identities"
+  },
+  {
+   "rung": "phone (no mail of its own), exact name",
+   "a": "+15550100",
+   "b": "jdoe@north.org",
+   "score": 0.8,
+   "features": {
+    "name_sim": 1.0,
+    "first_compatible": true,
+    "shared_peers": 0,
+    "shared_weight": 0.0,
+    "jaccard": 0.0,
+    "same_domain": false,
+    "exact_name": true
+   },
+   "source": "igneous.graph.resolve.score (code at 597dd3f), on invented identities"
+  },
+  {
+   "rung": "LinkedIn profile (no mail of its own), exact name",
+   "a": "linkedin:jane-doe",
+   "b": "jdoe@north.org",
+   "score": 0.8,
+   "features": {
+    "name_sim": 1.0,
+    "first_compatible": true,
+    "shared_peers": 0,
+    "shared_weight": 0.0,
+    "jaccard": 0.0,
+    "same_domain": false,
+    "exact_name": true
+   },
+   "source": "igneous.graph.resolve.score (code at 597dd3f), on invented identities"
+  },
+  {
+   "rung": "+ correspondents at the edge: weight 3.0, Jaccard 0.15",
+   "a": "jdoe@north.org",
+   "b": "jane.d@south.org",
+   "score": 0.85,
+   "features": {
+    "name_sim": 1.0,
+    "first_compatible": true,
+    "shared_peers": 3,
+    "shared_weight": 3.0,
+    "jaccard": 0.15,
+    "same_domain": false,
+    "exact_name": true,
+    "same_local": false
+   },
+   "source": "resolve.score, invented identities"
+  }
+ ],
+ "enron": {
+  "database": "igneous_eval_poster",
+  "er_labels_score": {
+   "labels": "AI-reviewed by us.anthropic.claude-opus-5-5 (not human)",
+   "pairs_labeled": 235,
+   "pairs_not_in_database": 7,
+   "present": {
+    "clusters": {
+     "pairs": 228,
+     "precision": 0.955,
+     "recall": 0.949,
+     "f1": 0.952,
+     "tp": 150,
+     "fp": 7,
+     "fn": 8
+    },
+    "pairs >= 0.5": {
+     "pairs": 228,
+     "precision": 0.949,
+     "recall": 0.949,
+     "f1": 0.949,
+     "tp": 150,
+     "fp": 8,
+     "fn": 8
+    },
+    "same name": {
+     "pairs": 228,
+     "precision": 0.975,
+     "recall": 0.728,
+     "f1": 0.833,
+     "tp": 115,
+     "fp": 3,
+     "fn": 43
+    }
+   },
+   "all_results": [
+    {
+     "decision": "clusters",
+     "subset": "present",
+     "pairs": 228,
+     "precision": 0.955,
+     "recall": 0.949,
+     "f1": 0.952,
+     "tp": 150,
+     "fp": 7,
+     "fn": 8
+    },
+    {
+     "decision": "pairs >= 0.5",
+     "subset": "present",
+     "pairs": 228,
+     "precision": 0.949,
+     "recall": 0.949,
+     "f1": 0.949,
+     "tp": 150,
+     "fp": 8,
+     "fn": 8
+    },
+    {
+     "decision": "same name",
+     "subset": "present",
+     "pairs": 228,
+     "precision": 0.975,
+     "recall": 0.728,
+     "f1": 0.833,
+     "tp": 115,
+     "fp": 3,
+     "fn": 43
+    },
+    {
+     "decision": "clusters",
+     "subset": "every labeled",
+     "pairs": 235,
+     "precision": 0.955,
+     "recall": 0.932,
+     "f1": 0.943,
+     "tp": 150,
+     "fp": 7,
+     "fn": 11
+    },
+    {
+     "decision": "pairs >= 0.5",
+     "subset": "every labeled",
+     "pairs": 235,
+     "precision": 0.949,
+     "recall": 0.932,
+     "f1": 0.94,
+     "tp": 150,
+     "fp": 8,
+     "fn": 11
+    },
+    {
+     "decision": "same name",
+     "subset": "every labeled",
+     "pairs": 235,
+     "precision": 0.975,
+     "recall": 0.714,
+     "f1": 0.824,
+     "tp": 115,
+     "fp": 3,
+     "fn": 46
+    },
+    {
+     "decision": "clusters",
+     "subset": "reviewer confident",
+     "pairs": 186,
+     "precision": 0.985,
+     "recall": 0.964,
+     "f1": 0.975,
+     "tp": 135,
+     "fp": 2,
+     "fn": 5
+    },
+    {
+     "decision": "pairs >= 0.5",
+     "subset": "reviewer confident",
+     "pairs": 186,
+     "precision": 0.985,
+     "recall": 0.964,
+     "f1": 0.975,
+     "tp": 135,
+     "fp": 2,
+     "fn": 5
+    },
+    {
+     "decision": "same name",
+     "subset": "reviewer confident",
+     "pairs": 186,
+     "precision": 0.982,
+     "recall": 0.764,
+     "f1": 0.859,
+     "tp": 107,
+     "fp": 2,
+     "fn": 33
+    }
+   ]
+  },
+  "smith": {
+   "identities": {
+    "m..smith@enron.com": {
+     "name": "M Smith",
+     "own_name": "M Smith",
+     "head": "mark.smith@enron.com"
+    },
+    "mark.smith@enron.com": {
+     "name": "Mark Smith",
+     "own_name": "Mark Smith",
+     "head": "mark.smith@enron.com"
+    },
+    "michael.smith@enron.com": {
+     "name": "Michael Smith",
+     "own_name": "Michael Smith",
+     "head": "mike.smith@enron.com"
+    },
+    "mickey.smith@enron.com": {
+     "name": "Mickey Smith",
+     "own_name": "Mickey Smith",
+     "head": "mike.smith@enron.com"
+    },
+    "mike.smith@enron.com": {
+     "name": "Mike Smith",
+     "own_name": "Mike Smith",
+     "head": "mike.smith@enron.com"
+    },
+    "smith.mark@enron.com": {
+     "name": "Smith Mark",
+     "own_name": "Smith Mark",
+     "head": "mark.smith@enron.com"
+    }
+   },
+   "links": [
+    {
+     "a": "mark.smith@enron.com",
+     "b": "m..smith@enron.com",
+     "score": 0.606,
+     "extractor": "er",
+     "features": {
+      "jaccard": 0.131,
+      "name_sim": 0.824,
+      "exact_name": false,
+      "same_local": false,
+      "same_domain": true,
+      "shared_peers": 1,
+      "shared_weight": 0.401,
+      "first_compatible": true
+     }
+    },
+    {
+     "a": "mike.smith@enron.com",
+     "b": "m..smith@enron.com",
+     "score": 0.568,
+     "extractor": "er",
+     "features": {
+      "jaccard": 0.067,
+      "name_sim": 0.824,
+      "exact_name": false,
+      "same_local": false,
+      "same_domain": true,
+      "shared_peers": 1,
+      "shared_weight": 0.401,
+      "first_compatible": true
+     }
+    },
+    {
+     "a": "mark.smith@enron.com",
+     "b": "smith.mark@enron.com",
+     "score": 0.55,
+     "extractor": "er",
+     "features": {
+      "jaccard": 0.0,
+      "name_sim": 1.0,
+      "exact_name": true,
+      "same_local": false,
+      "same_domain": true,
+      "shared_peers": 0,
+      "shared_weight": 0.0,
+      "first_compatible": true
+     }
+    },
+    {
+     "a": "mickey.smith@enron.com",
+     "b": "michael.smith@enron.com",
+     "score": 0.55,
+     "extractor": "er",
+     "features": {
+      "jaccard": 0.0,
+      "name_sim": 1.0,
+      "exact_name": false,
+      "same_local": false,
+      "same_domain": true,
+      "shared_peers": 0,
+      "shared_weight": 0.0,
+      "first_compatible": true
+     }
+    },
+    {
+     "a": "mike.smith@enron.com",
+     "b": "michael.smith@enron.com",
+     "score": 0.55,
+     "extractor": "er",
+     "features": {
+      "jaccard": 0.0,
+      "name_sim": 1.0,
+      "exact_name": false,
+      "same_local": false,
+      "same_domain": true,
+      "shared_peers": 0,
+      "shared_weight": 0.0,
+      "first_compatible": true
+     }
+    },
+    {
+     "a": "mike.smith@enron.com",
+     "b": "mickey.smith@enron.com",
+     "score": 0.637,
+     "extractor": "er",
+     "features": {
+      "jaccard": 0.064,
+      "name_sim": 1.0,
+      "exact_name": false,
+      "same_local": false,
+      "same_domain": true,
+      "shared_peers": 1,
+      "shared_weight": 0.401,
+      "first_compatible": true
+     }
+    }
+   ],
+   "replay": [
+    {
+     "link": [
+      "mike.smith@enron.com",
+      "mickey.smith@enron.com"
+     ],
+     "score": 0.637,
+     "outcome": "joined"
+    },
+    {
+     "link": [
+      "mark.smith@enron.com",
+      "m..smith@enron.com"
+     ],
+     "score": 0.606,
+     "outcome": "joined"
+    },
+    {
+     "link": [
+      "mike.smith@enron.com",
+      "m..smith@enron.com"
+     ],
+     "score": 0.568,
+     "outcome": "refused",
+     "names_that_cannot_be_one_person": [
+      [
+       [
+        [
+         "mike",
+         "smith",
+         false
+        ],
+        [
+         "smith",
+         "mike",
+         true
+        ]
+       ],
+       [
+        [
+         "mark",
+         "smith",
+         false
+        ],
+        [
+         "smith",
+         "mark",
+         true
+        ]
+       ]
+      ],
+      [
+       [
+        [
+         "mickey",
+         "smith",
+         false
+        ],
+        [
+         "smith",
+         "mickey",
+         true
+        ]
+       ],
+       [
+        [
+         "mark",
+         "smith",
+         false
+        ],
+        [
+         "smith",
+         "mark",
+         true
+        ]
+       ]
+      ]
+     ],
+     "cluster_a": [
+      "mickey.smith@enron.com",
+      "mike.smith@enron.com"
+     ],
+     "cluster_b": [
+      "m..smith@enron.com",
+      "mark.smith@enron.com"
+     ]
+    },
+    {
+     "link": [
+      "mark.smith@enron.com",
+      "smith.mark@enron.com"
+     ],
+     "score": 0.55,
+     "outcome": "joined"
+    },
+    {
+     "link": [
+      "mickey.smith@enron.com",
+      "michael.smith@enron.com"
+     ],
+     "score": 0.55,
+     "outcome": "joined"
+    },
+    {
+     "link": [
+      "mike.smith@enron.com",
+      "michael.smith@enron.com"
+     ],
+     "score": 0.55,
+     "outcome": "already one cluster"
+    }
+   ],
+   "source": "nodes, canonical, edges (SAME_AS) in igneous_eval_poster, read-only; replay of resolve.refresh_canonical's union order and _agree check (code at 597dd3f)"
+  }
+ },
+ "persona": {
+  "database": "igneous_persona_poster",
+  "er_labels_score": {
+   "labels": "ground truth (the synthetic persona's, by construction)",
+   "pairs_labeled": 36,
+   "pairs_not_in_database": 0,
+   "present": {
+    "clusters": {
+     "pairs": 36,
+     "precision": 1.0,
+     "recall": 0.963,
+     "f1": 0.981,
+     "tp": 26,
+     "fp": 0,
+     "fn": 1
+    },
+    "pairs >= 0.5": {
+     "pairs": 36,
+     "precision": 1.0,
+     "recall": 0.741,
+     "f1": 0.851,
+     "tp": 20,
+     "fp": 0,
+     "fn": 7
+    },
+    "same name": {
+     "pairs": 36,
+     "precision": 0.9,
+     "recall": 1.0,
+     "f1": 0.947,
+     "tp": 27,
+     "fp": 3,
+     "fn": 0
+    }
+   },
+   "all_results": [
+    {
+     "decision": "clusters",
+     "subset": "present",
+     "pairs": 36,
+     "precision": 1.0,
+     "recall": 0.963,
+     "f1": 0.981,
+     "tp": 26,
+     "fp": 0,
+     "fn": 1
+    },
+    {
+     "decision": "pairs >= 0.5",
+     "subset": "present",
+     "pairs": 36,
+     "precision": 1.0,
+     "recall": 0.741,
+     "f1": 0.851,
+     "tp": 20,
+     "fp": 0,
+     "fn": 7
+    },
+    {
+     "decision": "same name",
+     "subset": "present",
+     "pairs": 36,
+     "precision": 0.9,
+     "recall": 1.0,
+     "f1": 0.947,
+     "tp": 27,
+     "fp": 3,
+     "fn": 0
+    },
+    {
+     "decision": "clusters",
+     "subset": "every labeled",
+     "pairs": 36,
+     "precision": 1.0,
+     "recall": 0.963,
+     "f1": 0.981,
+     "tp": 26,
+     "fp": 0,
+     "fn": 1
+    },
+    {
+     "decision": "pairs >= 0.5",
+     "subset": "every labeled",
+     "pairs": 36,
+     "precision": 1.0,
+     "recall": 0.741,
+     "f1": 0.851,
+     "tp": 20,
+     "fp": 0,
+     "fn": 7
+    },
+    {
+     "decision": "same name",
+     "subset": "every labeled",
+     "pairs": 36,
+     "precision": 0.9,
+     "recall": 1.0,
+     "f1": 0.947,
+     "tp": 27,
+     "fp": 3,
+     "fn": 0
+    }
+   ]
+  },
+  "alex_chen": {
+   "bearers": [
+    {
+     "identities": [
+      "address"
+     ]
+    },
+    {
+     "identities": [
+      "LinkedIn profile",
+      "address"
+     ]
+    },
+    {
+     "identities": [
+      "LinkedIn profile"
+     ]
+    }
+   ],
+   "n_bearers": 3,
+   "pairs": [
+    {
+     "a": "address",
+     "b": "address",
+     "a_id": 539,
+     "b_id": 398,
+     "score": 0.4,
+     "ambiguous_name": false,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    },
+    {
+     "a": "address",
+     "b": "LinkedIn profile",
+     "a_id": 539,
+     "b_id": 3861,
+     "score": 0.0,
+     "ambiguous_name": true,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    },
+    {
+     "a": "address",
+     "b": "LinkedIn profile",
+     "a_id": 539,
+     "b_id": 3871,
+     "score": 0.0,
+     "ambiguous_name": true,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    },
+    {
+     "a": "address",
+     "b": "LinkedIn profile",
+     "a_id": 398,
+     "b_id": 3861,
+     "score": 0.0,
+     "ambiguous_name": true,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    },
+    {
+     "a": "address",
+     "b": "LinkedIn profile",
+     "a_id": 398,
+     "b_id": 3871,
+     "score": 0.0,
+     "ambiguous_name": true,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    },
+    {
+     "a": "LinkedIn profile",
+     "b": "LinkedIn profile",
+     "a_id": 3861,
+     "b_id": 3871,
+     "score": 0.0,
+     "ambiguous_name": true,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    }
+   ],
+   "clusters": {
+    "539": 539,
+    "398": 398,
+    "3861": 3861,
+    "3871": 398
+   },
+   "er_links": {
+    "links": 21,
+    "with_a_side_with_no_mail": 20,
+    "at_0.80": 20
+   },
+   "source": "resolve.load / resolve.bearers / resolve.candidates on igneous_persona_poster, read-only"
+  }
+ }
+}

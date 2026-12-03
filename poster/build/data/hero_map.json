@@ -1,0 +1,806 @@
+{
+ "figure": "hero_map",
+ "size_in": [
+  43.4,
+  11.2
+ ],
+ "database": "igneous_persona_poster (read-only)",
+ "words": {
+  "callouts_key_and_notes": 62,
+  "names_dates_and_record_titles": 58,
+  "tag": 7,
+  "all": 127
+ },
+ "owner": {
+  "label": "you",
+  "key": "me"
+ },
+ "organizations": [
+  {
+   "name": "Harbor Street Coffee",
+   "kind": "employer"
+  },
+  {
+   "name": "Lakeshore University",
+   "kind": "school"
+  },
+  {
+   "name": "Northwind Robotics",
+   "kind": "employer"
+  }
+ ],
+ "you_to_org_links": [
+  {
+   "org": "Harbor Street Coffee",
+   "type": "WORKED_AT",
+   "how": "read from a record (your LinkedIn)",
+   "why": "your LinkedIn: Barista",
+   "record": 3900
+  },
+  {
+   "org": "Lakeshore University",
+   "type": "WORKED_AT",
+   "how": "read from a record (your LinkedIn)",
+   "why": "your LinkedIn: Bachelor of Science - BS, Computer Science",
+   "record": 3900
+  },
+  {
+   "org": "Northwind Robotics",
+   "type": "WORKED_AT",
+   "how": "read from a record (your LinkedIn)",
+   "why": "your LinkedIn: Software Engineer, Software Engineering Intern",
+   "record": 3900
+  }
+ ],
+ "chapters": [
+  {
+   "stored_name": "Tidepool",
+   "shown": "Tidepool",
+   "months": null,
+   "records": 53,
+   "found": "profile",
+   "square_side_pt": 58.2
+  },
+  {
+   "stored_name": "Lisbon · Jan-Mar 2025",
+   "shown": "Lisbon · Jan–Mar 2025",
+   "months": "Jan–Mar 2025",
+   "records": 35,
+   "found": "burst",
+   "square_side_pt": 47.3
+  },
+  {
+   "stored_name": "Heron · May-Jul 2025",
+   "shown": "Heron · May–Jul 2025",
+   "months": "May–Jul 2025",
+   "records": 31,
+   "found": "burst",
+   "square_side_pt": 44.5
+  },
+  {
+   "stored_name": "CS 341 · Aug-Dec 2024",
+   "shown": "CS 341",
+   "months": "Aug–Dec 2024",
+   "records": 77,
+   "found": "name",
+   "square_side_pt": 70.2
+  },
+  {
+   "stored_name": "CS 362 · Jan-May 2025",
+   "shown": "CS 362",
+   "months": "Jan–May 2025",
+   "records": 73,
+   "found": "name",
+   "square_side_pt": 68.4
+  },
+  {
+   "stored_name": "Iceland · Apr-Jun 2026",
+   "shown": "Iceland · Apr–Jun 2026",
+   "months": "Apr–Jun 2026",
+   "records": 32,
+   "found": "burst",
+   "square_side_pt": 45.3
+  },
+  {
+   "stored_name": "STAT 315 · Aug-Dec 2024",
+   "shown": "STAT 315",
+   "months": "Aug–Dec 2024",
+   "records": 34,
+   "found": "name",
+   "square_side_pt": 46.6
+  },
+  {
+   "stored_name": "ENVS 410 · Aug-Dec 2025",
+   "shown": "ENVS 410",
+   "months": "Aug–Dec 2025",
+   "records": 19,
+   "found": "name",
+   "square_side_pt": 34.9
+  },
+  {
+   "stored_name": "CS 452 · Aug-Dec 2025",
+   "shown": "CS 452",
+   "months": "Aug–Dec 2025",
+   "records": 64,
+   "found": "name",
+   "square_side_pt": 64.0
+  },
+  {
+   "stored_name": "Northwind · Dec-Jan 2025",
+   "shown": "drawn inside the Northwind Robotics node, unlabelled (its own chapter)",
+   "months": "Dec 2024–Jan 2025",
+   "records": 57,
+   "found": "burst",
+   "square_side_pt": 60.4
+  },
+  {
+   "stored_name": "CS 375 · Jan-May 2025",
+   "shown": "CS 375",
+   "months": "Jan–May 2025",
+   "records": 55,
+   "found": "name",
+   "square_side_pt": 59.3
+  },
+  {
+   "stored_name": "PHIL 220 · Jan-May 2026",
+   "shown": "PHIL 220",
+   "months": "Jan–May 2026",
+   "records": 36,
+   "found": "name",
+   "square_side_pt": 48.0
+  },
+  {
+   "stored_name": "ENVS 210 · Aug-Dec 2024",
+   "shown": "ENVS 210",
+   "months": "Aug–Dec 2024",
+   "records": 44,
+   "found": "name",
+   "square_side_pt": 53.1
+  },
+  {
+   "stored_name": "CS 481 · Jan-May 2026",
+   "shown": "CS 481",
+   "months": "Jan–May 2026",
+   "records": 55,
+   "found": "name",
+   "square_side_pt": 59.3
+  }
+ ],
+ "roles": [
+  {
+   "name": "Software Engineer",
+   "start": "2026-07",
+   "end": null
+  },
+  {
+   "name": "Software Engineering Intern",
+   "start": "2025-01",
+   "end": "2026-05"
+  }
+ ],
+ "placements": [
+  {
+   "child": "CS 341 · Aug-Dec 2024",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "most of its records name CS 341; 100% of its conversations involve lakeshore.example.edu",
+   "cited_records": 6
+  },
+  {
+   "child": "CS 362 · Jan-May 2025",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "most of its records name CS 362; 100% of its conversations involve lakeshore.example.edu",
+   "cited_records": 6
+  },
+  {
+   "child": "CS 375 · Jan-May 2025",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "most of its records name CS 375; 100% of its conversations involve lakeshore.example.edu",
+   "cited_records": 6
+  },
+  {
+   "child": "CS 452 · Aug-Dec 2025",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "most of its records name CS 452; 100% of its conversations involve lakeshore.example.edu",
+   "cited_records": 6
+  },
+  {
+   "child": "CS 481 · Jan-May 2026",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "most of its records name CS 481; 100% of its conversations involve lakeshore.example.edu",
+   "cited_records": 6
+  },
+  {
+   "child": "ENVS 210 · Aug-Dec 2024",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "most of its records name ENVS 210; 100% of its conversations involve lakeshore.example.edu",
+   "cited_records": 6
+  },
+  {
+   "child": "ENVS 410 · Aug-Dec 2025",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "a class you took while at Lakeshore University",
+   "cited_records": 4
+  },
+  {
+   "child": "PHIL 220 · Jan-May 2026",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "a class you took while at Lakeshore University",
+   "cited_records": 3
+  },
+  {
+   "child": "STAT 315 · Aug-Dec 2024",
+   "parent": "Lakeshore University",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "a class you took while at Lakeshore University",
+   "cited_records": 3
+  },
+  {
+   "child": "Software Engineer",
+   "parent": "Northwind · Dec-Jan 2025",
+   "how": "read from a record",
+   "extractor": "profile",
+   "why": "your LinkedIn: Software Engineer at Northwind Robotics, since Jul 2026",
+   "cited_records": 1
+  },
+  {
+   "child": "Software Engineering Intern",
+   "parent": "Northwind · Dec-Jan 2025",
+   "how": "read from a record",
+   "extractor": "profile",
+   "why": "your LinkedIn: Software Engineering Intern at Northwind Robotics, Jan 2025 - May 2026",
+   "cited_records": 1
+  },
+  {
+   "child": "Heron · May-Jul 2025",
+   "parent": "Software Engineering Intern",
+   "how": "inferred by a rule",
+   "extractor": "backbone",
+   "why": "what you wrote about your Software Engineering Intern role (Jan 2025 - May 2026) names Heron",
+   "cited_records": 1
+  }
+ ],
+ "people_links": [
+  {
+   "person": "Daniel Ferreira",
+   "chapter": "CS 341 · Aug-Dec 2024",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 2 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 2
+  },
+  {
+   "person": "Kevin Osei",
+   "chapter": "CS 341 · Aug-Dec 2024",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 7 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 7
+  },
+  {
+   "person": "Leah Goldberg",
+   "chapter": "CS 341 · Aug-Dec 2024",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 5 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 5
+  },
+  {
+   "person": "Rafael Ortiz",
+   "chapter": "CS 341 · Aug-Dec 2024",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 3 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 3
+  },
+  {
+   "person": "Leah Goldberg",
+   "chapter": "CS 362 · Jan-May 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 9 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 8
+  },
+  {
+   "person": "Marcus Hale",
+   "chapter": "CS 362 · Jan-May 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 2 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 2
+  },
+  {
+   "person": "Rafael Ortiz",
+   "chapter": "CS 362 · Jan-May 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 8 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 8
+  },
+  {
+   "person": "Ruth Adeyemi",
+   "chapter": "CS 375 · Jan-May 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 5 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 5
+  },
+  {
+   "person": "Sam Whitfield",
+   "chapter": "CS 375 · Jan-May 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 6 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 6
+  },
+  {
+   "person": "Alex Chen",
+   "chapter": "CS 452 · Aug-Dec 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (14 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Jordan Pike",
+   "chapter": "CS 452 · Aug-Dec 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (14 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Jordan Pike",
+   "chapter": "CS 481 · Jan-May 2026",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 4 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 4
+  },
+  {
+   "person": "Leah Goldberg",
+   "chapter": "CS 481 · Jan-May 2026",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 4 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 4
+  },
+  {
+   "person": "Rafael Ortiz",
+   "chapter": "CS 481 · Jan-May 2026",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 6 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 6
+  },
+  {
+   "person": "Ruth Adeyemi",
+   "chapter": "CS 481 · Jan-May 2026",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 2 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 2
+  },
+  {
+   "person": "Dana Kimura",
+   "chapter": "ENVS 210 · Aug-Dec 2024",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 4 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 4
+  },
+  {
+   "person": "Helen Achterberg",
+   "chapter": "ENVS 210 · Aug-Dec 2024",
+   "type": "INVOLVED_IN",
+   "drawn_as": "mentions",
+   "why": "talked about it in 2 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 2
+  },
+  {
+   "person": "Alex Chen",
+   "chapter": "Heron · May-Jul 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (9 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Jonah Feld",
+   "chapter": "Heron · May-Jul 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (9 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Owen Brandt",
+   "chapter": "Heron · May-Jul 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (9 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 2
+  },
+  {
+   "person": "Priya Raman",
+   "chapter": "Heron · May-Jul 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (9 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 4
+  },
+  {
+   "person": "Ama Boateng",
+   "chapter": "Iceland · Apr-Jun 2026",
+   "type": "RELATED_TO",
+   "drawn_as": "mentioned",
+   "why": "talked about it in 3 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 3
+  },
+  {
+   "person": "Dana Kimura",
+   "chapter": "Iceland · Apr-Jun 2026",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (14 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Theo Marsh",
+   "chapter": "Iceland · Apr-Jun 2026",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (14 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Dana Kimura",
+   "chapter": "Lisbon · Jan-Mar 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (17 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Rafael Ortiz",
+   "chapter": "Lisbon · Jan-Mar 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (17 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Sofia Lindgren",
+   "chapter": "Lisbon · Jan-Mar 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (17 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Alex Chen",
+   "chapter": "Northwind · Dec-Jan 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (11 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 1
+  },
+  {
+   "person": "Elena Castellanos",
+   "chapter": "Northwind · Dec-Jan 2025",
+   "type": "RELATED_TO",
+   "drawn_as": "mentioned",
+   "why": "talked about it in 2 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 2
+  },
+  {
+   "person": "Jonah Feld",
+   "chapter": "Northwind · Dec-Jan 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (11 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 4
+  },
+  {
+   "person": "Lucia Moretti",
+   "chapter": "Northwind · Dec-Jan 2025",
+   "type": "RELATED_TO",
+   "drawn_as": "mentioned",
+   "why": "talked about it in 4 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 4
+  },
+  {
+   "person": "Owen Brandt",
+   "chapter": "Northwind · Dec-Jan 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (11 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 3
+  },
+  {
+   "person": "Priya Raman",
+   "chapter": "Northwind · Dec-Jan 2025",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "in the group chat where it was planned (11 days)",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 6
+  },
+  {
+   "person": "Roberto Castellanos",
+   "chapter": "Northwind · Dec-Jan 2025",
+   "type": "RELATED_TO",
+   "drawn_as": "mentioned",
+   "why": "talked about it in 2 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 2
+  },
+  {
+   "person": "Hannah Brooks",
+   "chapter": "Tidepool",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "attended its events",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 1
+  },
+  {
+   "person": "Nico Castellanos",
+   "chapter": "Tidepool",
+   "type": "RELATED_TO",
+   "drawn_as": "mentioned",
+   "why": "talked about it in 2 of its records",
+   "verdict": null,
+   "verified_by": null,
+   "cited_records": 2
+  },
+  {
+   "person": "Rafael Ortiz",
+   "chapter": "Tidepool",
+   "type": "INVOLVED_IN",
+   "drawn_as": "direct",
+   "why": "attended its events",
+   "verdict": "keep",
+   "verified_by": "evidence",
+   "cited_records": 1
+  }
+ ],
+ "people_link_counts": {
+  "direct": 17,
+  "mentions": 15,
+  "mentioned": 5
+ },
+ "opened_link": {
+  "sentence": "Dana Kimura took part in the Iceland trip",
+  "edge": 9698,
+  "type": "INVOLVED_IN",
+  "extractor": "threads",
+  "why": "in the group chat where it was planned (14 days)",
+  "direct": true,
+  "verdict": {
+   "src_key": "Person:dkimura@lakeshore.example.edu",
+   "dst_key": "Project:thread:5feb985f229b8de1",
+   "type": "INVOLVED_IN",
+   "extractor": "threads",
+   "evidence": "direct",
+   "verdict": "keep",
+   "confidence": 1,
+   "reason": "in the group chat where it was planned (14 days)",
+   "source": "evidence"
+  },
+  "records_cited": [
+   {
+    "type": "takeout_chat",
+    "day": "2026-06-14",
+    "title": "Iceland ring road 2026, 2026-06-14"
+   },
+   {
+    "type": "takeout_chat",
+    "day": "2026-06-10",
+    "title": "Iceland ring road 2026, 2026-06-10"
+   },
+   {
+    "type": "takeout_chat",
+    "day": "2026-06-09",
+    "title": "Iceland ring road 2026, 2026-06-09"
+   },
+   {
+    "type": "takeout_chat",
+    "day": "2026-06-07",
+    "title": "Iceland ring road 2026, 2026-06-07"
+   },
+   {
+    "type": "takeout_chat",
+    "day": "2026-06-04",
+    "title": "Iceland ring road 2026, 2026-06-04"
+   },
+   {
+    "type": "takeout_chat",
+    "day": "2026-04-22",
+    "title": "Iceland ring road 2026, 2026-04-22"
+   }
+  ],
+  "shown": 6,
+  "group_chat_days_in_chapter": 14,
+  "days_she_wrote": 9
+ },
+ "contrast_link": {
+  "person": "Ama Boateng",
+  "why": "talked about it in 3 of its records",
+  "records": [
+   [
+    "email",
+    "2026-04-12",
+    "Iceland questions from Dana's roommate"
+   ],
+   [
+    "email",
+    "2026-04-13",
+    "Re: Iceland questions from Dana's roommate"
+   ],
+   [
+    "email",
+    "2026-04-13",
+    "Re: Iceland questions from Dana's roommate"
+   ]
+  ]
+ },
+ "tag": {
+  "text": "Synthetic student · 4,013 records · AI model off",
+  "records": 4013,
+  "record_types": 12,
+  "model_answers_cached": 0,
+  "verify": {
+   "drop": 0,
+   "keep": 0,
+   "calls": 0,
+   "cached": 0,
+   "judged": 0,
+   "strong": 0,
+   "unsure": 0,
+   "applied": 26,
+   "settled": 26,
+   "not_shared": 0
+  },
+  "span": [
+   "2024-08",
+   "2026-10"
+  ]
+ },
+ "people_labelled": [
+  "Alex",
+  "Dana",
+  "Hannah",
+  "Jonah",
+  "Owen",
+  "Priya",
+  "Rafael",
+  "Sofia",
+  "Theo"
+ ],
+ "people_unlabelled": {
+  "classmates": 9,
+  "only_mentioned": [
+   "Ama Boateng",
+   "Elena Castellanos",
+   "Lucia Moretti",
+   "Nico Castellanos",
+   "Roberto Castellanos"
+  ]
+ },
+ "school_layout": {
+  "ring_order": [
+   "ENVS 410",
+   "PHIL 220",
+   "STAT 315",
+   "CS 452",
+   "CS 375",
+   "CS 481",
+   "CS 341",
+   "CS 362",
+   "ENVS 210"
+  ],
+  "seed": 11,
+  "lines": 29,
+  "crossings_among_them": 3,
+  "how": "classes on a ring around the university in an order that makes each classmate's classes neighbours; a seeded search (hero_school.py) then moved nodes a little to shorten lines and avoid crossings"
+ },
+ "queries": {
+  "owner": "SELECT id, key, name FROM nodes WHERE type = 'Person' AND key = 'me'",
+  "orgs": "SELECT DISTINCT o.id, o.key, o.name, o.props->>'kind' AS kind, (o.props->>'thread')::bigint AS thread FROM edges e JOIN nodes o ON o.id = e.dst WHERE e.src = (SELECT id FROM nodes WHERE type = 'Person' AND key = 'me') AND e.type = 'WORKED_AT' ORDER BY o.name",
+  "you_org_links": "SELECT e.id, o.name AS org, e.type, e.extractor, e.props->>'why' AS why, e.source_item_id, (SELECT count(*) FROM edge_evidence ev WHERE ev.edge_id = e.id) AS evidence_rows FROM edges e JOIN nodes o ON o.id = e.dst WHERE e.src = (SELECT id FROM nodes WHERE type = 'Person' AND key = 'me') AND e.type = 'WORKED_AT' ORDER BY o.name, e.extractor",
+  "projects": "SELECT id, key, name, props->>'derived' AS derived, props->>'kind' AS kind, (props->>'records')::int AS records, props->>'start' AS start, props->>'end' AS end_, props->'sources' AS sources FROM nodes WHERE type = 'Project' AND props->>'derived' IN ('threads', 'backbone') ORDER BY key",
+  "registry": "SELECT key, name, origin, anchor, span_start, span_end FROM thread_registry WHERE status = 'active' ORDER BY key",
+  "placements": "SELECT e.id, e.src, a.name AS child, e.dst, b.name AS parent, e.extractor, e.confidence, e.props->>'why' AS why, e.source_item_id, (SELECT count(*) FROM edge_evidence ev WHERE ev.edge_id = e.id) AS evidence_rows, (SELECT count(*) FROM edge_evidence ev WHERE ev.edge_id = e.id AND ev.source_item_id IS NOT NULL) AS evidence_records FROM edges e JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst WHERE e.type = 'PART_OF' AND a.type = 'Project' AND b.type = 'Project' AND e.extractor IN ('backbone', 'profile') ORDER BY b.name, a.name",
+  "people_links": "SELECT e.id, e.src, p.key AS person_key, p.name AS person, e.dst, c.name AS chapter, e.type, e.extractor, e.props->>'role' AS role, COALESCE((e.props->>'direct')::bool, false) AS direct, e.props->>'why' AS why, e.props->>'verdict' AS verdict, e.props->>'verified_by' AS verified_by, (SELECT count(*) FROM edge_evidence ev WHERE ev.edge_id = e.id AND ev.source_item_id IS NOT NULL) AS evidence_records FROM edges e JOIN nodes p ON p.id = e.src JOIN nodes c ON c.id = e.dst WHERE p.type = 'Person' AND c.type = 'Project' AND c.props->>'derived' = 'threads' AND e.type IN ('INVOLVED_IN', 'RELATED_TO') ORDER BY c.name, p.name",
+  "verdicts": "SELECT src_key, dst_key, type, extractor, evidence, verdict, confidence, reason, source FROM edge_verdicts ORDER BY dst_key, src_key",
+  "opened": "SELECT e.id, p.name AS person, p.key AS person_key, c.name AS chapter, c.key AS chapter_key, e.type, e.extractor, e.confidence, e.props FROM edges e JOIN nodes p ON p.id = e.src JOIN nodes c ON c.id = e.dst WHERE p.type = 'Person' AND p.name = 'Dana Kimura' AND c.type = 'Project' AND c.name LIKE 'Iceland %' AND e.type = 'INVOLVED_IN'",
+  "opened_records": "SELECT si.id, si.source, si.item_class, si.title, to_char(si.occurred_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS local_day, ev.kind FROM edge_evidence ev JOIN edges e ON e.id = ev.edge_id JOIN nodes p ON p.id = e.src JOIN nodes c ON c.id = e.dst JOIN source_items si ON si.id = ev.source_item_id WHERE p.name = 'Dana Kimura' AND c.name LIKE 'Iceland %' AND e.type = 'INVOLVED_IN' ORDER BY si.occurred_at DESC",
+  "iceland_chat_days": "SELECT si.id, si.title, to_char(si.occurred_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS local_day, EXISTS (SELECT 1 FROM nodes m JOIN edges s ON s.dst = m.id AND s.type = 'SENT' JOIN nodes p ON p.id = s.src WHERE m.source_item_id = si.id AND p.name = 'Dana Kimura') AS dana_wrote FROM edges e JOIN nodes c ON c.id = e.dst JOIN source_items si ON si.id = e.source_item_id WHERE c.name LIKE 'Iceland %' AND c.type = 'Project' AND e.type = 'PART_OF' AND e.extractor = 'threads' AND si.source = 'takeout_chat' ORDER BY si.occurred_at",
+  "contrast": "SELECT e.id, p.name AS person, c.name AS chapter, e.type, e.props, si.source, si.title, to_char(si.occurred_at AT TIME ZONE 'America/New_York', 'YYYY-MM-DD') AS local_day FROM edges e JOIN nodes p ON p.id = e.src JOIN nodes c ON c.id = e.dst LEFT JOIN edge_evidence ev ON ev.edge_id = e.id LEFT JOIN source_items si ON si.id = ev.source_item_id WHERE p.type = 'Person' AND c.name LIKE 'Iceland %' AND e.type = 'RELATED_TO' AND e.props->>'role' = 'mentioned' ORDER BY si.occurred_at",
+  "tag": "SELECT (SELECT count(*) FROM source_items) AS records, (SELECT count(DISTINCT source) FROM source_items) AS record_types, (SELECT count(*) FROM llm_cache) AS model_answers_cached, (SELECT result->'verify'->'result' FROM jobs WHERE kind = 'pipeline' ORDER BY started_at DESC LIMIT 1) AS verify_result, (SELECT to_char(min(occurred_at), 'YYYY-MM') FROM source_items WHERE occurred_at >= '2024-08-01') AS bulk_first_month, (SELECT to_char(max(occurred_at), 'YYYY-MM') FROM source_items) AS last_month"
+ }
+}

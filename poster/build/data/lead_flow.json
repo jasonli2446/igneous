@@ -1,0 +1,197 @@
+{
+  "figure": "lead_flow",
+  "size_in": [
+    13.4,
+    5.2
+  ],
+  "database": "igneous_persona_poster",
+  "read_only": "psql igneous_persona_poster, PGOPTIONS='-c default_transaction_read_only=on'",
+  "conditions": {
+    "queried": "2026-12-03 (UTC), at figure build time",
+    "code": "igneous main at 597dd3f (clean checkout /home/user/igneous)",
+    "build_of_this_database": "sync job 2026-12-03 05:42:46-05:42:53 UTC, pipeline job 05:42:54-05:44:03 UTC (jobs table); verify: calls 0, settled 26",
+    "machine": "4 CPUs; load average 0.15 / 0.82 / 1.29 (1 / 5 / 15 min) when checked; counts only, no timing is drawn"
+  },
+  "drawn": {
+    "records_total": {
+      "value": 4013,
+      "query": "SELECT source, count(*) FROM source_items GROUP BY 1 ORDER BY 2 DESC; (summed)"
+    },
+    "record_types": {
+      "value": 12,
+      "query": "SELECT source, count(*) FROM source_items GROUP BY 1 ORDER BY 2 DESC; (rows)"
+    },
+    "records_by_type": {
+      "value": {
+        "takeout_chat": 906,
+        "email": 880,
+        "takeout_maps": 804,
+        "gcal": 641,
+        "takeout_activity": 259,
+        "takeout_meet": 175,
+        "takeout_chrome": 146,
+        "ai_chats": 84,
+        "fs": 74,
+        "linkedin": 30,
+        "takeout_tasks": 9,
+        "vcard": 5
+      },
+      "query": "SELECT source, count(*) FROM source_items GROUP BY 1 ORDER BY 2 DESC;",
+      "colours": "style.RECORD_TYPE (takeout_meet shares calendar's colour)",
+      "order_top_to_bottom": [
+        "takeout_chat",
+        "email",
+        "gcal",
+        "takeout_meet",
+        "ai_chats",
+        "fs",
+        "linkedin",
+        "takeout_tasks",
+        "vcard",
+        "takeout_maps",
+        "takeout_activity",
+        "takeout_chrome"
+      ]
+    },
+    "links_read_from_records": {
+      "value": 9273,
+      "query": "SELECT extractor, count(*) FROM edges GROUP BY 1 ORDER BY 2 DESC;",
+      "rule": "extractor in STATED (api/igneous/graph/derived.py: 'read from your data, or added by you')",
+      "parts": {
+        "spine": 9231,
+        "linkedin": 33,
+        "profile": 5,
+        "contacts": 3,
+        "self": 1
+      },
+      "fill": "#D5D8DC (a light tint of READ #59606A), INK text; READ hairline on its top and left edges. Contrast: fill vs PAPER 1.37:1, vs the TINT it sits on 1.23:1, READ edge vs TINT 5.5:1, INK text on fill 12.6:1, fill vs the inferred band 3.6:1",
+      "note": "9,231 by the spine + 42 stated by LinkedIn (33), the profile stage reading the LinkedIn export (5), contact cards (3) and the owner check (1). The 36 LinkedIn and contact-card links are built by the spine module from records (spine.RECORD_EXTRACTORS) and have record support; the 5 profile links cite the LinkedIn record; the owner link (signal archive_sent) cites none. Drawn as one band of 9,273."
+    },
+    "inferred_by_rules": {
+      "value": 878,
+      "query": "SELECT extractor, count(*) FROM edges GROUP BY 1 ORDER BY 2 DESC;",
+      "rule": "extractor not in STATED and not agent:* (derived.inferred)",
+      "parts": {
+        "chapters": {
+          "extractor": "threads",
+          "links": 615
+        },
+        "folders, series, chats": {
+          "extractor": "entities",
+          "links": 207
+        },
+        "workplaces": {
+          "extractor": "organizations",
+          "links": 22
+        },
+        "same person": {
+          "extractor": "er",
+          "links": 21
+        },
+        "placements": {
+          "extractor": "backbone",
+          "links": 10
+        },
+        "introductions": {
+          "extractor": "relationship-history",
+          "links": 3
+        }
+      },
+      "model": "none: llm_cache 0 rows, model verdicts 0"
+    },
+    "split_read_to_inferred": "91.35 : 8.65",
+    "links_total": {
+      "value": 10151,
+      "query": "SELECT count(*) FILTER (WHERE e.source_item_id IS NOT NULL OR EXISTS (SELECT 1 FROM edge_evidence v WHERE v.edge_id = e.id AND v.source_item_id IS NOT NULL) OR EXISTS (SELECT 1 FROM spine_edge_support s WHERE s.edge_id = e.id)), count(*) FROM edges e;"
+    },
+    "links_citing_a_record": {
+      "value": 10128,
+      "percent": 99.8,
+      "query": "SELECT count(*) FILTER (WHERE e.source_item_id IS NOT NULL OR EXISTS (SELECT 1 FROM edge_evidence v WHERE v.edge_id = e.id AND v.source_item_id IS NOT NULL) OR EXISTS (SELECT 1 FROM spine_edge_support s WHERE s.edge_id = e.id)), count(*) FROM edges e;",
+      "rule": "the link's own record, an evidence row with a record, or spine support"
+    },
+    "one_graph": {
+      "graph_version": 1,
+      "query": "SELECT version FROM graph_version;",
+      "why_not_published_together": "api/igneous/pipeline.py: source stages (the spine among them) commit as they go; only the derived stages run in one transaction that bumps the graph version. So the figure says 'one graph' (every reader reads the same graph), not 'published together as one version'."
+    },
+    "readers": [
+      "explorer",
+      "AI assistants (MCP server)",
+      "Ask"
+    ],
+    "hosted_ai": {
+      "optional": true,
+      "what_crosses": "text from opted-in sources only (README, 'What leaves this computer'); an MCP client's model is another hosted model under the same rule"
+    },
+    "tag": "Synthetic student / AI model off (two lines, bottom-right corner)"
+  },
+  "not_drawn": {
+    "search_index": {
+      "pieces": 3358,
+      "with_vectors": 3358,
+      "embedding_model": "BAAI/bge-small-en-v1.5",
+      "query": "SELECT count(*), count(embedding), min(embedding_model) FROM chunks;",
+      "why": "word budget: dropped first, as the brief allows"
+    },
+    "credentials_removed": {
+      "redaction_version": [
+        2,
+        2
+      ],
+      "credentials_found": 0,
+      "query": "SELECT min(redaction_version), max(redaction_version), coalesce(sum((raw_meta->>'redactions')::int), 0) FROM source_items;",
+      "why": "word budget; and on this synthetic build no credential was found (0 redactions), so it could only describe the mechanism"
+    }
+  },
+  "scales": {
+    "links_pt_per_link": 0.013594719732046104,
+    "records_pt_per_record": 0.03478694243707949,
+    "breakdown_pt_per_link": 0.3462414578587699,
+    "read_band_pt": 126.06383607526352,
+    "inferred_band_pt": 11.93616392473648,
+    "band_gap_pt": 1.6,
+    "breakdown_sep_pt": 1.4,
+    "breakdown_segments_pt": {
+      "threads": 212.9384965831435,
+      "entities": 71.67198177676538,
+      "organizations": 7.617312072892938,
+      "er": 7.271070615034168,
+      "backbone": 3.4624145785876994,
+      "relationship-history": 1.0387243735763096
+    }
+  },
+  "words": {
+    "count": 45,
+    "numbers": 13,
+    "budget": 45,
+    "method": "whitespace tokens containing a letter; tokens of digits and punctuation counted separately as numbers",
+    "strings": [
+      "your computer",
+      "4,013 records",
+      "12 types",
+      "9,273",
+      "links read from records",
+      "99.8% of links cite a record (10,128 / 10,151)",
+      "one",
+      "graph",
+      "878",
+      "links inferred by rules",
+      "chapters 615",
+      "folders, series, chats 207",
+      "workplaces 22",
+      "same person 21",
+      "placements 10",
+      "introductions 3",
+      "explorer",
+      "AI assistants",
+      "Ask",
+      "hosted AI",
+      "optional",
+      "text from opted-in",
+      "sources only",
+      "Synthetic student",
+      "AI model off"
+    ]
+  }
+}

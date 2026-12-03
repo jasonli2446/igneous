@@ -1,0 +1,10 @@
+start 13:27:23 load 0.02 0.74 0.93 commit 597dd3f
+warning: The `UV_NATIVE_TLS` environment variable is deprecated and will be removed in a future release. Use `UV_SYSTEM_CERTS` instead.
+scored 70
+dense8 (baseline)        all 56/70  single 41/50  multihop 15/20  hard 0/5
+hybrid8 (no graph)       all 57/70  single 44/50  multihop 13/20  hard 0/5
+dense+graph              all 58/70  single 40/50  multihop 18/20  hard 3/5
+hybrid+graph (graph)     all 61/70  single 43/50  multihop 18/20  hard 4/5
+full minus neighbours    all 59/70  single 44/50  multihop 15/20  hard 0/5
+full                     all 64/70  single 44/50  multihop 20/20  hard 5/5
+exit 0 after 221s load 2.92 1.91 1.36

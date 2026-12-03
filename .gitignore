@@ -20,3 +20,5 @@ client_secret*.json
 !tokenizer*.json
 !special_tokens_map.json
 !added_tokens.json
+# The poster build's intermediate Typst file (poster/README.md, Rebuild).
+poster/build/out/poster.typ
