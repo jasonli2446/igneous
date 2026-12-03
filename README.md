@@ -651,7 +651,7 @@ checks the export; run it with LightRAG installed to check LightRAG's own loader
 | Entity resolution: 228 pairs labeled by a model, not by hand | Precision 0.955, recall 0.949, F1 **0.952** | 2026-12-02, commit `e3d426d` |
 | The persona's life threads and identities | 14 of 14 threads found, none twice, 12 of 12 placed; identities: precision 1.00, recall 0.96 | 2026-12-02, commit `e3d426d` |
 | Scale: ten Enron mailboxes, 120,139 emails | Built end to end, killed and resumed with the same graph; hybrid search p50 0.46 s; Ask's evidence 0.843 | 2026-12-02 (`api/eval/results/2026-12-02-scale*.json`) |
-| LightRAG answering from the export: who worked on a project and what is under an organization (the persona), who introduced two people (the Enron demo) | 3 of 3 right, each citing records; no model call to load, two per question | 2026-12-03, commit `29c3bc5` |
+| LightRAG answering from the export: who worked on a project and what is under an organization (the persona), who introduced two people (the Enron demo) | 3 of 3 right, each citing records; no model call to load, two per question | 2026-12-03, commit `2ce0fcb` |
 
 Ask's answers as it ships now haven't been graded: that needs the model key.
 

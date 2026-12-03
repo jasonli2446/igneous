@@ -428,9 +428,10 @@ IGNEOUS_LLM_SOURCES=email,fs,takeout,linkedin,ai_chats IGNEOUS_LOCAL_SOURCES_MOD
 uv run --with lightrag-hku==1.5.7 python eval/lightrag_demo.py ../data/persona_kg.json "Who worked on Heron?"
 ```
 
-Measured 2026-12-03 at commit `29c3bc5`, on copies of the persona (built without the model) and of the Enron demo
-(built without extraction), with the Claude API's `claude-sonnet-5-5`. The export timings are the median of three runs
-of `export` on a 4-core Xeon at 2.1 GHz, under a load average near 7 from other builds.
+Measured 2026-12-03 with the Claude API's `claude-sonnet-5-5`, on copies of the persona (built without the model) and
+of the Enron demo (built without extraction), each at migration 0023 and rebuilt with main's stages. The export at
+commit `2ce0fcb` is, byte for byte, the one LightRAG answered from. The export timings are the median of three runs of
+`export` on a 4-core Xeon at 2.1 GHz, under a load average near 7 from other builds.
 
 | | The persona | The Enron demo |
 |---|---|---|
