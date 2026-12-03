@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Fragment, useId, useRef, useState } from "react";
 import AppliedFilters from "@/components/AppliedFilters";
-import { InlineError, Skeleton } from "@/components/ui";
+import { InlineError, Skeleton, WithCode } from "@/components/ui";
 import { api, ApiError, type AskResult, type Hit } from "@/lib/api";
 import { formatDay } from "@/lib/dates";
 import { useRequest } from "@/lib/hooks";
@@ -46,7 +46,7 @@ function AskFailure({ error, onRetry }: { error: ApiError; onRetry: () => void }
       <div className="mb-1 text-xs font-medium text-danger">
         {error.status === 503 ? "The hosted model can't be used right now" : "The model couldn't answer this time"}
       </div>
-      <p className="break-words text-sm leading-relaxed text-soft">{error.detail}</p>
+      <p className="break-words text-sm leading-relaxed text-soft"><WithCode text={error.detail} /></p>
       <div className="mt-3 flex gap-4 text-sm font-medium">
         <button type="button" onClick={onRetry} className="text-accent underline underline-offset-4">Try again</button>
         {error.status === 503 && <Link href="/settings#model" className="text-accent underline underline-offset-4">Model settings</Link>}
@@ -159,7 +159,7 @@ export default function AskPage() {
       {res && !busy && res.reason && (
         <div className="mt-6 rounded-md border border-line bg-panel p-4" role="status">
           <div className="mb-1 text-xs font-medium text-muted">{NOT_ASKED[res.reason].title}</div>
-          <p className="leading-relaxed text-soft">{res.answer}</p>
+          <p className="leading-relaxed text-soft"><WithCode text={res.answer} /></p>
           <Link href="/settings#model" className="mt-3 inline-block text-sm font-medium text-accent underline underline-offset-4">
             {NOT_ASKED[res.reason].link}
           </Link>

@@ -1,5 +1,14 @@
 // Small shared pieces so loading states, errors and panel sections look the same everywhere.
 
+import { Fragment } from "react";
+
+/** Text (often the API's) with each command it marks in backticks ("`igneous connect bedrock`") set as code. */
+export function WithCode({ text }: { text: string }) {
+  return text.split(/(`[^`\n]+`)/).map((part, i) => (/^`[^`\n]+`$/.test(part)
+    ? <code key={i} className="rounded bg-hover px-1 py-px font-mono text-[0.92em] text-ink">{part.slice(1, -1)}</code>
+    : <Fragment key={i}>{part}</Fragment>));
+}
+
 export function Skeleton({ className = "" }: { className?: string }) {
   return <div aria-hidden="true" className={`animate-pulse rounded bg-hover ${className}`} />;
 }
