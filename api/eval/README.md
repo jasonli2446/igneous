@@ -335,8 +335,10 @@ The database holds 2.2 GB with every vector (source items 804 MB, chunks and the
 API latencies with every vector in place, at a load of about 3.3, p50 / p95: `/search` hybrid 0.46 / 0.85 s, lexical
 0.28 / 0.65 s and dense 0.16 / 0.20 s; `/graph/find` 0.10 / 1.3 s; `/graph/view` 0.96 / 1.3 s and `/graph/expand` 0.78
 / 0.99 s (most of it the centre's relationships, in proportion to their mail); `/graph/explain` 0.10 / 0.51 s;
-`/graph/node/{id}/sources` 0.07 / 0.13 s; `/timeline` 0.03 / 0.04 s for one node and 0.01 / 0.01 s for a pair;
-`/graph/node/{id}` 0.006 / 0.008 s.
+`/graph/node/{id}/sources` 0.07 / 0.13 s; `/graph/node/{id}` 0.006 / 0.008 s. The timeline reader
+(igneous/timeline.py, which `/timeline` calls), timed alone on the same inputs on 2026-12-03 at a load of 5 to 6: 0.04 /
+0.06 s for one node, and 0.04 / 0.09 s for a pair, whose history (the records both are on) held 47 entries at the
+median.
 
 Retrieval at this size (`run_eval.py --no-qa`, the 70 answerable gold questions, no model calls;
 `results/2026-12-02-scale.json`): recall@10 is 0.743 hybrid, 0.814 dense and 0.243 lexical, and 0.60 hybrid and 0.75

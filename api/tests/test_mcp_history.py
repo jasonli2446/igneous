@@ -96,12 +96,12 @@ def call(name, **args):
 def test_timeline_protocol_resolves_aliases_and_keeps_source_text_out(graph):
     result = call("timeline", node_id=graph.alias, other_node_id=graph.org)
     assert {k: result["a"][k] for k in ("id", "type")} == {"id": graph.sam, "type": "Person"}
-    assert result["mode"] == "relationship" and len(result["edges"]) == 1
-    link = result["edges"][0]
-    assert link["type"] == "WORKED_AT" and link["direction"] == "outgoing"
-    assert link["counterpart"]["name"] == "Example University"
-    assert link["interval"]["from"].startswith("2023-01-01")
-    assert link["provenance"]["evidence"]["source_item_id"] == graph.sid
+    assert result["mode"] == "relationship" and len(result["entries"]) == 1
+    entry = result["entries"][0]
+    assert [(x["type"], x["direction"]) for x in entry["links"]] == [("WORKED_AT", "outgoing")]
+    assert entry["counterpart"]["name"] == "Example University" and "b_links" not in entry  # the link is b's own
+    assert entry["interval"]["from"].startswith("2023-01-01")
+    assert entry["provenance"]["evidence"]["source_item_id"] == graph.sid
     for private in ("PRIVATE_TITLE", "PRIVATE_TOKEN", "I will send", "Your offer", "Welcome to"):
         assert private not in json.dumps(result)
 
@@ -109,7 +109,7 @@ def test_timeline_protocol_resolves_aliases_and_keeps_source_text_out(graph):
 def test_timeline_activity_is_bounded_and_reports_truncation(graph):
     result = call("timeline", node_id=graph.sam, limit=1)
     assert result["mode"] == "activity" and result["truncated"]
-    assert len(result["edges"]) == 1 and result["edges"][0]["type"] == "RECEIVED"
+    assert len(result["entries"]) == 1 and [x["type"] for x in result["entries"][0]["links"]] == ["RECEIVED"]
 
 
 @pytest.mark.parametrize("kind", ["sam", "alias", "project", "thread", "msg", "org"])
@@ -148,7 +148,7 @@ def test_unknown_nodes_are_distinct_from_empty_results(graph):
                        ("commitments", {"node_id": 9999})):
         with pytest.raises(ToolError, match="no node 9999"):
             asyncio.run(mcp_server.server.call_tool(name, args))
-    assert call("timeline", node_id=graph.empty)["edges"] == []
+    assert call("timeline", node_id=graph.empty)["entries"] == []
 
 
 @pytest.mark.parametrize(("name", "args"), [
