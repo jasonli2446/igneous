@@ -190,7 +190,7 @@ def named(tool: str, answer: dict) -> Iterator[tuple[int, str, str | None]]:
     """The nodes a tool's answer named, in the order it named them: (node_id, name, type)."""
     yield from _nodes_in(answer)
     if tool == "timeline":  # nodes there are {id, type, name}
-        ends = [answer.get("a"), answer.get("b")] + [e.get("counterpart") for e in answer.get("edges") or []]
+        ends = [answer.get("a"), answer.get("b")] + [e.get("counterpart") for e in answer.get("entries") or []]
         for n in ends:
             if n and isinstance(n.get("name"), str):
                 yield n["id"], n["name"], n.get("type")

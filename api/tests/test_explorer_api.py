@@ -334,6 +334,32 @@ def test_opening_a_node_shows_at_least_a_few_connections(world, client, db):
     got = client.get("/graph/expand", params={"seed": w.me, "node": topic, "visible": [w.me]}).json()
     ids = [n["id"] for n in got["nodes"]]
     assert len(ids) >= 3 and w.crew in ids and not set(ids) & (w.hidden | w.aliases | {w.me})
+    assert all(n.get("nearby") for n in got["nodes"])  # a topic has nothing of its own: all of it is context
+
+
+def test_a_node_opens_to_its_own_its_fill_ins_marked_and_never_to_what_it_is_part_of(world, client, db):
+    """A group chat filed under Atlas, whose days are part of Atlas too, opens to its one member and fills in from its
+    records, marked `nearby`, never with Atlas, however its records reach it. A folder opens to what it holds."""
+    w = world
+    chat = _node(db, "Thread", "thread:atlas-chat", "Atlas chat", conversational=True, hidden=False)
+    _edge(db, chat, w.atlas, "PART_OF", "entities")
+    for i in range(3):
+        _message(db, w, f"atlas-chat{i}", w.ana, [w.me, w.bo], f"Atlas chat {i}", 60 + i, thread=chat, project=w.atlas)
+    folder = _node(db, "Folder", "fs:atlas", "atlas")
+    _edge(db, folder, w.atlas, "PART_OF", "entities")
+    held = [_node(db, "Folder", "fs:atlas/notes", "notes"), _node(db, "File", "fs:atlas/plan.md", "plan.md"),
+            _node(db, "File", "fs:atlas/demo.py", "demo.py")]
+    for f in held:
+        _edge(db, folder, f, "CONTAINS")
+        _edge(db, f, w.atlas, "PART_OF", "threads")
+    got = client.get("/graph/expand", params={"seed": w.me, "node": chat, "visible": []}).json()["nodes"]
+    assert [n["id"] for n in got if not n.get("nearby")] == [w.ana]
+    assert [n["id"] for n in got if n.get("nearby")] == [w.bo]  # who the chat's days went to
+    opened = client.get("/graph/expand", params={"seed": w.me, "node": folder, "visible": []}).json()["nodes"]
+    assert [n["id"] for n in opened] == held and not any(n.get("nearby") for n in opened)
+    for node in (chat, folder, *held):
+        nodes = client.get("/graph/expand", params={"seed": w.me, "node": node, "visible": []}).json()["nodes"]
+        assert w.atlas not in [n["id"] for n in nodes], node
 
 
 def test_every_edge_says_where_it_came_from(world, client, db):
@@ -387,8 +413,8 @@ def test_each_link_says_what_it_records(world, client, db):
     db.execute(text("UPDATE graph_version SET version = version + 1"))
     (intro,) = client.get("/graph/explain", params={"a": w.sam, "b": w.ana}).json()["direct"]
     assert (intro["relation"], intro["introducer"]) == ("was introduced to", {"id": w.bo, "name": "Bo Brown"})
-    (dated,) = [e for e in client.get("/timeline", params={"a": w.sam, "b": w.ana}).json()["edges"]
-                if e["type"] == "INTRODUCED"]
+    (dated,) = [x for e in client.get("/timeline", params={"a": w.sam, "b": w.ana}).json()["entries"]
+                for x in e["links"] if x["type"] == "INTRODUCED"]
     assert dated["introducer"] == {"id": w.bo, "name": "Bo Brown"}
     said = lambda a, b: sorted((e["extractor"], e["relation"])  # noqa: E731
                                for e in client.get("/graph/explain", params={"a": a, "b": b}).json()["direct"])
@@ -523,9 +549,9 @@ def test_the_timeline_names_counterparts_as_the_explorer_does(world, client, mon
 
     w = world
     monkeypatch.setattr(llm.settings, "llm_sources", "")
-    edges = client.get("/timeline", params={"a": w.ana}).json()["edges"]
-    assert {e["counterpart"]["name"] for e in edges if e["counterpart"]["type"] == "Message"} >= {"Acme plans"}
-    people = [e["counterpart"] for e in edges if e["counterpart"]["type"] in ("Person", "Organization")]
+    entries = client.get("/timeline", params={"a": w.ana}).json()["entries"]
+    assert {e["counterpart"]["name"] for e in entries if e["counterpart"]["type"] == "Message"} >= {"Acme plans"}
+    people = [e["counterpart"] for e in entries if e["counterpart"]["type"] in ("Person", "Organization")]
     assert people and all(c["name"] for c in people)
 
 
