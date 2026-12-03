@@ -213,9 +213,13 @@ def test_automatic_extraction_requires_explicit_source_opt_in(monkeypatch):
         def __init__(self):
             self.calls = []
 
-        def execute(self, statement, params):
+        def execute(self, statement, params=None):
             self.calls.append((str(statement), params))
-            return type("Result", (), {"all": lambda self: []})()
+            return type("Result", (), {"all": lambda self: [],
+                                       "scalars": lambda self: type("Scalars", (), {"all": lambda self: []})()})()
+
+        def commit(self):
+            pass
 
     session = Session()
     messages = []
@@ -226,7 +230,7 @@ def test_automatic_extraction_requires_explicit_source_opt_in(monkeypatch):
 
     monkeypatch.setattr(llm.settings, "llm_sources", "ai_chats")
     assert extract.run(session) == 0
-    query, params = session.calls[0]
+    query, params = next(call for call in session.calls if "SELECT si.id" in call[0])
     assert "si.source = ANY(CAST(:sources AS text[]))" in query
     assert params["sources"] == ["ai_chats"]
 

@@ -146,7 +146,7 @@ def forget_unread(s: Session) -> None:
     """), {"ex": EXTRACTOR}).scalars().all()
     for item in s.execute(text(f"""
             SELECT DISTINCT si.id FROM nodes n JOIN source_items si ON si.id = n.source_item_id
-            WHERE n.type IN ('Commitment', 'Decision') AND NOT ({CONVERSATION}) ORDER BY si.id""")).scalars():
+            WHERE n.type IN ('Commitment', 'Decision') AND NOT ({CONVERSATION}) ORDER BY si.id""")).scalars().all():
         forget_claims(s, item)
     _unheld(s, ends)
 
@@ -204,12 +204,12 @@ def run(s: Session, limit: int = 200, log=print, progress: Callable[[int, int], 
     `progress(done, total)` after each. Empty ``IGNEOUS_LLM_SOURCES`` means no automatic model calls."""
     from igneous.items import sender
 
-    forget_unread(s)
-    s.commit()
     sources = llm.allowed_sources()
     if not sources:
         log("  extraction skipped: set IGNEOUS_LLM_SOURCES to opt in a source")
         return 0
+    forget_unread(s)
+    s.commit()
     rows = s.execute(text(f"""
         SELECT si.id, si.title, si.raw_meta, si.body_text, si.occurred_at, n.id AS node_id
         FROM nodes n JOIN source_items si ON si.id = n.source_item_id

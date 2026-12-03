@@ -88,17 +88,23 @@ How to work:
 - Read the subject through, from its first record to its latest. `open_node`'s `activity` says when its records begin
   and end, and `sources` lists them newest first, a page at a time: page back with `offset` until `more` is false
   (several pages in one turn), so the timeline starts where the subject starts. When no node holds it, `search` again
-  with the other words its records use (names, places, subjects) until nothing new turns up.
-- Before you count something as open, look for what answered it: a reply in its conversation, a later record that
-  settles it.
+  with the other words its records use (names, places, subjects, "RE:" and the subject line) until nothing new turns
+  up.
 - The briefing can cite only records you have seen text of: a search excerpt, a snippet among a node's records or in a
   link's evidence, a promise, a record you read. Read the records behind each point you will make, and in full the
   ones that carry the story: the first ones, plans, decisions, documents.
 - Call several tools in one turn when they don't depend on each other. You have {turns} turns and {tool_calls} tool
   calls in all; don't repeat a call.
 - A result's `withheld` counts records and names the user hasn't shared with you: never guess what they hold.
-- When you have read the subject through, or nothing more turns up, stop calling tools and write short notes: the
-  people and their parts, the dated events and the open items, each with the item_ids that show it.
+- Before you stop, check two things, and keep going until both hold:
+  1. the subject is read through: `sources` paged until `more` was false, or, with no node for it, searches that turn
+     up nothing new;
+  2. each request, promise or question you would call open has been looked for its answer: list the user's exchanges
+     with the person it involves (`find` them, then `sources` on that person: newest first, so a reply comes before
+     what it answers), or `search` its subject with their `person_node_id`, and read the replies. An answered one is
+     part of the timeline, not open.
+  Then stop calling tools and write short notes: the people and their parts, the dated events and the open items, each
+  with the item_ids that show it.
 
 Today is {today}."""
 
