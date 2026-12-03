@@ -29,6 +29,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, datetime
+from operator import itemgetter
 from typing import TYPE_CHECKING, Annotated, Literal
 
 from mcp.server.mcpserver import Context, MCPServer
@@ -112,25 +113,14 @@ def _when(value: date | datetime | str | None) -> str | None:
 
 # Who checked a link, as `why_connected` says it.
 CHECKED_BY = {"evidence": "its own records", "model": "the AI checker", "user": "you"}
-# What a conversation is, by the kind of source it came from (graph/spine.py gives every one but an email thread its
-# source).
-CONVERSATION = {"chat": "Chat", "ai_chat": "AI chat", "code": "Code discussion"}
-
-
-def conversation(props: dict) -> str:
-    """What a Thread node is, in words: a group chat, a chat, an email thread, an AI chat or a code discussion."""
-    kind = source_catalog.BY_VALUE[props["source"]].kind if props.get("source") in source_catalog.BY_VALUE else "mail"
-    if kind == "chat" and props.get("group"):
-        return "Group chat"
-    return CONVERSATION.get(kind, "Email thread")
 
 
 def _facts(s: Session, ids: list[int]) -> dict[int, dict]:
-    """What each node is beyond its name: its type (a conversation by what it is: `conversation`), its section
-    (`category`), the dates a thread spans, how many records it holds, and the organization it stands for when it is
-    an organization's own thread (`stands_for`: the organization's own records, which the explorer draws as the
+    """What each node is beyond its name: its type (a conversation by what it is: traversal.conversation), its
+    section (`category`), the dates a thread spans, how many records it holds, and the organization it stands for when
+    it is an organization's own thread (`stands_for`: the organization's own records, which the explorer draws as the
     organization, graph/backbone.py)."""
-    from igneous.graph.traversal import category
+    from igneous.graph.traversal import category, conversation
 
     out = {}
     for r in s.execute(text("""
@@ -157,7 +147,7 @@ def _standing(d: "Disclosure", rows: list[dict]) -> list[dict]:
         if "stands_for" in r:
             org = r["stands_for"]
             if org not in named:
-                d.withhold_nodes("Organization")
+                d.withhold_node(org, "Organization")
             r["stands_for"] = {"node_id": org, "name": named.get(org)}
     return rows
 
@@ -180,7 +170,8 @@ def _history(s: Session, d: "Disclosure", me: int) -> list[dict]:
     sources = dict(s.execute(text("SELECT id, source FROM source_items WHERE id = ANY(:i)"),
                              {"i": listed}).all()) if listed else {}
     named = d.names(h["org"] for h in held)
-    d.withhold_nodes("Organization", len({h["org"] for h in held} - set(named)))
+    for org in {h["org"] for h in held} - set(named):
+        d.withhold_node(org, "Organization")
     return [{"node_id": h["org"], "name": named[h["org"]], "school": h["school"],
              "title": h["title"] if h["stated"] or d.readable(sources.get(h["source_item_id"])) else None,
              "from": h["start"], "to": h["end"] or "present"} for h in held if h["org"] in named]
@@ -205,17 +196,31 @@ def me() -> dict:
 @server.tool()
 def find(name: Annotated[str, Field(min_length=1, max_length=200, description="a name, or part of one")]) -> dict:
     """A name to graph nodes, best match first: people (every address and number they use), projects, trips, classes,
-    organizations, group chats, events, places and files, ranked by how well the name matches and how close each is
-    to the user."""
+    organizations, conversations (group chats, email threads), events, places and files, ranked by how well the name
+    matches and how close each is to the user. `context` says what each is in a line: how many messages a person
+    shares with the user, what a conversation is and how many take part. A person's `detail` tells them apart from a
+    namesake: where they work or study, else the kind of identity they are (a LinkedIn profile, a phone number)."""
+    from igneous.graph.find import IDENTITY_KINDS
     from igneous.graph.find import find as find_nodes
 
     with _reading() as (s, d):
-        hits = find_nodes(s, name, None, limit=20)
-        facts = _facts(s, [h["id"] for h in hits])
-        named = d.nodes({"node_id": h["id"], "type": h["type"], "category": h["category"], "context": h["context"],
-                         **({"stands_for": facts[h["id"]]["stands_for"]} if "stands_for" in facts.get(h["id"], {})
-                            else {})} for h in hits)
-        return d.report({"results": _standing(d, named[:12])})
+        hits = {h["id"]: h for h in find_nodes(s, name, None, limit=20)}
+        facts = _facts(s, list(hits))
+        named = d.nodes({"node_id": i, "type": f["type"], "category": h["category"], "context": h["context"],
+                         **({"stands_for": f["stands_for"]} if "stands_for" in f else {})}
+                        for i, h in hits.items() if (f := facts.get(i)))[:12]
+        # Where a person works or studies, by the name it may be disclosed under (else counted); a domain read from
+        # an address is part of a key, and never leaves.
+        orgs = d.names(hits[r["node_id"]]["org"] for r in named)
+        for r in named:
+            hit = hits[r["node_id"]]
+            if hit["org"] is not None:
+                r["detail"] = orgs.get(hit["org"])
+                if r["detail"] is None:
+                    d.withhold_node(hit["org"], "Organization")
+            elif hit["type"] == "Person":
+                r["detail"] = hit["detail"] if hit["detail"] in IDENTITY_KINDS else None
+        return d.report({"results": _standing(d, named)})
 
 
 @server.tool()
@@ -257,7 +262,7 @@ def _introducer(d: "Disclosure", node_id: int, named: dict[int, str], key: str =
     id as the answer names its other nodes' ids."""
     if node_id in named:
         return {key: node_id, "name": named[node_id]}
-    d.withhold_nodes("Person")
+    d.withhold_node(node_id, "Person")
     return {key: node_id}
 
 
@@ -269,7 +274,7 @@ def _link(d: "Disclosure", e: dict) -> dict | None:
     by = (e.get("introducer") or {}).get("id")
     named = d.names([a, b, by])
     if a not in named or b not in named:
-        d.withhold_nodes("link")
+        d.withhold_link(e["id"])
         return None
     says = e.get("relation") if (a, b) == (e["src"], e["dst"]) else None  # a path may walk a link backwards
     return {"type": e["type"], "from": {"node_id": a, "name": named[a]}, "to": {"node_id": b, "name": named[b]},
@@ -296,7 +301,7 @@ def why_connected(a: NodeId, b: NodeId) -> dict:
         conversations = []
         for c in r["conversations"]:  # a conversation is named by its own records and quoted from them
             if not d.readable(c["source"]):
-                d.withhold_records(c["source"], c["messages"])
+                d.withhold_records(c["records"])
                 continue
             conversations.append({"thread_id": c["thread_id"], "name": c["thread"], "messages": c["messages"],
                                   "people": c["people"], "first": _day(c["first"]), "last": _day(c["last"]),
@@ -341,7 +346,7 @@ def timeline(node_id: NodeId, other_node_id: NodeId | None = None,
         for e in r["entries"]:
             other = e["counterpart"]
             if other["id"] not in named:
-                d.withhold_nodes(other["type"])
+                d.withhold_node(other["id"], other["type"])
                 continue
             links = [{**x, "introducer": _introducer(d, x["introducer"]["id"], named, key="id")}
                      if x.get("introducer") else x for x in e["links"]]
@@ -360,7 +365,8 @@ def commitments(node_id: NodeId, status: Literal["open", "resolved", "all"] = "o
 
     with _reading() as (s, d):
         head = identity.node(s, node_id)["id"]
-        claims = d.records(found(s, status=status, limit=limit, node_id=head), source=lambda c: c["evidence"]["source"])
+        claims = d.records(found(s, status=status, limit=limit, node_id=head),
+                           record=lambda c: (c["evidence"]["source_item_id"], c["evidence"]["source"]))
         return d.report({"node_id": head, "commitments": [
             {**c, "evidence": {**c["evidence"], "occurred_at": _when(c["evidence"]["occurred_at"])}} for c in claims]})
 
@@ -391,7 +397,7 @@ def read_item(item_id: ItemId, offset: Annotated[int, Field(ge=0)] = 0,
             raise ToolError(f"no item {item_id}")
         out = {"item_id": r["id"], "source": r["source"], "date": _when(r["occurred_at"])}
         if not d.readable(r["source"]):
-            d.withhold_records(r["source"])
+            d.withhold_record(r["id"], r["source"])
             return d.report(out)
         body = r["text"] or ""
         return d.report({**out, "title": r["title"], "meta": r["meta"], "length": len(body),
@@ -438,8 +444,8 @@ def topics(person_node_id: NodeId, limit: Annotated[int, Field(ge=1, le=20)] = 6
         for section, ranked in (("lately", found.lately), ("earlier", found.earlier)):
             for topic in ranked:
                 if shared.isdisjoint(topic.newest):
-                    for source, n in Counter(c.records[i].source for i in topic.newest).items():
-                        d.withhold_records(source, n)
+                    for i in topic.newest:
+                        d.withhold_record(c.records[i].id, c.records[i].source)
                 elif len(sections[section]) < limit:
                     sections[section].append(topic)
                 else:
@@ -450,8 +456,9 @@ def topics(person_node_id: NodeId, limit: Annotated[int, Field(ge=1, le=20)] = 6
 
         def view(t: int, topic) -> dict:
             mine = [i for i in topic.newest if i in shared]
-            for source, n in Counter(c.records[i].source for i in topic.newest if i not in shared).items():
-                d.withhold_records(source, n)
+            for i in topic.newest:
+                if i not in shared:
+                    d.withhold_record(c.records[i].id, c.records[i].source)
             words = pt.terms(c.records, mine, sorted(shared))
             nearest = next(i for i in topic.cluster.members if i in shared)
             thread = topic.cluster.thread
@@ -511,7 +518,7 @@ def search(query: Annotated[str, Field(min_length=1, max_length=500)], person_no
             return d.report({"results": [], "filters": _filters(d, describe(s, f)),
                              "note": "The query asks for sources the user doesn't share with you."})
         f = replace(f, sources=tuple(sorted(within)))
-        hits = d.records(hybrid(s, query, f, k=k))
+        hits = d.records(hybrid(s, query, f, k=k), record=itemgetter("source_item_id", "source"))
         return d.report({"results": [{"item_id": h["source_item_id"], "chunk_id": h["chunk_id"], "node_id": h["node_id"],
                                       "source": h["source"], "title": h["title"],
                                       "date": when.record_day(h["occurred_at"], h["date_only"]),
@@ -532,7 +539,7 @@ def ask(question: Annotated[str, Field(min_length=1, max_length=2000, pattern=r"
             r = qa.answer(s, question)
         except ProviderError as e:  # off, not configured, unreachable, or no usable answer
             raise ToolError(f"ask is unavailable: {e}. The graph tools and `search` don't need the model.") from e
-        cited = d.records(r["citations"])
+        cited = d.records(r["citations"], record=itemgetter("source_item_id", "source"))
         return d.report({"answerable": r["answerable"] and bool(cited), "answer": r["answer"],
                          "citations": [{"item_id": c["source_item_id"], "node_id": c["node_id"],
                                         "chunk_id": c["chunk_id"], "source": c["source"], "title": c["title"],
@@ -661,7 +668,7 @@ def _state(subject: "int | NewThing", relation: str, object_: "int | NewThing", 
                 return {"node_id": node_id, "type": types[node_id], "new": True}  # called what you called it
             name = d.name(node_id)
             if name is None:
-                d.withhold_nodes(types[node_id])  # the user, when no record the client may read names them
+                d.withhold_node(node_id, types[node_id])  # the user, when no record the client may read names them
             return {"node_id": node_id, "type": types[node_id], "name": name}
 
         answer = {"from": side(r["src"]), "relation": relation, "to": side(r["dst"]), "link_id": r["id"], "by": by,

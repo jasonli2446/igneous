@@ -58,9 +58,9 @@ const TYPE_LABEL: Record<string, string> = {
   Topic: "Topic", Commitment: "Commitment", Decision: "Decision",
 };
 
-/** A node's type in words; a conversation the thread flags mark as a group (`props.group`) is a group chat. */
-export function typeLabel(type: string, props?: Record<string, unknown>) {
-  if (type === "Thread") return props?.group === true ? "Group chat" : "Conversation";
+/** A node's type in words. A conversation says what it is where the API names it (`conversation`: "Group chat",
+ *  "Email thread"); this is the word for the type. */
+export function typeLabel(type: string) {
   return TYPE_LABEL[type] ?? type;
 }
 

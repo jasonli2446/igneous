@@ -157,6 +157,63 @@ def test_what_is_opted_in_is_shared_and_the_rest_is_counted(graph):
     assert call("why_connected", a=g["me"], b=g["sam"])["b"]["name"] == "Sam Shared"
 
 
+def test_a_record_or_a_node_an_answer_leaves_out_twice_is_counted_once(graph):
+    """Pat's eight texts are one chat. `why_connected` leaves the chat out (its eight records), and the latest five
+    records you and Pat share, which are five of those texts again: eight records withheld, not thirteen. The lab only
+    your local resume names is where you work (`me`'s history) and in your closest ring: one organization withheld."""
+    g = graph
+    with SessionLocal() as s:
+        chat = _node(s, "Thread", "imessage-chat:pat", "Pat Private", {"source": "imessage"})
+        for i in range(8):
+            _edge(s, g["items"][f"i{i}"], chat, "IN_THREAD", item=_source_item(s, g["items"][f"i{i}"]))
+        resume = s.execute(text("SELECT id FROM source_items WHERE source = 'fs'")).scalar_one()
+        lab = _node(s, "Organization", "org:northwind", "Northwind Robotics", item=resume)
+        _edge(s, g["me"], lab, "WORKED_AT", "profile", item=resume)
+        s.commit()
+    pair = call("why_connected", a=g["me"], b=g["pat"])
+    assert (pair["messages_shared"], pair["conversations_shared"], pair["conversations"], pair["shared"]) == (
+        8, 1, [], [])
+    assert pair["withheld"]["records"] == {"imessage": 8}
+    with read_only_session() as s:
+        from igneous.graph.profile import history
+        from igneous.graph.traversal import view
+
+        assert [h["org"] for h in history(s, g["me"])] == [lab] and lab in [n["id"] for n in view(s, g["me"])["nodes"]]
+    me = call("me")
+    assert me["history"] == [] and me["withheld"]["nodes"]["Organization"] == 1
+    assert not [m for m in (*PRIVATE, "Northwind") if m in json.dumps(pair) + json.dumps(me)]
+
+
+def test_find_names_a_namesakes_organization_only_where_it_may(graph, monkeypatch):
+    """Two Sam Shareds, both named by opted-in mail: one works at the Robotics Lab, which only a Drive document says,
+    the other writes from other.test. The explorer tells them apart by both; `find` names the lab only while Drive is
+    opted in, counts it otherwise, and never gives the other's domain, which is read from his address."""
+    from igneous.graph.find import find
+
+    g = graph
+    with SessionLocal() as s:
+        drive = s.execute(text("SELECT id FROM source_items WHERE source = 'drive'")).scalar_one()
+        lab = _node(s, "Organization", "org:robotics-lab", "Robotics Lab")
+        _edge(s, g["sam"], lab, "WORKED_AT", "organizations", item=drive)
+        s.commit()
+    with read_only_session() as s:
+        assert {r["id"]: (r["detail"], r["org"]) for r in find(s, "Sam Shared")} == {
+            g["sam"]: ("Robotics Lab", lab), g["sam2"]: ("other.test", None)}
+
+    def details() -> tuple[dict, dict]:
+        answer = call("find", name="Sam Shared")
+        assert "other.test" not in json.dumps(answer)
+        return {r["node_id"]: r["detail"] for r in answer["results"]}, answer.get("withheld", {}).get("nodes")
+
+    monkeypatch.setattr(settings, "llm_sources", "gmail,drive")
+    assert details() == ({g["sam"]: "Robotics Lab", g["sam2"]: None}, None)
+    monkeypatch.setattr(settings, "llm_sources", "gmail")
+    assert details() == ({g["sam"]: None, g["sam2"]: None}, {"Organization": 1})
+    monkeypatch.setattr(settings, "llm_sources", "")
+    assert details() == ({}, {"Person": 2})
+    assert "Robotics Lab" not in said("find", name="Sam Shared")
+
+
 def test_an_introduction_names_its_introducer_only_as_any_name_is(graph):
     """Sam was introduced to you by Pat, whom only texts name: `why_connected` and `timeline` say who introduced you by
     id, and count the name; Sam's other address, introduced to you by Sam, names him."""

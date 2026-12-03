@@ -42,8 +42,9 @@ const NONE: ReadonlySet<string> = new Set();
 const OWNER_KEY = "me";
 const edgeKey = (e: GEdge) => `${e.src}-${e.dst}-${e.type}`;
 /** A node the inspector read, as the graph draws it when it opens off another. */
-const asNode = ({ id, type, name, key, category }: NodeDetail): GNode =>
-  ({ id, type, name, key, category, kind: "entity", strength: 0.5, expandable: true });
+const asNode = ({ id, type, name, key, category, conversation }: NodeDetail): GNode =>
+  ({ id, type, name, key, category, conversation: conversation ?? undefined, kind: "entity", strength: 0.5,
+    expandable: true });
 
 /** What is on screen: the centre's view plus every layer whose node is still shown, each node and link once, no link
  *  between a pair a correction took apart, and no link you made that a correction took away. A node opened from the

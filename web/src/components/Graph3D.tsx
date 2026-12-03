@@ -613,7 +613,8 @@ function describe(n: N) {
   const swatch = section
     ? `<i style="display:inline-block;width:7px;height:7px;border-radius:9px;margin-right:5px;background:${sectionHue(section)}"></i>${escapeHtml(section)}`
     : "";
-  const detail = n.seed ? "the centre of this graph" : n.type === "Thread" ? "group conversation"
+  // Then what it is beyond that: the centre, a conversation as the API names it (a group chat, an email thread), an event.
+  const detail = n.seed ? "the centre of this graph" : n.type === "Thread" ? escapeHtml(n.conversation ?? "conversation")
     : n.type === "Event" ? "event" : "";
   return [swatch, detail].filter(Boolean).join(" · ") || escapeHtml(n.type);
 }
