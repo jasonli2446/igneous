@@ -1,0 +1,891 @@
+{
+ "figure": "answers",
+ "size_in": [
+  11.8,
+  6.8
+ ],
+ "words": 60,
+ "word_list": [
+  "Enron",
+  "2026-12-03",
+  "597dd3f",
+  "\u20266,606",
+  "shares\u2026",
+  "who",
+  "else",
+  "did",
+  "Phillip",
+  "ask",
+  "to",
+  "include",
+  "in",
+  "the",
+  "conference",
+  "call\u2026?",
+  "question's",
+  "words",
+  "search",
+  "1st",
+  "31st",
+  "reply",
+  "Scott",
+  "Neal",
+  "and",
+  "Tom",
+  "Martin",
+  "would",
+  "like",
+  "to",
+  "attend\u2026",
+  "Right",
+  "email",
+  "among",
+  "the",
+  "8",
+  "passages",
+  "the",
+  "model",
+  "reads",
+  "links",
+  "off",
+  "on",
+  "six",
+  "mailboxes",
+  "120,139",
+  "emails",
+  "20",
+  "two-email",
+  "questions",
+  "15",
+  "20",
+  "14",
+  "19",
+  "5",
+  "hardest",
+  "0",
+  "5",
+  "0",
+  "5"
+ ],
+ "dataset_tag": "Enron \u00b7 2026-12-03 \u00b7 597dd3f",
+ "a": {
+  "source": "/tmp/claude-0/-home-user-igneous/d2958df3-4ecf-5eb3-b8cf-1e52d96e4c2e/scratchpad/poster2/build/data/answers_query.json",
+  "query_script": "/tmp/claude-0/-home-user-igneous/d2958df3-4ecf-5eb3-b8cf-1e52d96e4c2e/scratchpad/poster2/build/figures/answers_query.py",
+  "provenance": {
+   "database": "igneous_eval_poster",
+   "commit": "597dd3f",
+   "queried_at": "2026-12-03T14:05:55+00:00",
+   "session": "igneous.db.read_only_session(), transaction_read_only = on (asserted)",
+   "settings": "IGNEOUS_LLM_SOURCES=email, IGNEOUS_LLM_ENABLED=false, reranker as shipped (enabled=True, pool 16)",
+   "code": "answers_query.py: gold.resolve, rag.constraints.apply, rag.search.hybrid, qa.expand, qa._pool, rag.rerank.rerank (the steps of qa.gather)",
+   "words": "a question word = a word whose Postgres english lexeme (to_tsvector('english', ...), the keyword search's own analysis) is one of the question's lexemes"
+  },
+  "question_id": "q082",
+  "question_full": "In the thread about distributing the 6,606 shares from the 9/30/01 statement to a terminated employee, who else did Phillip ask to include in the conference call on the payment methodology, and what time did he propose?",
+  "question_shown": "\u20266,606 shares\u2026 who else did Phillip ask to include in the conference call\u2026?",
+  "answer_quote_full": "Scott Neal and Tom Martin would like to attend as well.  This afternoon at 2 PM or later would work for us.",
+  "answer_shown": "Scott Neal and Tom Martin would like to attend\u2026",
+  "A": {
+   "external_id": "allen-p/inbox/62.",
+   "source_item_id": 2048,
+   "chunk_id": 1301,
+   "chars": 1212,
+   "shares": [
+    "6",
+    "606",
+    "9/30/01",
+    "call",
+    "confer",
+    "distribut",
+    "employe",
+    "methodolog",
+    "payment",
+    "phillip",
+    "share",
+    "statement",
+    "termin",
+    "time"
+   ]
+  },
+  "B": {
+   "external_id": "allen-p/sent_items/379.",
+   "source_item_id": 2930,
+   "chunk_id": 1568,
+   "chars": 262,
+   "shares": [
+    "methodolog",
+    "payment",
+    "phillip",
+    "time"
+   ],
+   "answer_quote_shares": []
+  },
+  "question_words": [
+   "6",
+   "606",
+   "9/30/01",
+   "ask",
+   "call",
+   "confer",
+   "distribut",
+   "els",
+   "employe",
+   "includ",
+   "methodolog",
+   "payment",
+   "phillip",
+   "propos",
+   "share",
+   "statement",
+   "termin",
+   "thread",
+   "time"
+  ],
+  "A_tokens": 205,
+  "A_question_word_tokens": 22,
+  "B_tokens": 50,
+  "B_question_word_tokens": 4,
+  "B_answer_tokens": 22,
+  "search_rank_A": 1,
+  "search_rank_B": 31,
+  "search_list_length": 99,
+  "hits_ask_takes": 16,
+  "B_dense_rank_top50": [
+   16
+  ],
+  "B_keyword_rank_top50": [],
+  "B_reached_as": [
+   {
+    "relation": "reply",
+    "via_hit_rank": [
+     1
+    ]
+   }
+  ],
+  "replies_to_edge": [
+   {
+    "src": 3835,
+    "dst": 3320,
+    "extractor": "spine-quoted",
+    "confidence": 0.7
+   }
+  ],
+  "in_thread": [
+   [
+    3320,
+    3321
+   ],
+   [
+    3835,
+    3836
+   ]
+  ],
+  "A_rank_in_8_shown": [
+   1
+  ],
+  "B_rank_in_8_shown": [
+   2
+  ],
+  "B_rank_in_8_without_neighbours": [],
+  "A_neighbours_counts": {
+   "reply": 2,
+   "thread": 0,
+   "correspondents": 7
+  },
+  "kept_by_expansion": [
+   {
+    "relation": "reply",
+    "source_item_id": 2966
+   },
+   {
+    "relation": "reply",
+    "source_item_id": 2930
+   }
+  ],
+  "the_five_hard_questions_compared": {
+   "q078": {
+    "question_words": 15,
+    "A_shares": [
+     "deriv",
+     "employ",
+     "enron",
+     "interest",
+     "mba",
+     "opportun",
+     "potenti",
+     "student",
+     "trade"
+    ],
+    "B_shares": [
+     "employ",
+     "enron",
+     "interest",
+     "opportun",
+     "potenti",
+     "recommend",
+     "talk"
+    ],
+    "answer_quote_shares": [
+     "recommend",
+     "talk"
+    ],
+    "question_word_count": 32,
+    "answer_quote_word_count": 42,
+    "A_search_rank": [
+     1
+    ],
+    "B_search_rank": [],
+    "B_reached_as": [
+     {
+      "relation": "reply",
+      "via_hit_rank": [
+       1
+      ]
+     }
+    ],
+    "B_rank_in_8_shown": [
+     2
+    ]
+   },
+   "q079": {
+    "question_words": 16,
+    "A_shares": [
+     "answer",
+     "cash",
+     "email",
+     "love",
+     "where"
+    ],
+    "B_shares": [
+     "becom",
+     "cash",
+     "love",
+     "neutral",
+     "surpris",
+     "where"
+    ],
+    "answer_quote_shares": [],
+    "question_word_count": 32,
+    "answer_quote_word_count": 30,
+    "A_search_rank": [
+     1
+    ],
+    "B_search_rank": [],
+    "B_reached_as": [
+     {
+      "relation": "reply",
+      "via_hit_rank": [
+       1
+      ]
+     }
+    ],
+    "B_rank_in_8_shown": [
+     2
+    ]
+   },
+   "q080": {
+    "question_words": 16,
+    "A_shares": [
+     "alot",
+     "beta",
+     "come",
+     "come-alot",
+     "director",
+     "epic",
+     "member",
+     "smu",
+     "smu-beta",
+     "without",
+     "wonder"
+    ],
+    "B_shares": [
+     "actual",
+     "alot",
+     "beta",
+     "come",
+     "come-alot",
+     "member",
+     "smu",
+     "smu-beta",
+     "year"
+    ],
+    "answer_quote_shares": [],
+    "question_word_count": 27,
+    "answer_quote_word_count": 27,
+    "A_search_rank": [
+     2
+    ],
+    "B_search_rank": [],
+    "B_reached_as": [
+     {
+      "relation": "reply",
+      "via_hit_rank": [
+       2
+      ]
+     }
+    ],
+    "B_rank_in_8_shown": [
+     2
+    ]
+   },
+   "q081": {
+    "question_words": 16,
+    "A_shares": [
+     "back",
+     "book",
+     "close",
+     "ena",
+     "januari",
+     "john",
+     "mtm",
+     "price",
+     "put",
+     "swap",
+     "trade",
+     "two"
+    ],
+    "B_shares": [
+     "ena",
+     "john",
+     "trade"
+    ],
+    "answer_quote_shares": [],
+    "question_word_count": 31,
+    "answer_quote_word_count": 9,
+    "A_search_rank": [
+     1
+    ],
+    "B_search_rank": [
+     75
+    ],
+    "B_reached_as": [
+     {
+      "relation": "reply",
+      "via_hit_rank": [
+       1
+      ]
+     }
+    ],
+    "B_rank_in_8_shown": [
+     2
+    ]
+   },
+   "q082": {
+    "question_words": 19,
+    "A_shares": [
+     "6",
+     "606",
+     "9/30/01",
+     "call",
+     "confer",
+     "distribut",
+     "employe",
+     "methodolog",
+     "payment",
+     "phillip",
+     "share",
+     "statement",
+     "termin",
+     "time"
+    ],
+    "B_shares": [
+     "methodolog",
+     "payment",
+     "phillip",
+     "time"
+    ],
+    "answer_quote_shares": [],
+    "question_word_count": 37,
+    "answer_quote_word_count": 22,
+    "A_search_rank": [
+     1
+    ],
+    "B_search_rank": [
+     31
+    ],
+    "B_reached_as": [
+     {
+      "relation": "reply",
+      "via_hit_rank": [
+       1
+      ]
+     }
+    ],
+    "B_rank_in_8_shown": [
+     2
+    ]
+   }
+  },
+  "encoding": "each bar is one word of the indexed passage (chunk ord 0) at its place, Inter at 6.4 pt wrapped at the card's width, blank lines at half height; dark = one of the question's words (a Postgres english lexeme of the question, the keyword search's own analysis); orange = the gold answer quote; cards drawn at the same scale"
+ },
+ "b": {
+  "measure": "evidence recall: a gold (right) email is among the 8 passages qa.gather returns, the passages the model reads; no model call",
+  "configs": {
+   "on": "full, as shipped: hybrid search, graph neighbours, cross-encoder, 8 passages",
+   "off": "full minus neighbours: the same with qa.expand returning nothing"
+  },
+  "intervals": "Wilson score, 95%, z = 1.96",
+  "groups": {
+   "multihop20": "the 20 multi-hop questions (kinds multihop, multihop-hard): asked in terms of one email, answered by a later one; 14 of the 20 answers are a direct reply to that email",
+   "hard5": "kind multihop-hard"
+  },
+  "corpora": {
+   "six": "igneous_eval_poster, six Enron mailboxes",
+   "scale": "igneous_scale, 120,139 emails"
+  },
+  "conditions": "re-run 2026-12-03 at commit 597dd3f on 4 CPUs, no model calls; six mailboxes 13:27 UTC (221 s), 120,139 emails 13:31 UTC (696 s); loads in each log_start/log_end",
+  "runs": {
+   "six": {
+    "file": "/tmp/claude-0/-home-user-igneous/d2958df3-4ecf-5eb3-b8cf-1e52d96e4c2e/scratchpad/poster2/build/verify/isolate-igneous_eval_poster.json",
+    "log": "/tmp/claude-0/-home-user-igneous/d2958df3-4ecf-5eb3-b8cf-1e52d96e4c2e/scratchpad/poster2/build/verify/isolate-eval.log",
+    "log_start": "start 13:27:23 load 0.02 0.74 0.93 commit 597dd3f",
+    "log_end": "exit 0 after 221s load 2.92 1.91 1.36",
+    "log_lines": [
+     "scored 70",
+     "full minus neighbours    all 59/70  single 44/50  multihop 15/20  hard 0/5",
+     "full                     all 64/70  single 44/50  multihop 20/20  hard 5/5"
+    ],
+    "multihop20_off": {
+     "k": 15,
+     "n": 20,
+     "share": 0.75,
+     "wilson95": [
+      0.531299122381256,
+      0.8881382985923343
+     ],
+     "config": "full minus neighbours",
+     "questions": [
+      "q051",
+      "q052",
+      "q053",
+      "q054",
+      "q055",
+      "q056",
+      "q057",
+      "q058",
+      "q059",
+      "q060",
+      "q061",
+      "q062",
+      "q063",
+      "q064",
+      "q065",
+      "q078",
+      "q079",
+      "q080",
+      "q081",
+      "q082"
+     ]
+    },
+    "multihop20_on": {
+     "k": 20,
+     "n": 20,
+     "share": 1.0,
+     "wilson95": [
+      0.8388748419471806,
+      1.0
+     ],
+     "config": "full",
+     "questions": [
+      "q051",
+      "q052",
+      "q053",
+      "q054",
+      "q055",
+      "q056",
+      "q057",
+      "q058",
+      "q059",
+      "q060",
+      "q061",
+      "q062",
+      "q063",
+      "q064",
+      "q065",
+      "q078",
+      "q079",
+      "q080",
+      "q081",
+      "q082"
+     ]
+    },
+    "hard5_off": {
+     "k": 0,
+     "n": 5,
+     "share": 0.0,
+     "wilson95": [
+      0.0,
+      0.43448246478317476
+     ],
+     "config": "full minus neighbours",
+     "questions": [
+      "q078",
+      "q079",
+      "q080",
+      "q081",
+      "q082"
+     ]
+    },
+    "hard5_on": {
+     "k": 5,
+     "n": 5,
+     "share": 1.0,
+     "wilson95": [
+      0.5655175352168251,
+      1.0
+     ],
+     "config": "full",
+     "questions": [
+      "q078",
+      "q079",
+      "q080",
+      "q081",
+      "q082"
+     ]
+    },
+    "gained_by_neighbours": [
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "lost_by_neighbours": []
+   },
+   "scale": {
+    "file": "/tmp/claude-0/-home-user-igneous/d2958df3-4ecf-5eb3-b8cf-1e52d96e4c2e/scratchpad/poster2/build/verify/isolate-igneous_scale.json",
+    "log": "/tmp/claude-0/-home-user-igneous/d2958df3-4ecf-5eb3-b8cf-1e52d96e4c2e/scratchpad/poster2/build/verify/isolate-scale.log",
+    "log_start": "start 13:31:18 load 2.47 1.85 1.35 commit 597dd3f",
+    "log_end": "exit 0 after 696s load 2.10 2.35 1.84",
+    "log_lines": [
+     "scored 70",
+     "full minus neighbours    all 54/70  single 40/50  multihop 14/20  hard 0/5",
+     "full                     all 59/70  single 40/50  multihop 19/20  hard 5/5"
+    ],
+    "multihop20_off": {
+     "k": 14,
+     "n": 20,
+     "share": 0.7,
+     "wilson95": [
+      0.4810271816464765,
+      0.8545227551323956
+     ],
+     "config": "full minus neighbours",
+     "questions": [
+      "q051",
+      "q052",
+      "q053",
+      "q054",
+      "q055",
+      "q056",
+      "q057",
+      "q058",
+      "q059",
+      "q060",
+      "q061",
+      "q062",
+      "q063",
+      "q064",
+      "q065",
+      "q078",
+      "q079",
+      "q080",
+      "q081",
+      "q082"
+     ]
+    },
+    "multihop20_on": {
+     "k": 19,
+     "n": 20,
+     "share": 0.95,
+     "wilson95": [
+      0.763868806553258,
+      0.9911185511992047
+     ],
+     "config": "full",
+     "questions": [
+      "q051",
+      "q052",
+      "q053",
+      "q054",
+      "q055",
+      "q056",
+      "q057",
+      "q058",
+      "q059",
+      "q060",
+      "q061",
+      "q062",
+      "q063",
+      "q064",
+      "q065",
+      "q078",
+      "q079",
+      "q080",
+      "q081",
+      "q082"
+     ]
+    },
+    "hard5_off": {
+     "k": 0,
+     "n": 5,
+     "share": 0.0,
+     "wilson95": [
+      0.0,
+      0.43448246478317476
+     ],
+     "config": "full minus neighbours",
+     "questions": [
+      "q078",
+      "q079",
+      "q080",
+      "q081",
+      "q082"
+     ]
+    },
+    "hard5_on": {
+     "k": 5,
+     "n": 5,
+     "share": 1.0,
+     "wilson95": [
+      0.5655175352168251,
+      1.0
+     ],
+     "config": "full",
+     "questions": [
+      "q078",
+      "q079",
+      "q080",
+      "q081",
+      "q082"
+     ]
+    },
+    "gained_by_neighbours": [
+     "q052",
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "lost_by_neighbours": [
+     "q058"
+    ]
+   }
+  },
+  "drawn": {
+   "six/multihop20/off": {
+    "k": 15,
+    "n": 20,
+    "share": 0.75,
+    "wilson95": [
+     0.531299122381256,
+     0.8881382985923343
+    ],
+    "config": "full minus neighbours",
+    "questions": [
+     "q051",
+     "q052",
+     "q053",
+     "q054",
+     "q055",
+     "q056",
+     "q057",
+     "q058",
+     "q059",
+     "q060",
+     "q061",
+     "q062",
+     "q063",
+     "q064",
+     "q065",
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "x_pt": 410.0,
+    "y_pt": 400.23
+   },
+   "six/multihop20/on": {
+    "k": 20,
+    "n": 20,
+    "share": 1.0,
+    "wilson95": [
+     0.8388748419471806,
+     1.0
+    ],
+    "config": "full",
+    "questions": [
+     "q051",
+     "q052",
+     "q053",
+     "q054",
+     "q055",
+     "q056",
+     "q057",
+     "q058",
+     "q059",
+     "q060",
+     "q061",
+     "q062",
+     "q063",
+     "q064",
+     "q065",
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "x_pt": 470.0,
+    "y_pt": 414.23
+   },
+   "scale/multihop20/off": {
+    "k": 14,
+    "n": 20,
+    "share": 0.7,
+    "wilson95": [
+     0.4810271816464765,
+     0.8545227551323956
+    ],
+    "config": "full minus neighbours",
+    "questions": [
+     "q051",
+     "q052",
+     "q053",
+     "q054",
+     "q055",
+     "q056",
+     "q057",
+     "q058",
+     "q059",
+     "q060",
+     "q061",
+     "q062",
+     "q063",
+     "q064",
+     "q065",
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "x_pt": 738.0,
+    "y_pt": 400.23
+   },
+   "scale/multihop20/on": {
+    "k": 19,
+    "n": 20,
+    "share": 0.95,
+    "wilson95": [
+     0.763868806553258,
+     0.9911185511992047
+    ],
+    "config": "full",
+    "questions": [
+     "q051",
+     "q052",
+     "q053",
+     "q054",
+     "q055",
+     "q056",
+     "q057",
+     "q058",
+     "q059",
+     "q060",
+     "q061",
+     "q062",
+     "q063",
+     "q064",
+     "q065",
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "x_pt": 798.0,
+    "y_pt": 414.23
+   },
+   "six/hard5/off": {
+    "k": 0,
+    "n": 5,
+    "share": 0.0,
+    "wilson95": [
+     0.0,
+     0.43448246478317476
+    ],
+    "config": "full minus neighbours",
+    "questions": [
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "x_pt": 230.0,
+    "y_pt": 453.23
+   },
+   "six/hard5/on": {
+    "k": 5,
+    "n": 5,
+    "share": 1.0,
+    "wilson95": [
+     0.5655175352168251,
+     1.0
+    ],
+    "config": "full",
+    "questions": [
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "x_pt": 470.0,
+    "y_pt": 467.23
+   },
+   "scale/hard5/off": {
+    "k": 0,
+    "n": 5,
+    "share": 0.0,
+    "wilson95": [
+     0.0,
+     0.43448246478317476
+    ],
+    "config": "full minus neighbours",
+    "questions": [
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "x_pt": 570.0,
+    "y_pt": 453.23
+   },
+   "scale/hard5/on": {
+    "k": 5,
+    "n": 5,
+    "share": 1.0,
+    "wilson95": [
+     0.5655175352168251,
+     1.0
+    ],
+    "config": "full",
+    "questions": [
+     "q078",
+     "q079",
+     "q080",
+     "q081",
+     "q082"
+    ],
+    "x_pt": 810.0,
+    "y_pt": 467.23
+   }
+  }
+ }
+}

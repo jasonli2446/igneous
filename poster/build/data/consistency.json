@@ -1,0 +1,520 @@
+{
+  "figure": "consistency",
+  "size_in": [
+    11.8,
+    6.8
+  ],
+  "words_in_figure": 49,
+  "texts": [
+    "Before",
+    "Ruth Adeyemi",
+    "Owen Brandt",
+    "Northwind chapter",
+    "you",
+    "took part",
+    "the email",
+    "introduced",
+    "part of",
+    "After deleting the email",
+    "Ruth Adeyemi",
+    "12 other records",
+    "Owen Brandt",
+    "413 other records",
+    "Northwind chapter",
+    "56 other records",
+    "you",
+    "took part",
+    "3 other records",
+    "only the email supported it",
+    "Synthetic student · 4,013 records"
+  ],
+  "conditions": {
+    "database": "igneous_persona_poster",
+    "read_at": "2026-12-03T14:57:16.017353+00:00",
+    "read_only": "on",
+    "graph_version": 1,
+    "code_commit": "597dd3f",
+    "gc_queues_empty_when_read": true,
+    "records_total": 4013,
+    "how": "psql with PGOPTIONS='-c default_transaction_read_only=on'; nothing was deleted"
+  },
+  "query": "build/figures/consistency.sql (neighbourhood, counts, node_held/edge_backed) and INTRODUCTIONS_WITHOUT in this script (graph/history.py's query as a SELECT)",
+  "record": {
+    "id": 73,
+    "source": "email",
+    "external_id": "mira/Archive/cur/1730927100.M3482140P65448.mira-laptop,S=1081:2,S",
+    "title": "Introduction: Mira Castellanos, meet Owen Brandt (Northwind Robotics)",
+    "occurred_at": "2024-11-06T21:05:00+00:00",
+    "from": [
+      {
+        "name": "Ruth Adeyemi",
+        "email": "radeyemi@lakeshore.example.edu"
+      }
+    ],
+    "to": [
+      {
+        "name": "Mira Castellanos",
+        "email": "mcastellanos@lakeshore.example.edu"
+      },
+      {
+        "name": "Owen Brandt",
+        "email": "owen@northwind.example.com"
+      }
+    ],
+    "cc": []
+  },
+  "rule": "node stays while node_held(n, R): owner, or spine_node_support from another record, or (not a message/thread/event/file/folder/place) an edge touching it with another record behind it; edge stays while edge_backed(e, source_item_id, R): own record is another one, evidence from another record, or spine_edge_support from another record; and while both ends stay",
+  "drawn": {
+    "nodes": {
+      "email": {
+        "node": {
+          "id": 151,
+          "type": "Message",
+          "key": "af5f7f5eb96971833cf3c67fed2f75506bb1ea38",
+          "name": "Introduction: Mira Castellanos, meet Owen Brandt (Northwind Robotics)",
+          "own_record": 73,
+          "identity_head": null,
+          "support_records": 1,
+          "support_records_other": 0,
+          "other_by_source": null,
+          "link_records_other": 0,
+          "identity_records_other": 0,
+          "held_without": false
+        },
+        "stays": false,
+        "drawn_as": "blue square; after: dashed, x"
+      },
+      "ruth": {
+        "node": {
+          "id": 152,
+          "type": "Person",
+          "key": "radeyemi@lakeshore.example.edu",
+          "name": "Ruth Adeyemi",
+          "own_record": 3916,
+          "identity_head": 152,
+          "support_records": 13,
+          "support_records_other": 12,
+          "other_by_source": {
+            "email": 11,
+            "linkedin": 1
+          },
+          "link_records_other": 12,
+          "identity_records_other": 12,
+          "held_without": true
+        },
+        "stays": true,
+        "label_after": "12 other records"
+      },
+      "owen": {
+        "node": {
+          "id": 153,
+          "type": "Person",
+          "key": "owen@northwind.example.com",
+          "name": "Owen Brandt",
+          "own_record": null,
+          "identity_head": 153,
+          "support_records": 414,
+          "support_records_other": 413,
+          "other_by_source": {
+            "email": 33,
+            "gcal": 227,
+            "takeout_chat": 152,
+            "vcard": 1
+          },
+          "link_records_other": 413,
+          "identity_records_other": 414,
+          "held_without": true
+        },
+        "stays": true,
+        "label_after": "413 other records",
+        "identity_note": "his identity (address, LinkedIn profile, phone) has 414 other records in all; the figure counts the node the email names, as node_held does"
+      },
+      "you": {
+        "nodes": [
+          {
+            "id": 3,
+            "type": "Person",
+            "key": "mcastellanos@lakeshore.example.edu",
+            "name": "Mira Castellanos",
+            "own_record": null,
+            "identity_head": 2997,
+            "support_records": 2144,
+            "support_records_other": 2143,
+            "other_by_source": {
+              "email": 879,
+              "gcal": 358,
+              "takeout_chat": 906
+            },
+            "link_records_other": 2143,
+            "identity_records_other": 3032,
+            "held_without": true
+          },
+          {
+            "id": 2997,
+            "type": "Person",
+            "key": "me",
+            "name": "Mira Castellanos",
+            "own_record": null,
+            "identity_head": 2997,
+            "support_records": 889,
+            "support_records_other": 889,
+            "other_by_source": {
+              "ai_chats": 84,
+              "linkedin": 1,
+              "takeout_maps": 804
+            },
+            "link_records_other": 903,
+            "identity_records_other": 3032,
+            "held_without": true
+          }
+        ],
+        "stays": true,
+        "note": "the owner: the address the email went to and 'me' (identity head)"
+      },
+      "chapter": {
+        "node": {
+          "id": 4085,
+          "type": "Project",
+          "key": "thread:749740aba2935ce9",
+          "name": "Northwind · Dec-Jan 2025",
+          "own_record": null,
+          "identity_head": null,
+          "support_records": 0,
+          "support_records_other": 0,
+          "other_by_source": null,
+          "link_records_other": 58,
+          "identity_records_other": 0,
+          "held_without": true
+        },
+        "stays": true,
+        "label_after": "56 other records",
+        "count_is": "distinct records behind the links that touch it, the email excluded"
+      }
+    },
+    "edges": {
+      "sent": {
+        "edge": {
+          "id": 226,
+          "type": "SENT",
+          "extractor": "spine",
+          "src": 152,
+          "dst": 151,
+          "own_record": 73,
+          "confidence": null,
+          "props": {},
+          "touches_record": true,
+          "support_records": 1,
+          "support_records_other": 0,
+          "evidence_rows": 0,
+          "evidence_rows_other": 0,
+          "evidence": null,
+          "backed_without": false
+        },
+        "stays": false
+      },
+      "to_you": {
+        "edge": {
+          "id": 227,
+          "type": "RECEIVED",
+          "extractor": "spine",
+          "src": 151,
+          "dst": 3,
+          "own_record": 73,
+          "confidence": null,
+          "props": {},
+          "touches_record": true,
+          "support_records": 1,
+          "support_records_other": 0,
+          "evidence_rows": 0,
+          "evidence_rows_other": 0,
+          "evidence": null,
+          "backed_without": false
+        },
+        "stays": false
+      },
+      "to_owen": {
+        "edge": {
+          "id": 228,
+          "type": "RECEIVED",
+          "extractor": "spine",
+          "src": 151,
+          "dst": 153,
+          "own_record": 73,
+          "confidence": null,
+          "props": {},
+          "touches_record": true,
+          "support_records": 1,
+          "support_records_other": 0,
+          "evidence_rows": 0,
+          "evidence_rows_other": 0,
+          "evidence": null,
+          "backed_without": false
+        },
+        "stays": false
+      },
+      "introduced": {
+        "edge": {
+          "id": 9290,
+          "type": "INTRODUCED",
+          "extractor": "relationship-history",
+          "src": 153,
+          "dst": 2997,
+          "own_record": 73,
+          "confidence": 0.8,
+          "props": {
+            "derived": true,
+            "introducer": 152
+          },
+          "touches_record": true,
+          "support_records": 0,
+          "support_records_other": 0,
+          "evidence_rows": 0,
+          "evidence_rows_other": 0,
+          "evidence": null,
+          "backed_without": false
+        },
+        "stays": false
+      },
+      "part_of": {
+        "edge": {
+          "id": 9753,
+          "type": "PART_OF",
+          "extractor": "threads",
+          "src": 151,
+          "dst": 4085,
+          "own_record": 73,
+          "confidence": 0.6,
+          "props": {
+            "why": "mentions Northwind"
+          },
+          "touches_record": true,
+          "support_records": 0,
+          "support_records_other": 0,
+          "evidence_rows": 1,
+          "evidence_rows_other": 0,
+          "evidence": [
+            {
+              "record": 73,
+              "kind": "mentions Northwind",
+              "source": "email",
+              "title": "Introduction: Mira Castellanos, meet Owen Brandt (Northwind Robotics)",
+              "date": "2024-11-06"
+            }
+          ],
+          "backed_without": false
+        },
+        "stays": false
+      },
+      "took_part": {
+        "edge": {
+          "id": 9787,
+          "type": "INVOLVED_IN",
+          "extractor": "threads",
+          "src": 153,
+          "dst": 4085,
+          "own_record": null,
+          "confidence": 0.8,
+          "props": {
+            "why": "in the group chat where it was planned (11 days)",
+            "role": "participant",
+            "items": 12,
+            "direct": true,
+            "reason": "in the group chat where it was planned (11 days)",
+            "verdict": "keep",
+            "confidence": 1,
+            "verified_by": "evidence"
+          },
+          "touches_record": false,
+          "support_records": 0,
+          "support_records_other": 0,
+          "evidence_rows": 3,
+          "evidence_rows_other": 3,
+          "evidence": [
+            {
+              "record": 2298,
+              "kind": "participant",
+              "source": "takeout_chat",
+              "title": "Northwind software, 2025-01-21",
+              "date": "2025-01-21"
+            },
+            {
+              "record": 2304,
+              "kind": "participant",
+              "source": "takeout_chat",
+              "title": "Northwind software, 2025-02-11",
+              "date": "2025-02-11"
+            },
+            {
+              "record": 2307,
+              "kind": "participant",
+              "source": "takeout_chat",
+              "title": "Northwind software, 2025-02-20",
+              "date": "2025-02-20"
+            }
+          ],
+          "backed_without": true
+        },
+        "stays": true
+      }
+    },
+    "took_part_strands": {
+      "records": [
+        2298,
+        2304,
+        2307
+      ],
+      "evidence": [
+        {
+          "record": 2298,
+          "kind": "participant",
+          "source": "takeout_chat",
+          "title": "Northwind software, 2025-01-21",
+          "date": "2025-01-21"
+        },
+        {
+          "record": 2304,
+          "kind": "participant",
+          "source": "takeout_chat",
+          "title": "Northwind software, 2025-02-11",
+          "date": "2025-02-11"
+        },
+        {
+          "record": 2307,
+          "kind": "participant",
+          "source": "takeout_chat",
+          "title": "Northwind software, 2025-02-20",
+          "date": "2025-02-20"
+        }
+      ]
+    }
+  },
+  "also_goes_not_drawn": {
+    "thread": {
+      "id": 154,
+      "type": "Thread",
+      "key": "subject:introduction: mira castellanos, meet owen brandt (northwind robotics)|mcastellanos@lakeshore.example.edu,owen@northwind.example.com,radeyemi@lakeshore.example.edu",
+      "name": "Introduction: Mira Castellanos, meet Owen Brandt (Northwind Robotics)",
+      "own_record": null,
+      "identity_head": null,
+      "support_records": 1,
+      "support_records_other": 0,
+      "other_by_source": null,
+      "link_records_other": 0,
+      "identity_records_other": 0,
+      "held_without": false
+    },
+    "in_thread": {
+      "id": 229,
+      "type": "IN_THREAD",
+      "extractor": "spine",
+      "src": 151,
+      "dst": 154,
+      "own_record": 73,
+      "confidence": null,
+      "props": {},
+      "touches_record": true,
+      "support_records": 1,
+      "support_records_other": 0,
+      "evidence_rows": 0,
+      "evidence_rows_other": 0,
+      "evidence": null,
+      "backed_without": false
+    },
+    "why": "the email's one-message conversation (a Thread node) and its IN_THREAD link"
+  },
+  "whole_graph_check": {
+    "what": "the trigger, the cascade and the spine's settle simulated in memory over every node, link, support row and evidence row of the graph, deleting nothing",
+    "graph_read": {
+      "nodes": 4082,
+      "links": 10151,
+      "node_support_rows": 15090,
+      "link_support_rows": 12515,
+      "evidence_rows": 1172
+    },
+    "nodes_gone": [
+      151,
+      154
+    ],
+    "links_gone": [
+      226,
+      227,
+      228,
+      229,
+      9290,
+      9753
+    ],
+    "result": "exactly the drawn elements that go, plus the email's thread and its IN_THREAD link"
+  },
+  "rebuild_check": {
+    "what": "derive_introductions' query run as a SELECT with and without the email's SENT/RECEIVED links",
+    "pairs_with": [
+      [
+        153,
+        2997
+      ],
+      [
+        576,
+        2997
+      ],
+      [
+        842,
+        2997
+      ]
+    ],
+    "pairs_without": [
+      [
+        576,
+        2997
+      ],
+      [
+        842,
+        2997
+      ]
+    ],
+    "owen_you_pair": [
+      153,
+      2997
+    ],
+    "result": "the introduced link exists only with the email: a build without it would not infer it"
+  },
+  "values_drawn": {
+    "12 other records": {
+      "value": 12,
+      "from": "spine_node_support rows of node 152 (radeyemi@lakeshore.example.edu) from records other than 73",
+      "by_source": {
+        "email": 11,
+        "linkedin": 1
+      }
+    },
+    "413 other records": {
+      "value": 413,
+      "from": "spine_node_support rows of node 153 (owen@northwind.example.com) from records other than 73",
+      "by_source": {
+        "email": 33,
+        "gcal": 227,
+        "takeout_chat": 152,
+        "vcard": 1
+      }
+    },
+    "56 other records": {
+      "value": 56,
+      "from": "node 4085 (Northwind · Dec-Jan 2025) props.records = 57 (as the chapters panel prints it), less the email 73, which is one of them",
+      "records_behind_its_links_other": 58
+    },
+    "3 other records (and as many strands)": {
+      "value": 3,
+      "from": "edge_evidence rows of link 9787 (INVOLVED_IN, threads)",
+      "records": [
+        2298,
+        2304,
+        2307
+      ]
+    },
+    "Synthetic student · 4,013 records": {
+      "value": 4013,
+      "from": "SELECT count(*) FROM source_items"
+    },
+    "crossed / dashed": "elements whose only record is the email (stays = false above)"
+  },
+  "layout_problems": []
+}

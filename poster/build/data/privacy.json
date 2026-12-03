@@ -1,0 +1,403 @@
+{
+ "figure": "privacy",
+ "size_in": [
+  11.8,
+  6.8
+ ],
+ "in_figure_words": 58,
+ "drawn_text": [
+  "AI assistant asks ",
+  "why_connected(a=69, b=4082)",
+  "nothing opted in",
+  "1 ",
+  "link ",
+  "withheld",
+  "email",
+  "Dana Kimura",
+  "Iceland · Apr-Jun 2026",
+  "took part in",
+  "5 ",
+  "chat days ",
+  "withheld",
+  "email ",
+  "+ ",
+  "Google Chat",
+  "Dana Kimura",
+  "Iceland · Apr-Jun 2026",
+  "took part in",
+  "…graduation trip ever…",
+  "…Dana Kimura: seals!!",
+  "…can walk behind!!…",
+  "…it's so bright",
+  "…packing list?…",
+  "nothing withheld",
+  "Synthetic student · 4,013 records · AI model off"
+ ],
+ "conditions": {
+  "computed": "2026-12-03T14:54Z",
+  "igneous_commit": "597dd3f",
+  "database": "igneous_persona_poster",
+  "migration": "0022",
+  "graph_version": 1,
+  "how": "privacy_mcp.py, run once per setting from /home/user/igneous/api with `uv run --offline python`: mcp_server.server.call_tool(...) in-process, as an MCP client's call reaches it; each read tool runs in igneous.db.read_only_session() and builds its answer through igneous/disclosure.py. Every connection opened with default_transaction_read_only=on; IGNEOUS_LLM_ENABLED=false; no model key in the environment; any non-local network connection refused.",
+  "read_only_proof": {
+   "nothing": {
+    "database": "igneous_persona_poster",
+    "default_read_only": "on",
+    "transaction_read_only": "on",
+    "migration": "0022",
+    "graph_version": 1
+   },
+   "email": {
+    "database": "igneous_persona_poster",
+    "default_read_only": "on",
+    "transaction_read_only": "on",
+    "migration": "0022",
+    "graph_version": 1
+   },
+   "email+chat": {
+    "database": "igneous_persona_poster",
+    "default_read_only": "on",
+    "transaction_read_only": "on",
+    "migration": "0022",
+    "graph_version": 1
+   }
+  }
+ },
+ "question": {
+  "tool": "why_connected",
+  "args": {
+   "a": 69,
+   "b": 4082
+  },
+  "nodes": [
+   {
+    "id": 69,
+    "type": "Person",
+    "name": "Dana Kimura",
+    "named_from": null
+   },
+   {
+    "id": 4082,
+    "type": "Project",
+    "name": "Iceland · Apr-Jun 2026",
+    "named_from": "records"
+   }
+  ],
+  "stored_links": [
+   {
+    "id": 9698,
+    "src": 69,
+    "dst": 4082,
+    "type": "INVOLVED_IN",
+    "extractor": "threads",
+    "role": "participant",
+    "evidence_rows": 6
+   }
+  ],
+  "source": "MCP tool call; node identities from SELECT id, type, name, props->>'named_from' FROM nodes WHERE id = ANY(<call ids>)"
+ },
+ "tag": {
+  "text": "Synthetic student · 4,013 records · AI model off",
+  "records": 4013,
+  "records_by_source": {
+   "ai_chats": 84,
+   "email": 880,
+   "fs": 74,
+   "gcal": 641,
+   "linkedin": 30,
+   "takeout_activity": 259,
+   "takeout_chat": 906,
+   "takeout_chrome": 146,
+   "takeout_maps": 804,
+   "takeout_meet": 175,
+   "takeout_tasks": 9,
+   "vcard": 5
+  },
+  "source": "SELECT count(*) FROM source_items",
+  "AI model off": "IGNEOUS_LLM_ENABLED=false in every run; the tool calls no model"
+ },
+ "exhibits": [
+  {
+   "setting": "nothing",
+   "header": "nothing opted in",
+   "IGNEOUS_LLM_SOURCES": "",
+   "allowed_sources": [],
+   "drawn": {
+    "a_name": null,
+    "b_name": null,
+    "relation": null,
+    "link_type": null,
+    "evidence": [],
+    "withheld": [
+     {
+      "kind": "nodes",
+      "key": "link",
+      "n": 1
+     }
+    ],
+    "withheld_label": "1 link withheld",
+    "redaction_bars": [
+     "a's name (null)",
+     "b's name (null)",
+     "the link: a bar on its kind's row and one block over its records' rows"
+    ],
+    "fields": {
+     "a_name": "answer.a.name",
+     "b_name": "answer.b.name",
+     "relation": "answer.direct_links[0].type (INVOLVED_IN -> 'took part in')",
+     "evidence": "answer.direct_links[0].evidence[*] (source, date, snippet -> drawn)",
+     "withheld": "answer.withheld.records / answer.withheld.nodes (absent: nothing withheld)"
+    }
+   },
+   "answer": {
+    "a": {
+     "node_id": 69,
+     "name": null
+    },
+    "b": {
+     "node_id": 4082,
+     "name": null
+    },
+    "messages_shared": 0,
+    "conversations_shared": 0,
+    "conversations": [],
+    "events": [],
+    "shared": [],
+    "direct_links": [],
+    "path": null,
+    "corrections": [],
+    "withheld": {
+     "nodes": {
+      "link": 1
+     },
+     "why": "Only records in the sources opted in to hosted models (IGNEOUS_LLM_SOURCES) and the people and things they name are shared with this client; these are counts of the rest."
+    }
+   }
+  },
+  {
+   "setting": "email",
+   "header": "email",
+   "IGNEOUS_LLM_SOURCES": "email",
+   "allowed_sources": [
+    "email"
+   ],
+   "drawn": {
+    "a_name": "Dana Kimura",
+    "b_name": "Iceland · Apr-Jun 2026",
+    "relation": "took part in",
+    "link_type": "INVOLVED_IN",
+    "evidence": [],
+    "withheld": [
+     {
+      "kind": "records",
+      "key": "takeout_chat",
+      "n": 5
+     }
+    ],
+    "withheld_label": "5 chat days withheld",
+    "redaction_bars": [
+     "one withheld evidence record",
+     "one withheld evidence record",
+     "one withheld evidence record",
+     "one withheld evidence record",
+     "one withheld evidence record"
+    ],
+    "fields": {
+     "a_name": "answer.a.name",
+     "b_name": "answer.b.name",
+     "relation": "answer.direct_links[0].type (INVOLVED_IN -> 'took part in')",
+     "evidence": "answer.direct_links[0].evidence[*] (source, date, snippet -> drawn)",
+     "withheld": "answer.withheld.records / answer.withheld.nodes (absent: nothing withheld)"
+    }
+   },
+   "answer": {
+    "a": {
+     "node_id": 69,
+     "name": "Dana Kimura"
+    },
+    "b": {
+     "node_id": 4082,
+     "name": "Iceland · Apr-Jun 2026"
+    },
+    "messages_shared": 0,
+    "conversations_shared": 0,
+    "conversations": [],
+    "events": [],
+    "shared": [],
+    "direct_links": [
+     {
+      "type": "INVOLVED_IN",
+      "from": {
+       "node_id": 69,
+       "name": "Dana Kimura"
+      },
+      "to": {
+       "node_id": 4082,
+       "name": "Iceland · Apr-Jun 2026"
+      },
+      "made_by": "threads",
+      "origin": "derived",
+      "stated": false,
+      "how": "Suggested automatically from shared words and timing.",
+      "checked": "keep",
+      "checked_by": "its own records",
+      "reason": "in the group chat where it was planned (14 days)",
+      "evidence": []
+     }
+    ],
+    "path": null,
+    "corrections": [],
+    "withheld": {
+     "records": {
+      "takeout_chat": 5
+     },
+     "why": "Only records in the sources opted in to hosted models (IGNEOUS_LLM_SOURCES) and the people and things they name are shared with this client; these are counts of the rest."
+    }
+   }
+  },
+  {
+   "setting": "email+chat",
+   "header": "email + Google Chat",
+   "IGNEOUS_LLM_SOURCES": "email,takeout_chat",
+   "allowed_sources": [
+    "email",
+    "takeout_chat"
+   ],
+   "drawn": {
+    "a_name": "Dana Kimura",
+    "b_name": "Iceland · Apr-Jun 2026",
+    "relation": "took part in",
+    "link_type": "INVOLVED_IN",
+    "evidence": [
+     {
+      "item_id": 2095,
+      "source": "takeout_chat",
+      "date": "2026-06-14",
+      "drawn": "…graduation trip ever…",
+      "snippet": "[15:00] Dana Kimura: home. best graduation trip ever [15:05] Mira Castellanos: ❤️ [15:11] Theo Marsh: photos tomorrow"
+     },
+     {
+      "item_id": 2093,
+      "source": "takeout_chat",
+      "date": "2026-06-10",
+      "drawn": "…Dana Kimura: seals!!",
+      "snippet": "[12:40] Mira Castellanos: Jökulsárlón 🧊 [12:42] Dana Kimura: seals!!"
+     },
+     {
+      "item_id": 2092,
+      "source": "takeout_chat",
+      "date": "2026-06-09",
+      "drawn": "…can walk behind!!…",
+      "snippet": "[10:00] Dana Kimura: Seljalandsfoss you can walk behind!! [10:02] Mira Castellanos: soaked, worth it [10:09] Theo Marsh: Skógafoss next"
+     },
+     {
+      "item_id": 2090,
+      "source": "takeout_chat",
+      "date": "2026-06-07",
+      "drawn": "…it's so bright",
+      "snippet": "[04:10] Theo Marsh: car picked up, Iceland here we come [04:18] Dana Kimura: it's so bright"
+     },
+     {
+      "item_id": 2089,
+      "source": "takeout_chat",
+      "date": "2026-06-05",
+      "drawn": "…packing list?…",
+      "snippet": "[20:30] Dana Kimura: packing list? [20:39] Mira Castellanos: in the folder. layers, rain shell, swimsuit"
+     }
+    ],
+    "withheld": [],
+    "withheld_label": "nothing withheld",
+    "redaction_bars": [],
+    "fields": {
+     "a_name": "answer.a.name",
+     "b_name": "answer.b.name",
+     "relation": "answer.direct_links[0].type (INVOLVED_IN -> 'took part in')",
+     "evidence": "answer.direct_links[0].evidence[*] (source, date, snippet -> drawn)",
+     "withheld": "answer.withheld.records / answer.withheld.nodes (absent: nothing withheld)"
+    }
+   },
+   "answer": {
+    "a": {
+     "node_id": 69,
+     "name": "Dana Kimura"
+    },
+    "b": {
+     "node_id": 4082,
+     "name": "Iceland · Apr-Jun 2026"
+    },
+    "messages_shared": 0,
+    "conversations_shared": 0,
+    "conversations": [],
+    "events": [],
+    "shared": [],
+    "direct_links": [
+     {
+      "type": "INVOLVED_IN",
+      "from": {
+       "node_id": 69,
+       "name": "Dana Kimura"
+      },
+      "to": {
+       "node_id": 4082,
+       "name": "Iceland · Apr-Jun 2026"
+      },
+      "made_by": "threads",
+      "origin": "derived",
+      "stated": false,
+      "how": "Suggested automatically from shared words and timing.",
+      "checked": "keep",
+      "checked_by": "its own records",
+      "reason": "in the group chat where it was planned (14 days)",
+      "evidence": [
+       {
+        "item_id": 2095,
+        "source": "takeout_chat",
+        "title": "Iceland ring road 2026, 2026-06-14",
+        "date": "2026-06-14",
+        "snippet": "[15:00] Dana Kimura: home. best graduation trip ever [15:05] Mira Castellanos: ❤️ [15:11] Theo Marsh: photos tomorrow"
+       },
+       {
+        "item_id": 2093,
+        "source": "takeout_chat",
+        "title": "Iceland ring road 2026, 2026-06-10",
+        "date": "2026-06-10",
+        "snippet": "[12:40] Mira Castellanos: Jökulsárlón 🧊 [12:42] Dana Kimura: seals!!"
+       },
+       {
+        "item_id": 2092,
+        "source": "takeout_chat",
+        "title": "Iceland ring road 2026, 2026-06-09",
+        "date": "2026-06-09",
+        "snippet": "[10:00] Dana Kimura: Seljalandsfoss you can walk behind!! [10:02] Mira Castellanos: soaked, worth it [10:09] Theo Marsh: Skógafoss next"
+       },
+       {
+        "item_id": 2090,
+        "source": "takeout_chat",
+        "title": "Iceland ring road 2026, 2026-06-07",
+        "date": "2026-06-07",
+        "snippet": "[04:10] Theo Marsh: car picked up, Iceland here we come [04:18] Dana Kimura: it's so bright"
+       },
+       {
+        "item_id": 2089,
+        "source": "takeout_chat",
+        "title": "Iceland ring road 2026, 2026-06-04",
+        "date": "2026-06-05",
+        "snippet": "[20:30] Dana Kimura: packing list? [20:39] Mira Castellanos: in the folder. layers, rain shell, swimsuit"
+       }
+      ]
+     }
+    ],
+    "path": null,
+    "corrections": []
+   }
+  }
+ ],
+ "notes": [
+  "'took part in' renders the link's type INVOLVED_IN (a person's link to a chapter; edge props.role 'participant'; graph/facts.py words it 'went on it / took part').",
+  "A record line shows a contiguous part of the snippet the answer carries; '…' marks each cut. The answers' other fields (messages_shared 0, conversations_shared 0, empty conversations/events/shared/corrections, path null, the link's made_by/how/checked/checked_by/reason, each record's item_id/title/date, withheld.why) are cropped; each full answer is in `answer`.",
+  "'chat day' is what one takeout_chat record is (one day of one Google Chat conversation).",
+  "The link stores 6 evidence records; why_connected shows at most 5 per link (EDGE_EVIDENCE_LIMIT, graph/traversal.py), so the answer carries 5, and with chat not opted in it withholds those 5.",
+  "With nothing opted in the answer drops the link whole (`_link` returns None before its evidence is read) and counts it as 1 link; the drawing covers the link's rows with one block, not one bar per record, because that answer does not say how many records the link has."
+ ]
+}

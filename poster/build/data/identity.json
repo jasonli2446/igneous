@@ -1,0 +1,537 @@
+{
+ "a_rule": {
+  "source": "igneous.graph.resolve.score (code at 597dd3f) on invented identities with one name (name similarity 1.0), run read-only by figures/identity_igneous.py",
+  "name_alone": 0.4,
+  "same_mail_domain": 0.55,
+  "same_user_name_before_at": 0.76,
+  "rare_correspondents_in_common": 0.85,
+  "rare_correspondents_at_the_edge_weight3_jaccard015": 0.85,
+  "phone_exact_name": 0.8,
+  "linkedin_exact_name": 0.8,
+  "name_share": 0.4,
+  "threshold": 0.5,
+  "alex_chen": {
+   "source": "resolve.bearers / resolve.candidates on igneous_persona_poster (read-only); identity kinds by psql: SELECT CASE WHEN key LIKE 'linkedin:%' THEN 'LinkedIn profile' WHEN key LIKE '%@%' THEN 'address' ELSE 'other' END, count(*) FROM nodes WHERE type = 'Person' AND name = 'Alex Chen' GROUP BY 1 ORDER BY 1;",
+   "identities_named_alex_chen": {
+    "LinkedIn profile": 2,
+    "address": 2
+   },
+   "bearers_resolve_counts": 3,
+   "bearers": [
+    {
+     "identities": [
+      "address"
+     ]
+    },
+    {
+     "identities": [
+      "LinkedIn profile",
+      "address"
+     ]
+    },
+    {
+     "identities": [
+      "LinkedIn profile"
+     ]
+    }
+   ],
+   "classmate_profile_pairs": [
+    {
+     "a": "address",
+     "b": "LinkedIn profile",
+     "a_id": 539,
+     "b_id": 3861,
+     "score": 0.0,
+     "ambiguous_name": true,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    },
+    {
+     "a": "address",
+     "b": "LinkedIn profile",
+     "a_id": 398,
+     "b_id": 3861,
+     "score": 0.0,
+     "ambiguous_name": true,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    },
+    {
+     "a": "LinkedIn profile",
+     "b": "LinkedIn profile",
+     "a_id": 3861,
+     "b_id": 3871,
+     "score": 0.0,
+     "ambiguous_name": true,
+     "exact_name": true,
+     "same_domain": false,
+     "shared_peers": 0
+    }
+   ],
+   "two_alex_chen_addresses_score": 0.4,
+   "people_named_alex_chen_in_the_answer_key": 2
+  },
+  "persona_er_links": {
+   "links": 21,
+   "with_a_side_with_no_mail": 20,
+   "at_0.80": 20
+  }
+ },
+ "b_cluster_check": {
+  "source": "igneous_eval_poster (six Enron mailboxes), read-only: SELECT a.key, b.key, e.extractor, e.confidence, COALESCE(ca.canonical_id, a.id), COALESCE(cb.canonical_id, b.id) FROM edges e JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst LEFT JOIN canonical ca ON ca.node_id = a.id LEFT JOIN canonical cb ON cb.node_id = b.id WHERE e.type = 'SAME_AS' AND a.key IN ('m..smith@enron.com', 'mark.smith@enron.com', 'mike.smith@enron.com') AND b.key IN ('m..smith@enron.com', 'mark.smith@enron.com', 'mike.smith@enron.com') ORDER BY e.confidence DESC; ; clustering order and first-name check replayed with resolve.refresh_canonical's rules (figures/identity_igneous.py)",
+  "names": {
+   "m..smith@enron.com": "M Smith",
+   "mark.smith@enron.com": "Mark Smith",
+   "mike.smith@enron.com": "Mike Smith"
+  },
+  "links": [
+   {
+    "a": "mark.smith@enron.com",
+    "b": "m..smith@enron.com",
+    "extractor": "er",
+    "score": 0.606,
+    "same_cluster": true
+   },
+   {
+    "a": "mike.smith@enron.com",
+    "b": "m..smith@enron.com",
+    "extractor": "er",
+    "score": 0.568,
+    "same_cluster": false
+   }
+  ],
+  "joined_score": 0.606,
+  "bridge_score": 0.568,
+  "refused_because": [
+   [
+    [
+     [
+      "mike",
+      "smith",
+      false
+     ],
+     [
+      "smith",
+      "mike",
+      true
+     ]
+    ],
+    [
+     [
+      "mark",
+      "smith",
+      false
+     ],
+     [
+      "smith",
+      "mark",
+      true
+     ]
+    ]
+   ],
+   [
+    [
+     [
+      "mickey",
+      "smith",
+      false
+     ],
+     [
+      "smith",
+      "mickey",
+      true
+     ]
+    ],
+    [
+     [
+      "mark",
+      "smith",
+      false
+     ],
+     [
+      "smith",
+      "mark",
+      true
+     ]
+    ]
+   ]
+  ],
+  "clusters_when_checked": [
+   [
+    "mickey.smith@enron.com",
+    "mike.smith@enron.com"
+   ],
+   [
+    "m..smith@enron.com",
+    "mark.smith@enron.com"
+   ]
+  ],
+  "replay": [
+   {
+    "link": [
+     "mike.smith@enron.com",
+     "mickey.smith@enron.com"
+    ],
+    "score": 0.637,
+    "outcome": "joined"
+   },
+   {
+    "link": [
+     "mark.smith@enron.com",
+     "m..smith@enron.com"
+    ],
+    "score": 0.606,
+    "outcome": "joined"
+   },
+   {
+    "link": [
+     "mike.smith@enron.com",
+     "m..smith@enron.com"
+    ],
+    "score": 0.568,
+    "outcome": "refused",
+    "names_that_cannot_be_one_person": [
+     [
+      [
+       [
+        "mike",
+        "smith",
+        false
+       ],
+       [
+        "smith",
+        "mike",
+        true
+       ]
+      ],
+      [
+       [
+        "mark",
+        "smith",
+        false
+       ],
+       [
+        "smith",
+        "mark",
+        true
+       ]
+      ]
+     ],
+     [
+      [
+       [
+        "mickey",
+        "smith",
+        false
+       ],
+       [
+        "smith",
+        "mickey",
+        true
+       ]
+      ],
+      [
+       [
+        "mark",
+        "smith",
+        false
+       ],
+       [
+        "smith",
+        "mark",
+        true
+       ]
+      ]
+     ]
+    ],
+    "cluster_a": [
+     "mickey.smith@enron.com",
+     "mike.smith@enron.com"
+    ],
+    "cluster_b": [
+     "m..smith@enron.com",
+     "mark.smith@enron.com"
+    ]
+   },
+   {
+    "link": [
+     "mark.smith@enron.com",
+     "smith.mark@enron.com"
+    ],
+    "score": 0.55,
+    "outcome": "joined"
+   },
+   {
+    "link": [
+     "mickey.smith@enron.com",
+     "michael.smith@enron.com"
+    ],
+    "score": 0.55,
+    "outcome": "joined"
+   },
+   {
+    "link": [
+     "mike.smith@enron.com",
+     "michael.smith@enron.com"
+    ],
+    "score": 0.55,
+    "outcome": "already one cluster"
+   }
+  ]
+ },
+ "c_results": {
+  "source": "api/eval/er_labels.py score (Enron, igneous_eval_poster) and the same scoring on persona/gold/people.json (persona_eval.people_pairs, igneous_persona_poster), present pairs, run read-only 2026-12-03 by figures/identity_igneous.py; Wilson 95% intervals computed here",
+  "enron": {
+   "labels": "AI-reviewed by us.anthropic.claude-opus-5-5 (not human)",
+   "pairs": 228,
+   "true_pairs": 158,
+   "igneous": {
+    "precision": {
+     "k": 150,
+     "n": 157,
+     "value": 0.9554140127388535,
+     "ci95": [
+      0.9108370037635882,
+      0.9782372501538439
+     ]
+    },
+    "recall": {
+     "k": 150,
+     "n": 158,
+     "value": 0.9493670886075949,
+     "ci95": [
+      0.9032787039549025,
+      0.9741231746164177
+     ]
+    },
+    "counts": {
+     "pairs": 228,
+     "precision": 0.955,
+     "recall": 0.949,
+     "f1": 0.952,
+     "tp": 150,
+     "fp": 7,
+     "fn": 8
+    }
+   },
+   "matching_names": {
+    "precision": {
+     "k": 115,
+     "n": 118,
+     "value": 0.9745762711864406,
+     "ci95": [
+      0.9279108536369698,
+      0.9913164855959169
+     ]
+    },
+    "recall": {
+     "k": 115,
+     "n": 158,
+     "value": 0.7278481012658228,
+     "ci95": [
+      0.6536577383845629,
+      0.7912220873699097
+     ]
+    },
+    "counts": {
+     "pairs": 228,
+     "precision": 0.975,
+     "recall": 0.728,
+     "f1": 0.833,
+     "tp": 115,
+     "fp": 3,
+     "fn": 43
+    }
+   }
+  },
+  "persona": {
+   "labels": "ground truth (the synthetic persona's, by construction)",
+   "pairs": 36,
+   "true_pairs": 27,
+   "igneous": {
+    "precision": {
+     "k": 26,
+     "n": 26,
+     "value": 1.0,
+     "ci95": [
+      0.8712710781407846,
+      1.0
+     ]
+    },
+    "recall": {
+     "k": 26,
+     "n": 27,
+     "value": 0.9629629629629629,
+     "ci95": [
+      0.8171653406642414,
+      0.9934318540192149
+     ]
+    },
+    "counts": {
+     "pairs": 36,
+     "precision": 1.0,
+     "recall": 0.963,
+     "f1": 0.981,
+     "tp": 26,
+     "fp": 0,
+     "fn": 1
+    }
+   },
+   "matching_names": {
+    "precision": {
+     "k": 27,
+     "n": 30,
+     "value": 0.9,
+     "ci95": [
+      0.7437891742081593,
+      0.9654001112526658
+     ]
+    },
+    "recall": {
+     "k": 27,
+     "n": 27,
+     "value": 1.0,
+     "ci95": [
+      0.8754449702581328,
+      0.9999999999999998
+     ]
+    },
+    "counts": {
+     "pairs": 36,
+     "precision": 0.9,
+     "recall": 1.0,
+     "f1": 0.947,
+     "tp": 27,
+     "fp": 3,
+     "fn": 0
+    }
+   }
+  },
+  "enron_gain": {
+   "true_pairs": 35,
+   "false_merges": 4
+  }
+ },
+ "measured": {
+  "date": "2026-12-03 14:59 UTC",
+  "commit": "597dd3f",
+  "databases": [
+   "igneous_eval_poster (six Enron mailboxes)",
+   "igneous_persona_poster (synthetic student)"
+  ],
+  "access": "read-only (default_transaction_read_only=on; READ ONLY transactions); no model calls"
+ },
+ "figure": {
+  "size_in": [
+   11.8,
+   6.8
+  ],
+  "words_rule": "a word is a whitespace-separated token with a letter",
+  "in_figure_words": 59,
+  "words": [
+   "name",
+   "alone",
+   "same",
+   "mail",
+   "domain",
+   "same",
+   "user",
+   "name",
+   "before",
+   "the",
+   "rare",
+   "correspondents",
+   "in",
+   "common",
+   "phone",
+   "or",
+   "LinkedIn,",
+   "name",
+   "nobody",
+   "else",
+   "bears",
+   "two",
+   "Alex",
+   "Chens",
+   "joins",
+   "neither",
+   "synthetic",
+   "student",
+   "linked",
+   "Mark",
+   "Smith",
+   "M",
+   "Smith",
+   "Mike",
+   "Smith",
+   "refused:",
+   "Mark",
+   "Mike",
+   "Enron",
+   "Enron",
+   "AI-labelled",
+   "pairs",
+   "precision",
+   "Igneous",
+   "matching",
+   "names",
+   "recall",
+   "true",
+   "pairs",
+   "for",
+   "false",
+   "merges",
+   "Synthetic",
+   "student",
+   "pairs,",
+   "answer",
+   "key",
+   "precision",
+   "recall"
+  ],
+  "strings_drawn": [
+   "name alone",
+   "+ same mail domain",
+   "+ same user name before the @",
+   "+ rare correspondents in common",
+   "phone or LinkedIn,",
+   "name nobody else bears",
+   "two Alex Chens",
+   "0.40",
+   "0.55",
+   "0.76",
+   "0.85",
+   "0.80",
+   "0",
+   "joins neither",
+   "synthetic student",
+   "linked \u2265 0.5",
+   "0.606",
+   "0.568",
+   "Mark Smith",
+   "M Smith",
+   "Mike Smith",
+   "refused: Mark \u2260 Mike",
+   "Enron",
+   "Enron",
+   "228 AI-labelled pairs",
+   "precision",
+   "Igneous",
+   "matching names",
+   "recall",
+   "+35 true pairs",
+   "for +4 false merges",
+   "Synthetic student",
+   "36 pairs, answer key",
+   "precision",
+   "recall",
+   "0.6",
+   "0.7",
+   "0.8",
+   "0.9",
+   "1.0"
+  ]
+ }
+}

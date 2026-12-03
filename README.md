@@ -654,6 +654,7 @@ Ask's answers as it ships now haven't been graded: that needs the model key.
 | `api/eval/` | Gold sets, harnesses and results (`api/eval/README.md`) |
 | `web/` | The web app (`web/README.md`) |
 | `docs/` | `final-demo.md`, the demo on the persona; `decisions/`, decisions and why |
+| `poster/` | The Intersections poster: the print file, its source, and the data and runs behind each number (`poster/README.md`) |
 
 ## Contributing
 
