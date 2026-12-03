@@ -8,7 +8,9 @@ you use. So the biggest parts of your life come from there first, and everything
      each on a line of its own. Newest first. Every version is read once (cached by content), and counts only when it
      is about you and names you.
   2. One structured extraction per version: experience {org, title, start, end}, education {school, degree,
-     start, end}, projects {name, description}. Each fact keeps the document it came from.
+     start, end}, projects {name, description}. Each fact keeps the document it came from, and each date the
+     precision the document gives it (a year, a month or a day: igneous/when.py `stated`): it covers every day it
+     states, and reads as it was written, a degree "2022 - 2026", never "Jan 2022 - Dec 2026".
   3. Experience and education -> you WORKED_AT an Organization named as you name it ("BigCo", "Startup Studio",
      your school) and keyed as a company is (`org:<slug>`, as LinkedIn and contact cards key it, so whichever stage
      meets it first, it is one node; graph/organizations.py company_for), with the domain the document gives it
@@ -36,7 +38,7 @@ resumes leave out, an end included.
 import hashlib
 import json
 import re
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -103,10 +105,11 @@ def documents(s: Session) -> list:
 
 
 def _on(value) -> str | None:
-    """A role's date as 'YYYY-MM-DD': a document's date as it is, the day a link you stated starts or ends."""
+    """A role's date as its document states it ('2022', '2025-01', '2025-01-21': `when.stated`), or the day a link you
+    stated starts or ends."""
     if value is None:
         return None
-    return when.day(value) if isinstance(value, datetime) else str(value)[:10]
+    return when.day(value) if isinstance(value, datetime) else when.stated(str(value))
 
 
 def history(s: Session, me: int) -> list[dict]:
@@ -127,7 +130,7 @@ def history(s: Session, me: int) -> list[dict]:
                  "end": _on(role.get("end")), "school": bool(role.get("school")),
                  "via": "you" if stated else role.get("via") or "your resume", "description": role.get("description"),
                  "source_item_id": role.get("source_item_id"), "stated": stated} for role in roles]
-    return sorted(out, key=lambda h: h["start"] or "", reverse=True)
+    return sorted(out, key=lambda h: when.stated_first(h["start"]) or date.min, reverse=True)
 
 
 def you(s: Session) -> dict | None:
@@ -226,22 +229,25 @@ def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
-def _date(v: str):
-    v = (v or "").strip().lower()
-    if not v or v in ("present", "current", "now"):
-        return None
-    m = re.match(r"(\d{4})(?:-(\d{1,2}))?", v)
-    return f"{m.group(1)}-{int(m.group(2) or 1):02d}-01" if m else None
+def _first(role: dict) -> date:
+    """The first day a role may have begun: the first its start covers (`when.stated_first`)."""
+    return when.stated_first(role["start"]) or date.min
+
+
+def _last(role: dict) -> date:
+    """The last day a role may have lasted to: the last its end covers, or none while it is open."""
+    return when.stated_last(role["end"]) or date.max
 
 
 def _same_role(a: dict, b: dict) -> bool:
     """Two documents' entries for one role: the same title, at dates that overlap (or one of them gives none); or, at a
     school, a degree at dates that overlap, however each spells it ("B.S. Computer Science", "Bachelor of Science -
-    BS, Computer Science"). Two stints with one title are two roles."""
+    BS, Computer Science"). Two stints with one title are two roles. A date covers every day it states: "2026" ends
+    in December, "2025-05" at the end of May."""
     same_title = norm(a["title"]) == norm(b["title"])
     if not a["start"] or not b["start"]:
         return same_title
-    overlap = a["start"] <= (b["end"] or "9999") and b["start"] <= (a["end"] or "9999")
+    overlap = _first(a) <= _last(b) and _first(b) <= _last(a)
     return overlap and (same_title or (a["school"] and b["school"]))
 
 
@@ -250,7 +256,7 @@ def _merge_role(kept: dict, older: dict) -> None:
     that an end it leaves open ("present") gives way to an end the other states for after the newer one was written
     (a LinkedIn export has no date of its own, so its end always counts)."""
     kept["start"] = kept["start"] or older["start"]
-    if kept["end"] is None and older["end"] and (kept["at"] is None or older["end"] > kept["at"]):
+    if kept["end"] is None and older["end"] and (kept["at"] is None or _last(older) > date.fromisoformat(kept["at"])):
         kept["end"] = older["end"]
     kept["description"] = kept["description"] or older["description"]
 
@@ -318,7 +324,8 @@ def run(s: Session, log=print) -> dict:
                 org[field] = org[field] or (e.get(field) or "").strip()
             org["school"] |= school
             entries.append((k, {"title": ((e.get("degree") if school else e.get("title")) or "").strip(),
-                                "school": school, "start": _date(e.get("start")), "end": _date(e.get("end")),
+                                "school": school, "start": when.stated(e.get("start")),
+                                "end": when.stated(e.get("end")),
                                 "via": via, "doc": doc.id, "at": at, "description": "" if school else _described(doc, e)}))
         for p in out.get("projects", []):
             k = _slug(p["name"])
@@ -398,8 +405,8 @@ def run(s: Session, log=print) -> dict:
             roles.append(role)
     for oid, listed in roles_at.items():
         # One link per organization (edges are one per pair, type and stage), with every role you had there, newest
-        # first, each with its own dates; the link spans them all.
-        roles = sorted(listed, key=lambda r: (r["start"] or "", r["end"] or "9999", r["title"]), reverse=True)
+        # first, each with its own dates as its document states them; the link spans every day they cover.
+        roles = sorted(listed, key=lambda r: (_first(r), _last(r), r["title"]), reverse=True)
         vias = {via: [r["title"] for r in roles if r["via"] == via] for via in dict.fromkeys(r["via"] for r in roles)}
         props = {"why": "; ".join(f"{via}: {', '.join(titles)}" for via, titles in vias.items()),
                  "title": roles[0]["title"],
@@ -407,9 +414,8 @@ def run(s: Session, log=print) -> dict:
                             "source_item_id": r["doc"], **({"school": True} if r["school"] else {}),
                             **({"description": r["description"]} if r["description"] else {})} for r in roles],
                  **({"school": True} if any(r["school"] for r in roles) else {}), **claim(oid)}
-        starts = [r["start"] for r in roles if r["start"]]
-        edge(self_id, oid, "WORKED_AT", props, min(starts, default=None),
-             None if any(r["end"] is None for r in roles) else max(r["end"] for r in roles), roles[0]["doc"])
+        edge(self_id, oid, "WORKED_AT", props, min((_first(r) for r in roles if r["start"]), default=None),
+             None if any(r["end"] is None for r in roles) else max(_last(r) for r in roles), roles[0]["doc"])
     for k, oid in org_ids.items():
         e, first = orgs[k], next(r for slug, r in entries if slug == k)
         parent = part_of.get(k)

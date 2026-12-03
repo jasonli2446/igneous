@@ -7,8 +7,13 @@ by that day, and record the zone they keyed it in (`raw_meta.zone`; an item with
 
 A date-only value (an all-day event, the day a LinkedIn connection was made) is stored as UTC midnight of its date
 and marked `raw_meta.date_only`: it is that date in every zone, never the evening before.
+
+A date a document states (a role on your resume or LinkedIn) is kept at the precision it was written, as ISO 8601: a
+year ("2022"), a month ("2025-01") or a day ("2025-01-21") (`stated`). It is that span of days in every zone, and is
+shown as precisely as it was written: a year is the year, never its January or its December.
 """
 import os
+import re
 from datetime import UTC, date, datetime, time, timedelta
 from functools import cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -99,3 +104,53 @@ def record_day(at: datetime | None, date_only: bool = False) -> str | None:
 def date_only_sql(alias: str) -> str:
     """SQL: the source item `alias` holds a date-only value (raw_meta.date_only)."""
     return f"COALESCE(({alias}.raw_meta->>'date_only')::boolean, false)"
+
+
+# A date as a document states it: a year, then a month, then a day, each optional after the year.
+_STATED = re.compile(r"(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?")
+
+
+def stated(value: str | None) -> str | None:
+    """The date `value` starts with, at the precision it states ('2022', '2025-01' or '2025-01-21'); None when it
+    states none ('present', '', a 13th month)."""
+    m = _STATED.match((value or "").strip())
+    if not m:
+        return None
+    year, month, day_ = m.groups()
+    try:
+        if day_:
+            return date(int(year), int(month), int(day_)).isoformat()
+        if month:
+            return f"{year}-{int(month):02d}" if 1 <= int(month) <= 12 else None
+    except ValueError:
+        return None
+    return year
+
+
+def stated_first(value: str | None) -> date | None:
+    """The first day a stated date covers: a year's January 1, a month's first day, a day itself."""
+    v = stated(value)
+    if v is None:
+        return None
+    return date.fromisoformat({4: f"{v}-01-01", 7: f"{v}-01"}.get(len(v), v))
+
+
+def stated_last(value: str | None) -> date | None:
+    """The last day a stated date covers: a year's December 31, a month's last day, a day itself."""
+    v = stated(value)
+    if v is None:
+        return None
+    if len(v) == 4:
+        return date(int(v), 12, 31)
+    if len(v) == 7:
+        first = date.fromisoformat(f"{v}-01")
+        return (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    return date.fromisoformat(v)
+
+
+def stated_month(value: str | None) -> str | None:
+    """A stated date as a span of months shows it: its month ('Jan 2025', a day's included), or its year when that is
+    all it states ('2022'); None for anything but a date with no time (an instant shows in your zone)."""
+    if not _STATED.fullmatch((value or "").strip()) or (v := stated(value)) is None:
+        return None
+    return v if len(v) == 4 else stated_first(v).strftime("%b %Y")

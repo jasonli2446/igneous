@@ -43,10 +43,13 @@ ORG_WHY = {"organizations": "From their email address or contact card", "profile
 
 
 def _month(d: datetime | str | None) -> str:
-    """The month a time falls in, in your zone ("Mar 2001")."""
+    """The month a time falls in, in your zone ("Mar 2001"). A date with no time (a role's, as your resume states it)
+    is that date in every zone, and a year alone reads as the year ("2022")."""
     if d is None:
         return ""
     if isinstance(d, str):
+        if (stated := when.stated_month(d)) is not None:
+            return stated
         d = datetime.fromisoformat(d)
     return when.local(d).strftime("%b %Y")
 

@@ -77,8 +77,8 @@ def test_an_internship_then_a_full_time_job_at_one_company(db):
                               WHERE e.src = :me AND e.type = 'WORKED_AT'"""), {"me": me_id}).one()
     roles = [{k: r[k] for k in ("title", "start", "end", "via")} for r in link.props["roles"]]
     assert roles == [
-        {"title": "Software Engineer", "start": "2025-01-01", "end": None, "via": "your LinkedIn"},
-        {"title": "Software Engineering Intern", "start": "2024-06-01", "end": "2024-08-01", "via": "your resume"}]
+        {"title": "Software Engineer", "start": "2025-01", "end": None, "via": "your LinkedIn"},
+        {"title": "Software Engineering Intern", "start": "2024-06", "end": "2024-08", "via": "your resume"}]
     assert link.props["title"] == "Software Engineer" and link.valid_to is None
     assert link.valid_from == datetime(2024, 6, 1, tzinfo=UTC)
 
@@ -107,7 +107,7 @@ def test_an_internship_then_a_full_time_job_at_one_company(db):
     intern = db.execute(text("SELECT id FROM nodes WHERE name = 'Software Engineering Intern'")).scalar_one()
     shown = TestClient(app).get(f"/graph/entity/{intern}").json()
     assert {k: shown[k] for k in ("kind", "start", "end", "role_of")} == {
-        "kind": "role", "start": "2024-06-01", "end": "2024-08-01", "role_of": "Acme Robotics"}
+        "kind": "role", "start": "2024-06", "end": "2024-08", "role_of": "Acme Robotics"}
     # Its summary without the model says what it is: a role, where and when, not "a project".
     assert summary.fallback(summary.gather(db, intern)).startswith(
         "Software Engineering Intern is your role at Acme Robotics, Jun 2024 to Aug 2024.")
@@ -144,10 +144,10 @@ def test_one_organization_spelled_two_ways_keeps_every_role_and_one_degree_spell
     db.commit()
     profile.run(db, log=None)
     assert roles_at(db, me_id) == {
-        "org:northwind-robotics": [("Software Engineer", "2025-01-01", None, "your LinkedIn"),
-                                   ("Software Engineering Intern", "2024-06-01", "2024-08-01", "your resume")],
-        "org:state-university": [("Research Assistant", "2023-01-01", "2023-06-01", "your resume"),
-                                 ("B.S. Computer Science", "2020-09-01", "2024-05-01", "your resume")]}
+        "org:northwind-robotics": [("Software Engineer", "2025-01", None, "your LinkedIn"),
+                                   ("Software Engineering Intern", "2024-06", "2024-08", "your resume")],
+        "org:state-university": [("Research Assistant", "2023-01", "2023-06", "your resume"),
+                                 ("B.S. Computer Science", "2020-09", "2024-05", "your resume")]}
     assert dict(rows(db, "SELECT key, name FROM nodes WHERE type = 'Organization'")) == {
         "org:northwind-robotics": "Northwind", "org:state-university": "State University"}
 
@@ -164,8 +164,8 @@ def test_a_newer_resume_wins_on_dates_and_an_older_one_adds_what_it_left_out(db)
     db.commit()
     profile.run(db, log=None)
     assert roles_at(db, me_id) == {
-        "org:acme": [("Software Developer", "2023-07-01", "2025-02-01", "your resume")],
-        "org:lakeside-camp": [("Counselor", "2021-06-01", "2021-08-01", "your resume")]}
+        "org:acme": [("Software Developer", "2023-07", "2025-02", "your resume")],
+        "org:lakeside-camp": [("Counselor", "2021-06", "2021-08", "your resume")]}
     newer, older = (r[0] for r in rows(db, "SELECT id FROM source_items WHERE source = 'fs' ORDER BY occurred_at DESC"))
     cited = dict(rows(db, """SELECT o.key, e.props->'roles'->0->>'source_item_id' FROM edges e JOIN nodes o ON o.id = e.dst
                              WHERE e.type = 'WORKED_AT' AND e.extractor = 'profile'"""))
@@ -189,7 +189,7 @@ def test_a_resume_is_found_by_its_headings_whatever_its_file_is_called(db):
     db.commit()
     assert [d.title for d in profile.documents(db)] == ["Mo Self.pdf"]
     profile.run(db, log=None)
-    assert roles_at(db, me_id) == {"org:acme": [("Software Developer", "2023-01-01", None, "your resume")]}
+    assert roles_at(db, me_id) == {"org:acme": [("Software Developer", "2023-01", None, "your resume")]}
 
 
 def test_your_profile_lists_each_role_where_it_comes_from_your_projects_and_what_it_is_read_from(db):
@@ -217,9 +217,9 @@ def test_your_profile_lists_each_role_where_it_comes_from_your_projects_and_what
     threads = dict(rows(db, "SELECT props->>'title', id FROM nodes WHERE type = 'Project' AND props->>'kind' = 'role'"))
     assert [(h["org"], h["title"], h["start"], h["end"], h["via"], h["source"], h["thread"], h["description"])
             for h in got["history"]] == [
-        ({"id": org, "name": "Northwind Robotics"}, "Software Engineer", "2025-01-01", None, "your LinkedIn",
+        ({"id": org, "name": "Northwind Robotics"}, "Software Engineer", "2025-01", None, "your LinkedIn",
          linkedin_id, threads["Software Engineer"], "Telemetry for the boats."),
-        ({"id": org, "name": "Northwind Robotics"}, "Software Engineering Intern", "2024-06-01", "2024-08-01",
+        ({"id": org, "name": "Northwind Robotics"}, "Software Engineering Intern", "2024-06", "2024-08",
          "your resume", resume_id, threads["Software Engineering Intern"], None)]
     assert [p["name"] for p in got["projects"]] == ["Tidepool"]
     assert {d["id"] for d in got["documents"]} == {resume_id, linkedin_id}

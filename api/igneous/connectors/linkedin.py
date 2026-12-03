@@ -22,9 +22,10 @@ extraction produces, so it can consume this item without a model call:
    "experience": [{"org", "title", "start", "end", "domain_hint"}],
    "education":  [{"school", "degree", "start", "end"}],
    "projects":   [{"name", "description", "org"}]}
-Every field is a string, as in that stage's JSON schema: "" when unknown. Dates are "YYYY-MM" ("" when unknown
-or still ongoing). A year-only date becomes January for a start and December for an end. domain_hint and a
-project's org are "": LinkedIn exports carry neither. (The structured raw_meta lists beside "profile" keep None.)
+Every field is a string, as in that stage's JSON schema: "" when unknown. Dates are as precise as the export states
+them, in ISO 8601: "YYYY-MM" for a month, "YYYY" for a year alone (LinkedIn gives education as years), "" when
+unknown or still ongoing. domain_hint and a project's org are "": LinkedIn exports carry neither. (The structured
+raw_meta lists beside "profile" keep None.)
 
 Every item is redacted as it is stored (`base.run_sync`), like every source's. The export is read-only input; no
 credentials are involved or stored.
@@ -36,7 +37,7 @@ import io
 import re
 import zipfile
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -168,12 +169,20 @@ def parse_date(s: str) -> tuple[int, int | None, int | None] | None:
     return year, mon, day
 
 
-def month_str(s: str, end: bool = False) -> str | None:
+def stated(s: str) -> str | None:
+    """A date as precisely as the export states it, in ISO 8601 (igneous/when.py `stated`): '2025-06' for a month
+    ('Jun 2025', '06/2025'), '2023' for a year alone, '2024-03-09' for a day ('09 Mar 2024'). Never a month or a day
+    the export doesn't give."""
     d = parse_date(s)
     if not d:
         return None
-    y, mo, _ = d
-    return f"{y:04d}-{mo or (12 if end else 1):02d}"
+    y, mo, dd = d
+    if mo is None:
+        return f"{y:04d}"
+    try:
+        return date(y, mo, dd).isoformat() if dd else f"{y:04d}-{mo:02d}"
+    except ValueError:
+        return f"{y:04d}-{mo:02d}"
 
 
 def day_dt(s: str) -> datetime | None:
@@ -201,26 +210,26 @@ def profile_item(x: Export) -> SourceItem | None:
             positions.append({
                 "org": org, "title": title,
                 "description": pick(r, "description"), "location": pick(r, "location"),
-                "start": month_str(pick(r, "started on", "start date", "start")),
-                "end": month_str(pick(r, "finished on", "end date", "end"), end=True)})
+                "start": stated(pick(r, "started on", "start date", "start")),
+                "end": stated(pick(r, "finished on", "end date", "end"))})
     for r in x.rows("education.csv"):
         school = pick(r, "school name", "school")
         if school:
             education.append({"school": school, "degree": pick(r, "degree name", "degree"),
-                              "start": month_str(pick(r, "start date", "started on", "start")),
-                              "end": month_str(pick(r, "end date", "finished on", "end"), end=True)})
+                              "start": stated(pick(r, "start date", "started on", "start")),
+                              "end": stated(pick(r, "end date", "finished on", "end"))})
     for r in x.rows("projects.csv"):
         pname = pick(r, "title", "name")
         if pname:
             projects.append({"name": pname, "description": pick(r, "description"),
-                             "url": pick(r, "url"), "start": month_str(pick(r, "started on", "start date")),
-                             "end": month_str(pick(r, "finished on", "end date"), end=True)})
+                             "url": pick(r, "url"), "start": stated(pick(r, "started on", "start date")),
+                             "end": stated(pick(r, "finished on", "end date"))})
     skills = [pick(r, "name", "skill") for r in x.rows("skills.csv")]
     certs = [{"name": pick(r, "name"), "authority": pick(r, "authority"),
-              "start": month_str(pick(r, "started on", "start date")), "end": month_str(pick(r, "finished on", "end date"), end=True)}
+              "start": stated(pick(r, "started on", "start date")), "end": stated(pick(r, "finished on", "end date"))}
              for r in x.rows("certifications.csv") if pick(r, "name")]
     honors = [{"title": pick(r, "title", "name"), "description": pick(r, "description"),
-               "issued": month_str(pick(r, "issued on", "date"))} for r in x.rows("honors.csv") if pick(r, "title", "name")]
+               "issued": stated(pick(r, "issued on", "date"))} for r in x.rows("honors.csv") if pick(r, "title", "name")]
     languages = [{"name": pick(r, "name", "language"), "proficiency": pick(r, "proficiency")}
                  for r in x.rows("languages.csv") if pick(r, "name", "language")]
     skills = [s for s in skills if s]
