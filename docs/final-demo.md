@@ -182,7 +182,7 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
    and `checked` showing nothing cited that the agent didn't read. Asked again, it answers at once from the stored
    briefing. `uv run igneous research "Brief me on the Tidepool project"` prints each step as it happens, and Brief me
    on Tidepool's panel in the explorer shows them live. With the model, on a copy of the persona (2026-12-03), the
-   agent paged through all 139 of Tidepool's records in 7 turns and the session answered in 39 seconds: the people
+   agent paged through all 139 of Tidepool's records in 5 turns and the session answered in 39 seconds: the people
    above, a timeline from the pitch to Rafael on 2025-02-08 to issue #57 in October 2026, and 26 statements, every one
    citing records it read.
 
