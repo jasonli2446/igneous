@@ -46,7 +46,7 @@ def store_claims(s: Session, item, body: str, out: dict, model: str) -> tuple[di
             nid = s.execute(text("""
                 INSERT INTO nodes (type, key, name, props, source_item_id)
                 VALUES (:type, :key, :name, CAST(:props AS jsonb), :sid)
-                ON CONFLICT (type, key) DO UPDATE SET
+                ON CONFLICT (type, key) DO UPDATE SET name = EXCLUDED.name,
                     props = nodes.props || (EXCLUDED.props - 'status')
                 RETURNING id
             """), {"type": node_type, "key": key, "name": props["what"][:160] or kind.title(),

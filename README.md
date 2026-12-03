@@ -94,7 +94,7 @@ cites none.
 | spine | Reads records into people, conversations, messages, events, files and places, and replies into the messages they name, noting which records support each |
 | chunk | Splits text into searchable pieces, each opening with its record's title |
 | embed | Embeds each piece on this computer (`BAAI/bge-small-en-v1.5`, 384 dimensions) |
-| extract | Only with `--extract N`: reads the N newest messages with the model for the people, topics and promises they mention, each with the span it was read from |
+| extract | Only with `--extract N`: reads the N newest conversations (never marketing or notifications) with the model for the people, topics, promises and decisions in them, each with the span it was read from; a new version of its prompt reads them again, and what it finds in a message replaces what it found there before |
 | self | Works out which person is you, citing the records that show each of your addresses is yours |
 | resolve | Merges the identities that are one person (it runs only when a source changed), citing the records each match rests on |
 | thread_flags | Finds your group conversations |
@@ -323,7 +323,7 @@ build also names them and checks each placement. Its gold set makes it an evalua
 | Ask | Says what to set up | A cited answer: one call to the main model, and at most one cheap call to read filters from the question |
 | Research (Brief me) | Refused, with the reason | A cited briefing: up to 12 turns, then one call that writes it |
 | A build (Rebuild, `igneous pipeline`) | Rules only; threads keep their term-and-month names | The model also checks derived links, names threads and organizations, and reads your resume |
-| `igneous pipeline --extract N` | Skipped | One call per message, for the N newest |
+| `igneous pipeline --extract N` | Skipped | One call per message, for the N newest conversations |
 | A node's summary, topic names | Written from the graph's facts and a topic's distinctive words | Written by the cheap model, cached |
 
 How many calls a build makes depends on the data, and every answer is cached: a rebuild of unchanged data makes none.
@@ -440,6 +440,9 @@ nothing.
 - **How it researches.** The model works in turns. Each turn it calls the MCP server's read tools (`find`,
   `open_node`, `why_connected`, `sources`, `read_item`, `search`, `commitments`, `timeline`, `correspondents`,
   `topics`, `me`), until it has what it needs.
+  - It reads the subject through: a node's records a page of 50 at a time back to its first, or, with no node for it,
+    searches until nothing new turns up. Before it calls a request or a promise open, it looks for the answer among
+    the exchanges with the person it involves.
   - Its budget is 12 turns, 30 tool calls, 200,000 tokens and 120 seconds.
   - It stops after two turns in a row that turn up nothing new.
   - The clock is checked before each turn and each tool call. A turn gets the time left (at least 30 seconds) and no
@@ -448,7 +451,8 @@ nothing.
     the very worst, and usually one or two.
 - **Citations.** Every statement cites records the agent saw the text of: a search excerpt, a snippet, or a record
   read in full. A citation of any other record is removed, and a statement left without one is dropped. `checked`
-  counts what was kept and what was dropped.
+  counts what was kept and what was dropped. The writer sees who each record is from and whom "you" means (your name,
+  where an opted-in record gives it), so a reply is credited to whoever wrote it.
 - **Live and cached.** A run's trace is stored as it happens. The same question on an unchanged graph (the same graph
   version and opted-in sources) is answered from the stored briefing, with no model call.
 - **Cut short.** When the model fails partway, declines to go on, or runs a turn past its time, the briefing is still
@@ -511,7 +515,7 @@ uv run igneous import ai-export ~/Downloads/chatgpt-export.zip            # Chat
 uv run igneous import vcard ~/Downloads/contacts.vcf                      # Google Contacts' or Apple's export
 
 uv run igneous pipeline                             # read what is new and rebuild the graph (as Rebuild does)
-uv run igneous pipeline --extract 200               # also read the 200 newest messages with the model (paid)
+uv run igneous pipeline --extract 200               # also read the 200 newest conversations with the model (paid)
 uv run igneous pipeline --stage resolve             # only some stages, in pipeline order; --help lists them
 uv run igneous check-graph                          # check the graph's invariants, changing nothing
 uv run igneous schedule install                     # macOS: sync and rebuild every 30 minutes
@@ -545,11 +549,11 @@ The exception is `research`, which also keeps its run.
 | `why_connected(a, b)` | Each link between two nodes (its kind; what it says where its kind alone would say it wrong, such as a degree "studied at" a school, and who introduced two people; the rule, AI check or person that made it; who checked it: its own records, the AI checker or you; its reason and records), every message they share and how many conversations hold them, the busiest of those and the events they share, your corrections to the pair; else the shortest path. For two identities of one person, the identity links that make them one, each with its records |
 | `timeline(node_id, other_node_id, limit)` | Dated activity, one entry per record and counterpart with every link between them (a chat day you wrote in and read is one entry), or a pair's history: the links between the two and the records both are on (a mail one sent the other, a chat day both were in). Kinds, directions, dates as written (a date-only record's day, a role's "2025-01"), record ids and who made an introduction; no record text |
 | `commitments(node_id, status, limit)` | Promises the model found in a node's records (`open`, `resolved` or `all`), each with the span it was read from |
-| `sources(node_id, limit, offset)` | The records a node is made of, newest first, with item ids and snippets |
+| `sources(node_id, limit, offset)` | The records a node is made of, newest first, with item ids, who each is from (an email's sender, an event's organizer, as its header says) and snippets |
 | `read_item(item_id, offset, max_chars)` | One record in full, in pages |
 | `correspondents(person_node_id, limit)` | Someone's real relationships, closest first (two-way, recency-weighted) |
 | `topics(person_node_id, limit)` | What you talk about with someone, lately (the last 90 days) and earlier: topics clustered from your conversations, each with its records, dates, group chats and life thread; named by the model's cached name or its distinctive words |
-| `search(query, person_node_id, include_browsing, k)` | Hybrid keyword and semantic passages, with the filters the query states |
+| `search(query, person_node_id, include_browsing, k)` | Hybrid keyword and semantic passages, each with who its record is from, with the filters the query states |
 | `ask(question)` | A cited answer from the hosted model, or "can't answer" (paid) |
 | `research(question)` | A cited briefing on a person, project, organization or question: people and their parts, a timeline, open items, every statement citing records the [research agent](#research-agent) read; `incomplete` says why when the model cut it short (paid, a minute or two) |
 | `remember(subject, relation, object, note)` | With writes on: records a fact, such as a person took part in a project (`INVOLVED_IN`), a record or project is part of a project (`PART_OF`), someone worked at or belongs to an organization (`WORKED_AT`, `MEMBER_OF`), or two things are related (`RELATED_TO`). Each side is a node id, or a new project or organization by name |

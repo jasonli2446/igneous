@@ -72,7 +72,7 @@ def test_reading_a_message_again_replaces_what_the_last_reading_found(db, monkey
     promise = {"who": "Kai", "what": "send the slides", "by_when": None, "quote": "I will send the slides."}
     first = {**NOTHING, "topics": ["Budget review", "Conference rooms"], "commitments": [promise],
              "decisions": [{"what": "moved to Thursday", "quote": "moved to Thursday at noon"}]}
-    again = {**NOTHING, "topics": ["Budget review"], "commitments": [promise]}
+    again = {**NOTHING, "topics": ["Budget review"], "commitments": [{**promise, "what": "send the slides to Kai"}]}
     reading(monkeypatch, [first, again])
 
     def found() -> dict:
@@ -90,7 +90,8 @@ def test_reading_a_message_again_replaces_what_the_last_reading_found(db, monkey
     monkeypatch.setattr(extract, "VERSION", "next")
     assert extract.run(db, log=lambda *_: None) == 1
     after = found()
-    assert after["claims"] == {"send the slides": before["claims"]["send the slides"]}
+    assert after["claims"] == {"send the slides to Kai": before["claims"]["send the slides"]}  # its node, as read now
+    assert db.execute(text("SELECT name FROM nodes WHERE type = 'Commitment'")).scalar() == "send the slides to Kai"
     assert after["topics"] == {"Budget review"} and after["links"] == {"ABOUT next"}
     assert extract.run(db, log=lambda *_: None) == 0  # read at this version: never again
 

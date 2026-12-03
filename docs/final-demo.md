@@ -139,9 +139,9 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
 1. **Overview** (start here):
    > Using igneous, give me a quick overview of my life right now: where I work and study, what I'm working on, and who I'm closest to.
 
-   Expect: `me` → `open_node` → `correspondents`. Lakeshore University and Northwind Robotics with dates (both of her
-   Northwind roles: the internship from January 2025 to May 2026 and the job since July 2026), Tidepool and the recent
-   trips, and Dana, Rafael and Priya among the closest people.
+   Expect: `me`, often alone (`open_node` and `correspondents` when it looks further). Lakeshore University and
+   Northwind Robotics with dates (both of her Northwind roles: the internship from January 2025 to May 2026 and the job
+   since July 2026), Tidepool and the recent trips, and Dana, Rafael and Priya among the closest people.
 
 2. **Who went, and how do you know** (shows evidence):
    > Using igneous: who went on my Lisbon trip, and how do you know? Show the evidence.
@@ -173,7 +173,7 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
    Expect: `find` comes back empty for Tokyo and nothing `search` returns mentions it (semantic search still returns
    its nearest records), and it says there's no record of it, with no invented citations.
 
-7. **Research** (shows Igneous's own agent; needs the model key, about two minutes the first time):
+7. **Research** (shows Igneous's own agent; needs the model key, about a minute the first time):
    > Using igneous, research: brief me on the Tidepool project.
 
    Expect, from what the persona's records hold: Rafael Ortiz, who builds it with Mira, and Hannah Brooks of the city's
@@ -181,14 +181,17 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
    the city's sampling data (September 2025) and the 2026 pilot; what is still open; every statement citing item_ids,
    and `checked` showing nothing cited that the agent didn't read. Asked again, it answers at once from the stored
    briefing. `uv run igneous research "Brief me on the Tidepool project"` prints each step as it happens, and Brief me
-   on Tidepool's panel in the explorer shows them live. This prompt has not been run with the model: run it once
-   before recording.
+   on Tidepool's panel in the explorer shows them live. With the model, on a copy of the persona (2026-12-03), the
+   agent paged through all 139 of Tidepool's records in 7 turns and the session answered in 39 seconds: the people
+   above, a timeline from the pitch to Rafael on 2025-02-08 to issue #57 in October 2026, and 26 statements, every one
+   citing records it read.
 
 8. **Ask at scale** (the Enron corpus, `igneous-enron`):
    > Using igneous-enron, ask: what is the deadline for Phillip, Tim and Yevgeny to respond with approval on the revised high level design?
 
-   Expect: `ask` answers "COB 10/23" and cites the email it comes from: question q002 of the Enron gold set
-   (`api/eval/questions.jsonl`), answered in the demo mailbox `make demo` reads.
+   Expect: `ask` answers with the deadline and cites the emails it comes from: the request of 10/19 asks for an answer
+   "no later then COB 10/23" (question q002 of the Enron gold set, `api/eval/questions.jsonl`), and Kirk's reminder of
+   10/23 moves it to COB the next day. With the model (2026-12-03) it answered COB 10/24, citing both.
 
 9. **Remember something** (`igneous-write`, the server registered with `--write` in setup step 6):
    > Using igneous-write: remember that Dana Kimura comes to my Thursday board game night.
@@ -198,7 +201,9 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
    with Undo. It holds through every rebuild.
 
 Adding "two records is enough" to prompt 4 keeps it short; without it the agent may keep reading. Time each prompt
-in a fresh session before recording: times depend on the model and on the warm cache (setup step 8).
+in a fresh session before recording: times depend on the model and on the warm cache (setup step 8). In fresh
+`claude -p --model sonnet` sessions on a copy of the persona (2026-12-03, a 4-core machine at a load of about 2),
+prompts 1 to 6, 8 and 9 each answered in 6 to 11 seconds for $0.01 to $0.07, and prompt 7 in 39 seconds.
 
 ## 4. Capabilities to mention
 
@@ -233,6 +238,7 @@ in a fresh session before recording: times depend on the model and on the warm c
 | The Synthetic persona entry says it never goes beside other records | The API points at another database. Set `IGNEOUS_DATABASE_URL` to `igneous_persona` and restart the API. |
 | Threads are named like "Lisbon · Jan-Mar 2025" | The model hasn't read the persona: save a model key and set the opt-ins (step 2), then Rebuild once. Without it the classes, the job and its roles are still placed, but no thread has a name of its own and nothing checks the links. |
 | First tool call says "waiting for MCP servers" | Another configured server is slow; igneous still connects. Remove the slow one before recording. |
+| `claude -p` answers that igneous is still connecting, or uses another server | `claude -p` starts on the prompt without waiting for MCP servers, and each igneous server takes about a second to start. Run `MCP_CONNECTION_NONBLOCKING=false claude -p "..."`, or use the interactive session, where you type once they have connected. |
 | A trip or org opens with almost nothing | Its records arrived after the last build. Press Rebuild (or run `igneous pipeline`); the graph switches over when it publishes. |
 | `ask` returns "ask is unavailable" | The server found no model key: run `cd api && uv run igneous connect bedrock` (or `claude-api`) and start a new session. |
 | `ask` says no source is opted in, or answers show `withheld` counts | The server was registered without the persona's opt-ins: run step 6's `igneous mcp install` again. |
