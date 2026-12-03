@@ -14,12 +14,12 @@ Threads are found from bursts of different words, so one real project can surfac
      name are the same, and nothing is linked. Three structures are one thread whatever a model says, and no model
      is asked:
      - a project your resume or LinkedIn says you did for a course ("Harborline (CS 481 capstone)": its registry row
-       names the course, graph/profile.py) and the class of that course: the class holds it as its part, before any
-       pair is judged (`stated_parts`);
+       names the course, graph/profile.py) and the class of that course, the thread its code defines: the class holds
+       it as its part, before any pair is judged (`stated_parts`);
      - a shared course code within one term: two threads most of whose records name the same code, with spans that
-       overlap or nearly do (a class and its capstone project or its demo day, found under their own names). A
-       record counts toward a code only when it names one course: a resume, a transcript or a term's task list names
-       several, and says nothing about which one a thread is;
+       overlap or nearly do (a class and its capstone project or its demo day, found under their own names). Your
+       resume and LinkedIn profile don't count: they name a course for each project they list, and every project
+       they list holds them;
      - a named group chat or calendar series and the burst of a word of its name: a thread anchored on the chat or
        series (the trip's chat "Lisbon spring break", the "Heron field trials" series) and a thread found from a
        burst of a word of that name ("Lisbon", "Heron"), when most of the anchored thread's records happened while
@@ -162,19 +162,22 @@ def candidate_pairs(ts: list[dict], mentions: set[tuple[int, int]] = frozenset()
 
 
 def _codes(s: Session, ts: list[dict]) -> dict[int, set[str]]:
-    """thread -> the course codes most of its records name (threads.MOSTLY of them). A record counts toward a code only
-    when it names one course: your resume (every project's thread holds it) names a course for each of its projects,
-    and a term's task list one for each class, so neither says which course a thread is."""
+    """thread -> the course codes most of its records name (threads.MOSTLY of them), leaving out your resume and
+    LinkedIn profile (graph/profile.py `documents`): they name a course for each project they list, and the thread of
+    every project they list holds them, so they say nothing about which course a thread is."""
+    from igneous.graph.profile import documents
     from igneous.graph.threads import MOSTLY, course_codes
 
-    items = sorted(set().union(*(t["items"] for t in ts))) if ts else []
+    yours = {d.id for d in documents(s)}
+    items = sorted(set().union(*(t["items"] for t in ts)) - yours) if ts else []
     named = {i: set(course_codes(body)) for i, body in s.execute(text("""
         SELECT id, coalesce(title, '') || ' ' || left(coalesce(body_text, ''), 4000) FROM source_items
         WHERE id = ANY(:i)"""), {"i": items})}
     out = {}
     for t in ts:
-        counts = Counter(code for i in t["items"] if len(codes := named.get(i, ())) == 1 for code in codes)
-        out[t["id"]] = {code for code, n in counts.items() if n >= MOSTLY * len(t["items"])}
+        own = t["items"] - yours
+        counts = Counter(code for i in own for code in named.get(i, ()))
+        out[t["id"]] = {code for code, n in counts.items() if n >= MOSTLY * len(own)}
     return out
 
 
@@ -223,14 +226,18 @@ def same_anchor(a: dict, b: dict) -> dict | None:
     return None
 
 
-def stated_parts(ts: list[dict], codes: dict[int, set[str]]) -> list[tuple[dict, dict]]:
+def stated_parts(ts: list[dict]) -> list[tuple[dict, dict]]:
     """(project, class) for each project your resume or LinkedIn says you did for a course (its registry row's anchor is
-    'course', named by the code: graph/profile.py) and the one thread that is that course's class (`class_code`). The
-    class holds the project as its part, whatever a model says, and no model is asked. A course two threads are the
-    class of (taken in two terms) leaves the project as it is: the entry doesn't say which term it was."""
+    'course', named by the code: graph/profile.py) and the one thread that course's code defines (one of its terms, as
+    graph/threads.py tells a class). The class holds the project as its part, whatever a model says, and no model is
+    asked. A course two threads are defined by (taken in two terms) leaves the project as it is: the entry doesn't say
+    which term it was."""
+    from igneous.graph.threads import course_code
+
     classes: dict[str, list[dict]] = defaultdict(list)
     for t in ts:
-        if code := class_code(t, codes):
+        if t.get("origin") != "profile" and (code := next(
+                (c for term in t.get("terms") or [] if (c := course_code(term))), None)):
             classes[code].append(t)
     return [(t, classes[t["anchor_name"]][0]) for t in ts
             if t.get("origin") == "profile" and t.get("anchor") == "course"
@@ -453,7 +460,7 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
                   {"keep": keep["key"], "gone": t["key"], "by": PART if part else None})
 
     # A project you did for a class is its part before any pair is judged.
-    for project, whole in stated_parts(ts, codes):
+    for project, whole in stated_parts(ts):
         fold(project, whole, part=True)
         stats["stated_parts"] += 1
     ts = [t for t in ts if t["id"] not in folded_into]

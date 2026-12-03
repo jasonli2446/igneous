@@ -463,9 +463,9 @@ def test_a_resume_the_model_reads_puts_its_class_projects_in_their_classes_and_t
     """With the model on, the resume is read (here by a stand-in that answers as the model did for the student): it
     lists a key-value store built for CS 452 and Harborline, the CS 481 capstone. A word the project's name writes in
     lowercase ("based", which one other record holds: notes on inode-based file systems for CS 341) never stands for
-    it, and the resume, which names two courses, says nothing about which course a thread of its is. So CS 341 stays a
-    class of its own, CS 481 holds Harborline as its part (one thread), and the store, with no CS 452 class to hold it,
-    stands on its own, taking no class."""
+    it, and the resume, which names a course for each project it lists, says nothing about which course a thread is.
+    So CS 341 stays a class of its own, CS 481 holds Harborline as its part (one thread), and the store, with no CS 452
+    class to hold it, stands on its own, taking no class."""
     capstone(db)
     for i in range(6):
         life_threads._mail(db, f"cs341-{i}", "prof.moss@state.edu", [ME], f"CS 341 week {i + 1}", at(5 + 7 * i),
