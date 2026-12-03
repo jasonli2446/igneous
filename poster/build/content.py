@@ -6,7 +6,7 @@ TITLE = "A map of your life that shows its work"
 TEAM = "Aadhav Bharadwaj · Joseph Falkenburg · Tara Girisaballa · Jason Li · Jessica Van Horne"
 COURSE = "CSDS 395 Senior Project · Case Western Reserve University"
 MENTOR = "Faculty mentor: Prof. Shuai Xu · Department of Computer and Data Sciences"
-OMIT_B = True  # True prints §4 without stand-in B (the Why panel) if it can't be captured
+OMIT_B = False  # True prints §4 without stand-in B (the Why panel) if it can't be captured
 
 # What the AI model adds, measured by the teammate with the model key (HANDOFF.md, "With the AI model"). A value left
 # None prints its sentence as a STAND-IN with blanks. MODEL_OMIT = True leaves these sentences out: a last resort,
