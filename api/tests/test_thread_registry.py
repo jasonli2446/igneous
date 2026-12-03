@@ -447,6 +447,68 @@ def test_a_class_found_as_two_threads_before_comes_together(db):
         ("thread:demo-day", "part"), ("thread:harborline", "part")]
 
 
+# The student's current resume as the model read it on 2026-12-03 (#338): its class projects, each with its course.
+RESUME = ("Mo Self\nResume\nProjects\n"
+          "Raft-based sharded key-value store (CS 452, Fall 2025), with two classmates.\n"
+          "Harborline (CS 481 capstone): a live map of the harbor shuttle.\n" + "experience " * 60)
+READING = {"is_about_owner": True, "person_name": "Mo Self", "experience": [], "education": [], "projects": [
+    {"name": "Raft-based sharded key-value store", "description": "CS 452 course project, Fall 2025, with two "
+     "classmates.", "org": "", "course": "CS 452"},
+    {"name": "Harborline", "description": "CS 481 capstone: a live map of the harbor shuttle.", "org": "",
+     "course": "CS 481"}]}
+
+
+@pytest.mark.usefixtures("local_models")
+def test_a_resume_the_model_reads_puts_its_class_projects_in_their_classes_and_takes_no_class(db, monkeypatch):
+    """With the model on, the resume is read (here by a stand-in that answers as the model did for the student): it
+    lists a key-value store built for CS 452 and Harborline, the CS 481 capstone. A word the project's name writes in
+    lowercase ("based", which one other record holds: notes on inode-based file systems for CS 341) never stands for
+    it, and the resume, which names two courses, says nothing about which course a thread of its is. So CS 341 stays a
+    class of its own, CS 481 holds Harborline as its part (one thread), and the store, with no CS 452 class to hold it,
+    stands on its own, taking no class."""
+    capstone(db)
+    for i in range(6):
+        life_threads._mail(db, f"cs341-{i}", "prof.moss@state.edu", [ME], f"CS 341 week {i + 1}", at(5 + 7 * i),
+                           "This week: file systems.")
+    life_threads._doc(db, "fs", "school/cs341/fs-notes.md", "fs-notes.md", at(30),
+                      "Compare FAT and inode-based file systems for CS 341.")
+    life_threads._doc(db, "fs", "Career/Mo_Self_Resume.docx", "Mo_Self_Resume.docx", at(130), RESUME)
+    db.commit()
+
+    def model(system, user, schema, **options):
+        if "is_about_owner" in schema["properties"]:
+            return READING, {}
+        return life_threads.model(system, user, schema, **options)
+
+    monkeypatch.setattr(llm, "structured", model)
+    monkeypatch.setattr(llm.settings, "llm_sources", life_threads.SOURCES)
+    monkeypatch.setattr(llm.settings, "local_sources_model_enabled", True)
+    pipeline.run(db)
+
+    def state() -> tuple:
+        rows = {r.name: r for r in db.execute(text("""SELECT name, status, merged_into, merged_by, anchor, anchor_name,
+                                                      terms FROM thread_registry WHERE origin = 'profile'"""))}
+        classes = dict(db.execute(text("""SELECT name, key FROM nodes WHERE type = 'Project'
+                                          AND props->>'kind' = 'class'""")).all())
+        return rows, classes, sorted(thread_names(db))
+
+    rows, classes, names = state()
+    assert set(classes) == {"CS 341", "CS 481"}
+    notes = db.execute(text("SELECT id FROM source_items WHERE external_id = 'school/cs341/fs-notes.md'")).scalar_one()
+    assert notes in records(db, project(db, "CS 341"))
+    store, harborline = rows["Raft-based sharded key-value store"], rows["Harborline"]
+    assert "based" not in [t.lower() for t in store.terms]
+    assert (harborline.status, harborline.merged_into, harborline.merged_by) == ("merged", classes["CS 481"], "part")
+    assert (harborline.anchor, harborline.anchor_name, store.anchor_name) == ("course", "CS 481", "CS 452")
+    assert names == ["CS 341", "CS 481", "Raft-based sharded key-value store"]  # no Harborline beside its class
+    aliases = db.execute(text("SELECT props->'aliases' FROM nodes WHERE id = :t"), {"t": project(db, "CS 481")}).scalar()
+    assert "Harborline" in aliases
+    resume = db.execute(text("SELECT id FROM source_items WHERE external_id = 'Career/Mo_Self_Resume.docx'")).scalar_one()
+    assert records(db, project(db, "Raft-based sharded key-value store")) == {resume}
+    pipeline.run(db)
+    assert state() == (rows, classes, names)  # a second run changes nothing
+
+
 def shown(s) -> list[tuple]:
     """(id, key, name, start, end) of every thread, its dates as the explorer and the MCP server show them."""
     return [(r.id, r.key, r.name, datetime.fromisoformat(r.start), datetime.fromisoformat(r.end))

@@ -11,25 +11,30 @@ Threads are found from bursts of different words, so one real project can surfac
      Eight pairs go in one call. A verdict is kept with what it was made on, and asked again only when a thread
      changes what it is (its name, kind, months or people) or the instructions change; until then it stands
      (`judge`). Without the model, or when either thread has no record a model may read, only threads with the same
-     name are the same, and nothing is linked. Two structures are one thread whatever a model says, and no model is
-     asked:
+     name are the same, and nothing is linked. Three structures are one thread whatever a model says, and no model
+     is asked:
+     - a project your resume or LinkedIn says you did for a course ("Harborline (CS 481 capstone)": its registry row
+       names the course, graph/profile.py) and the class of that course: the class holds it as its part, before any
+       pair is judged (`stated_parts`);
      - a shared course code within one term: two threads most of whose records name the same code, with spans that
-       overlap or nearly do (a class and its capstone project or its demo day, found under their own names);
+       overlap or nearly do (a class and its capstone project or its demo day, found under their own names). A
+       record counts toward a code only when it names one course: a resume, a transcript or a term's task list names
+       several, and says nothing about which one a thread is;
      - a named group chat or calendar series and the burst of a word of its name: a thread anchored on the chat or
        series (the trip's chat "Lisbon spring break", the "Heron field trials" series) and a thread found from a
        burst of a word of that name ("Lisbon", "Heron"), when most of the anchored thread's records happened while
        the burst did and most of the people on the smaller of the two are on the other.
   3. Complete-link merging: two clusters merge only when every judged pair across them says 'same' confidently and
      every thread shares a name word (or the course code most of its records name) with the other side. Each cluster
-     keeps a pinned thread first, then its class (a thread one of whose own terms is the course code most of its
-     records name), then one not anchored on a group chat or calendar series (the trip, not the chat it was planned
-     in: graph/threads.py adds such a facet's records only from while the thread happened), then its biggest; the
-     others fold into it (their links move there, their names become its aliases) and
-     become its facets in the registry, so later runs build their records into it without judging the pair again. A
-     class's project or demo day folded into it is its part (merged_by 'part'), not the class: a name you gave it
-     doesn't name the class (graph/derived.py `merges`). A 'part_of' pair writes PART_OF child -> container
-     (extractor 'hierarchy'), a 'related' one RELATED_TO with the reason, each citing the newest records of both
-     threads (kind 'pair'); the verifier checks both like any other derived edge.
+     keeps its class first (a thread one of whose own terms is the course code most of its records name: a class
+     holds its project, one from your resume too), then a pinned thread, then one not anchored on a group chat or
+     calendar series (the trip, not the chat it was planned in: graph/threads.py adds such a facet's records only
+     from while the thread happened), then its biggest; the others fold into it (their links move there, their names
+     become its aliases) and become its facets in the registry, so later runs build their records into it without
+     judging the pair again. A class's project or demo day folded into it is its part (merged_by 'part'), not the
+     class: a name you gave it doesn't name the class (graph/derived.py `merges`). A 'part_of' pair writes PART_OF
+     child -> container (extractor 'hierarchy'), a 'related' one RELATED_TO with the reason, each citing the newest
+     records of both threads (kind 'pair'); the verifier checks both like any other derived edge.
 """
 import hashlib
 import json
@@ -157,7 +162,9 @@ def candidate_pairs(ts: list[dict], mentions: set[tuple[int, int]] = frozenset()
 
 
 def _codes(s: Session, ts: list[dict]) -> dict[int, set[str]]:
-    """thread -> the course codes most of its records name (threads.MOSTLY of them)."""
+    """thread -> the course codes most of its records name (threads.MOSTLY of them). A record counts toward a code only
+    when it names one course: your resume (every project's thread holds it) names a course for each of its projects,
+    and a term's task list one for each class, so neither says which course a thread is."""
     from igneous.graph.threads import MOSTLY, course_codes
 
     items = sorted(set().union(*(t["items"] for t in ts))) if ts else []
@@ -166,7 +173,7 @@ def _codes(s: Session, ts: list[dict]) -> dict[int, set[str]]:
         WHERE id = ANY(:i)"""), {"i": items})}
     out = {}
     for t in ts:
-        counts = Counter(code for i in t["items"] for code in named.get(i, ()))
+        counts = Counter(code for i in t["items"] if len(codes := named.get(i, ())) == 1 for code in codes)
         out[t["id"]] = {code for code, n in counts.items() if n >= MOSTLY * len(t["items"])}
     return out
 
@@ -214,6 +221,20 @@ def same_anchor(a: dict, b: dict) -> dict | None:
                 "container": "", "reason": f"the {x['anchor']} {x['anchor_name']!r} is about {y['terms'][0]}, "
                                            "in the same weeks and with the same people"}
     return None
+
+
+def stated_parts(ts: list[dict], codes: dict[int, set[str]]) -> list[tuple[dict, dict]]:
+    """(project, class) for each project your resume or LinkedIn says you did for a course (its registry row's anchor is
+    'course', named by the code: graph/profile.py) and the one thread that is that course's class (`class_code`). The
+    class holds the project as its part, whatever a model says, and no model is asked. A course two threads are the
+    class of (taken in two terms) leaves the project as it is: the entry doesn't say which term it was."""
+    classes: dict[str, list[dict]] = defaultdict(list)
+    for t in ts:
+        if code := class_code(t, codes):
+            classes[code].append(t)
+    return [(t, classes[t["anchor_name"]][0]) for t in ts
+            if t.get("origin") == "profile" and t.get("anchor") == "course"
+            and len(classes.get(t.get("anchor_name") or "", ())) == 1]
 
 
 def _readable(s: Session, ts: list[dict]) -> tuple[set[int], dict[int, str]]:
@@ -408,10 +429,34 @@ def _clusters_agree(a: set[int], b: set[int], verdicts: dict, names: dict[int, s
 
 def run(s: Session, log=print, writer: Writer | None = None) -> dict:
     from igneous.graph.overrides import fold_into
+    from igneous.graph.threads import NAMED_ANCHORS, PART
 
     w = writer or Writer(s, EXTRACTOR, VERSION)
     ts = _threads(s)
     s.execute(text("DELETE FROM edges WHERE extractor = :x"), {"x": EXTRACTOR})
+    related, stats = [], {"pairs": 0, "same": 0, "related": 0, "distinct": 0, "same_not_merged": 0, "same_course": 0,
+                          "same_anchor": 0, "stated_parts": 0, "calls": 0, "judged": 0, "waiting": 0}
+    codes = _codes(s, ts)
+    folded_into: dict[int, int] = {}
+    survivors: set[str] = set()  # the threads that gained facets
+    gone: set[str] = set()  # the threads folded into others
+
+    def fold(t: dict, keep: dict, part: bool) -> None:
+        """`t` folds into `keep`: its links move there, its names become keep's aliases, and its registry row becomes
+        keep's facet (merged_by 'part' for a class's part), so later runs build its records into keep."""
+        folded_into[t["id"]] = keep["id"]
+        survivors.add(keep["key"])
+        gone.add(t["key"])
+        fold_into(s, t["id"], keep["id"], f"Project:{t['key']}", mark=False)
+        s.execute(text("""UPDATE thread_registry SET status = 'merged', merged_into = :keep, merged_by = :by,
+                          updated_at = now() WHERE key = :gone AND status = 'active'"""),
+                  {"keep": keep["key"], "gone": t["key"], "by": PART if part else None})
+
+    # A project you did for a class is its part before any pair is judged.
+    for project, whole in stated_parts(ts, codes):
+        fold(project, whole, part=True)
+        stats["stated_parts"] += 1
+    ts = [t for t in ts if t["id"] not in folded_into]
     root = {t["id"]: t["id"] for t in ts}
 
     def find(x: int) -> int:
@@ -420,11 +465,8 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
             x = root[x]
         return x
 
-    related, stats = [], {"pairs": 0, "same": 0, "related": 0, "distinct": 0, "same_not_merged": 0, "same_course": 0,
-                          "same_anchor": 0, "calls": 0, "judged": 0, "waiting": 0}
     verdicts: dict[tuple[int, int], dict] = {}
     can_see = _readable(s, ts)
-    codes = _codes(s, ts)
     pairs = candidate_pairs(ts, _mentions(s, ts))
     judged = {_pair(a, b) for a, b in pairs}
     pairs += [(a, b) for i, a in enumerate(ts) for b in ts[i + 1:]
@@ -464,32 +506,21 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
             stats["same_not_merged"] += 1
             related.append((x, y, {**v, "label": v.get("label") or "closely related"}))
 
-    # Merge: each cluster keeps a pinned thread first, then its class (over the class's project), then one not anchored
-    # on a chat or series (the trip over its chat), then its biggest; the others fold in and become its facets, a
-    # class's project or demo day as its part.
-    from igneous.graph.threads import NAMED_ANCHORS, PART
-
+    # Merge: each cluster keeps its class first (over the class's project, one your resume names too), then a pinned
+    # thread, then one not anchored on a chat or series (the trip over its chat), then its biggest; the others fold in
+    # and become its facets, a class's project or demo day as its part.
     clusters: dict[int, list[dict]] = defaultdict(list)
     for t in ts:
         clusters[find(t["id"])].append(t)
-    folded_into: dict[int, int] = {}
-    survivors: set[str] = set()
     for members in clusters.values():
         if len(members) < 2:
             continue
-        keep = min(members, key=lambda t: (not t["pinned"], not class_code(t, codes), t["anchor"] in NAMED_ANCHORS,
+        keep = min(members, key=lambda t: (not class_code(t, codes), not t["pinned"], t["anchor"] in NAMED_ANCHORS,
                                            -len(t["items"]), -len(t["people"]), t["key"]))
-        survivors.add(keep["key"])
         whole = class_code(keep, codes)
         for t in sorted(members, key=lambda t: t["key"]):
-            if t["id"] == keep["id"]:
-                continue
-            folded_into[t["id"]] = keep["id"]
-            fold_into(s, t["id"], keep["id"], f"Project:{t['key']}", mark=False)
-            part = whole and whole in codes.get(t["id"], ()) and class_code(t, codes) != whole
-            s.execute(text("""UPDATE thread_registry SET status = 'merged', merged_into = :keep, merged_by = :by,
-                              updated_at = now() WHERE key = :gone AND status = 'active'"""),
-                      {"keep": keep["key"], "gone": t["key"], "by": PART if part else None})
+            if t["id"] != keep["id"]:
+                fold(t, keep, bool(whole and whole in codes.get(t["id"], ()) and class_code(t, codes) != whole))
     # Link related threads (after merging, so links land on survivors), each link citing both threads' records.
     by_id = {t["id"]: t for t in ts}
     for x, y, v in related:
@@ -515,7 +546,7 @@ def run(s: Session, log=print, writer: Writer | None = None) -> dict:
         w.edge(min(ia, ib), max(ia, ib), "RELATED_TO", {"why": v.get("label") or "related", "reason": v.get("reason")},
                confidence=v.get("confidence"), extractor=EXTRACTOR, evidence=cites)
     stats["merged_away"] = len(folded_into)
-    stats["survivors"] = sorted(survivors)  # the threads that gained facets
+    stats["survivors"] = sorted(survivors - gone)  # the threads that gained facets and stand
     if log:
         log(json.dumps(stats))
     return stats
