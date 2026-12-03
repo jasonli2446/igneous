@@ -90,10 +90,12 @@ async function walk(browser) {
     }
   }
 
-  /** Search for a name and open the best match that carries exactly that name (you are marked "You"). */
+  /** Search for a name and open the best match that carries exactly that name (you are marked "You"; anyone else may
+   *  say where they are from before their count). */
   async function centreOn(name) {
     await search.fill(name);
-    await page.getByRole("option", { name: new RegExp(`^${escape(name)} (\\d|You$)`) }).first().click({ timeout: TIMEOUT });
+    await page.getByRole("option", { name: new RegExp(`^${escape(name)} (.+ · )?(\\d|You$)`) }).first()
+      .click({ timeout: TIMEOUT });
     await until(`the graph centred on ${name}`, async () => (await shown()).name === name);
     return shown();
   }

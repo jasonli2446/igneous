@@ -250,12 +250,14 @@ def relation(edge_type: str, extractor: str, props: dict | None) -> str | None:
     your resume or LinkedIn lists there ("studied at" for a degree, "worked and studied at" for a degree and a job),
     "was at" for an address at a school's domain (a student's and a teacher's alike), and "worked or studied at" as you
     or an agent stated it. The two ends of an introduction were introduced to each other; who introduced them is its
-    `introducer` (graph/history.py)."""
+    `introducer` (graph/history.py). A message runs to whoever got it (RECEIVED), so it "was received by" them."""
     from igneous.graph.derived import AGENT
 
     p = props or {}
     if edge_type == "INTRODUCED":
         return "was introduced to"
+    if edge_type == "RECEIVED":
+        return "was received by"
     if edge_type != "WORKED_AT":
         return None
     roles = p.get("roles") or ([{"school": p.get("school")}] if extractor == "profile" else [])

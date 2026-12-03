@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useId, useLayoutEffect, useState } from "react";
 import ImportForm from "@/components/ImportForms";
-import { InlineError, Skeleton } from "@/components/ui";
+import { InlineError, Skeleton, WithCode } from "@/components/ui";
 import { API, api, type Job, type ModelStatus, type PipelineJob, type SourceInfo } from "@/lib/api";
 import { formatDayTime } from "@/lib/dates";
 import { useRequest } from "@/lib/hooks";
@@ -23,7 +23,7 @@ const when = (date: string | null) => formatDayTime(date) || "Never";
 function Steps({ steps }: { steps: string[] }) {
   return (
     <ol className="list-decimal space-y-1.5 pl-5 text-sm leading-6 text-soft marker:text-muted">
-      {steps.map((s) => <li key={s}>{s}</li>)}
+      {steps.map((s) => <li key={s}><WithCode text={s} /></li>)}
     </ol>
   );
 }
@@ -237,7 +237,7 @@ function SourceCard({ source, busy, onSync, onRefresh, noticed = false }: {
       {source.message && !noticed && source.status !== "syncing" && !(sharedGoogle && needsGoogle && !source.refused) && (
         <p role={source.status === "needs_attention" ? "alert" : undefined}
           className={`mt-3 text-sm leading-6 ${source.status === "needs_attention" ? "text-danger" : "text-soft"}`}>
-          {source.message}
+          <WithCode text={source.message} />
           {source.status === "needs_attention" && job?.status === "failed" && isGoogle && " If Google says access expired, connect the account again."}
         </p>
       )}
@@ -304,7 +304,7 @@ function ModelPanel({ model }: { model: ModelStatus }) {
     <section id="model" tabIndex={-1} className="mt-8 scroll-mt-4 rounded-md border border-line bg-panel px-5 py-4 outline-none target:border-accent"
       aria-labelledby="model-heading">
       <h2 id="model-heading" className="text-sm font-medium text-ink">Hosted model</h2>
-      <p className="mt-1 max-w-xl text-sm leading-6 text-muted">{state}</p>
+      <p className="mt-1 max-w-xl text-sm leading-6 text-muted"><WithCode text={state} /></p>
       <p className="mt-2 text-sm text-soft">
         Opted in: {model.sources.length ? [...new Set(model.sources.map(sourceLabel))].join(", ") : "nothing yet, so Ask and Brief me stay off."}
       </p>
