@@ -152,13 +152,19 @@ def _what(t: dict, shares: dict[int, tuple[float, str]]) -> str | None:
     return "personal" if p.get("named_from") == "profile" and t["key"].startswith("profile:") else None
 
 
-def _named_for(t: dict, org: dict) -> bool:
-    """The thread is named for the org: one of its defining terms is the org's name, a name it is also known by, or
-    the distinctive first word of it ("Northwind" for Northwind Robotics; never "State" for State University)."""
-    names = {norm(org["name"]), *(norm(a) for a in (org["props"] or {}).get("aliases", []))}
-    words = norm(org["name"]).split()
+def names_for(name: str, aliases: list[str] | None = None) -> set[str]:
+    """The names an organization goes by, as `norm` writes them: its name, the names it is also known by, and the
+    distinctive first word of its name ("northwind" for Northwind Robotics; never "state" for State University)."""
+    names = {norm(name), *(norm(a) for a in aliases or [])}
+    words = norm(name).split()
     if len(words) >= 2 and len(words[0]) >= 4 and words[0] not in GENERIC_ORG_WORDS:
         names.add(words[0])
+    return names
+
+
+def _named_for(t: dict, org: dict) -> bool:
+    """The thread is named for the org: one of its defining terms is a name the org goes by (`names_for`)."""
+    names = names_for(org["name"], (org["props"] or {}).get("aliases"))
     return any(norm(term) in names for term in (t["props"] or {}).get("terms") or [])
 
 

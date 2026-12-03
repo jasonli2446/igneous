@@ -310,7 +310,8 @@ her trips and her side project on their own. Without a model, a thread is named 
 shown with, each year where its months are ("Lisbon · Jan-Mar 2025", "Northwind · Nov 2024-Feb 2025"); a class's
 months are its term. With a key and the persona's sources opted in
 (`IGNEOUS_LLM_SOURCES=email,fs,takeout,gcal,linkedin,ai_chats,vcard`, `IGNEOUS_LOCAL_SOURCES_MODEL_ENABLED=true`), a
-build also names them and checks each placement. Its gold set makes it an evaluation too (`api/eval/README.md`), and
+build also names them and checks each placement. It reads her resumes too: the projects she did for a class are
+parts of that class, and the library job on her 2024 resume is an organization inside the school. Its gold set makes it an evaluation too (`api/eval/README.md`), and
 `docs/final-demo.md` is the demo that runs on it.
 
 ## Hosted models and privacy
@@ -659,6 +660,7 @@ checks the export; run it with LightRAG installed to check LightRAG's own loader
 | Ask's answers citing a gold email, same questions | 0.871 against 0.743 for dense search alone; hard multi-hop questions 5 of 5 against 0 of 5. This was an earlier Ask: 12 passages, no cross-encoder | 2026-10-18, commit `3478204` |
 | Entity resolution: 228 pairs labeled by a model, not by hand | Precision 0.955, recall 0.949, F1 **0.952** | 2026-12-02, commit `e3d426d` |
 | The persona's life threads and identities | 14 of 14 threads found, none twice, 12 of 12 placed; identities: precision 1.00, recall 0.96 | 2026-12-02, commit `e3d426d` |
+| The same, with the model on (the Claude API; `api/eval/README.md`) | The same numbers. Ask cited a gold record for 12 of 13 answerable questions, and abstained on both unanswerable ones | 2026-12-03, commit `3f1282c` |
 | Scale: ten Enron mailboxes, 120,139 emails | Built end to end, killed and resumed with the same graph; hybrid search p50 0.46 s; Ask's evidence 0.843 | 2026-12-02 (`api/eval/results/2026-12-02-scale*.json`) |
 | LightRAG answering from the export: who worked on a project and what is under an organization (the persona), who introduced two people (the Enron demo) | 3 of 3 right, each citing records; no model call to load, two per question | 2026-12-03, commit `2ce0fcb` |
 

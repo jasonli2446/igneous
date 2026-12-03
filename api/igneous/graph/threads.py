@@ -1205,9 +1205,10 @@ def run(s: Session, log=print, report=None) -> dict:
 def umbrellas(s: Session, w: Writer) -> int:
     """Long-running things several threads sit under: an org, lab, program or club ("the Lab" over Acme Client,
     Project Atlas and the kiosk prototype). The opposite of a thread: persistent (many months, no single burst) and
-    concentrated in a group of threads. Proposes thread PART_OF umbrella edges, with the records that name it as
-    evidence; the verifier checks each. Umbrellas are upserted by key (a link you drew to one survives the next
-    run), and one no longer found goes."""
+    concentrated in a group of threads. Never a course, a thread's own name, or one of your organizations by any name
+    it goes by: those hold their threads already (graph/backbone.py). Proposes thread PART_OF umbrella edges, with the
+    records that name it as evidence; the verifier checks each. Umbrellas are upserted by key (a link you drew to one
+    survives the next run), and one no longer found goes."""
     from igneous.llm import allowed_sources, nameable
 
     threads_ = s.execute(text("""
@@ -1231,15 +1232,18 @@ def umbrellas(s: Session, w: Writer) -> int:
     thread_names = {norm(n) for n in s.execute(text("""
         SELECT COALESCE(props->>'original_name', name) FROM nodes WHERE id = ANY(:ids)"""),
         {"ids": list(threads_)}).scalars()}
-    # Your orgs (organizations.YOUR_ORGS) already hold their threads (graph/backbone.py): a term that is part of one's
-    # name ("Reserve University" in Western Reserve University) is that org, not a new umbrella.
+    # Your orgs (organizations.YOUR_ORGS) already hold their threads (graph/backbone.py): a term that is a name one goes
+    # by ("Northwind" for Northwind Robotics, the word the backbone knows a thread named for it by: backbone.names_for)
+    # or part of its name ("Reserve University" in Western Reserve University) is that org, not a new umbrella.
+    from igneous.graph.backbone import names_for
     from igneous.graph.organizations import YOUR_ORGS
 
-    org_names = [f" {norm(n)} " for n in s.execute(text("""
-        SELECT o.name FROM edges e JOIN nodes o ON o.id = e.dst
+    orgs = s.execute(text("""
+        SELECT DISTINCT o.name, o.props->'aliases' FROM edges e JOIN nodes o ON o.id = e.dst
         JOIN nodes me ON me.id = e.src AND COALESCE((me.props->>'self')::bool, false)
-        WHERE e.type = 'WORKED_AT' AND e.extractor = ANY(:yours) ORDER BY o.name"""),
-        {"yours": list(YOUR_ORGS)}).scalars()]
+        WHERE e.type = 'WORKED_AT' AND e.extractor = ANY(:yours) ORDER BY o.name"""), {"yours": list(YOUR_ORGS)}).all()
+    org_names = [f" {norm(n)} " for n, _aliases in orgs]
+    org_called = set().union(*(names_for(n, aliases) for n, aliases in orgs))
     sources = allowed_sources()
     names = nameable(s, {t for by_thread in share.values() for t in by_thread}, sources)  # what a prompt may name
     asked = []  # (term, the threads it is in, its months, the threads' names, the names a prompt may show)
@@ -1250,7 +1254,8 @@ def umbrellas(s: Session, w: Writer) -> int:
         # A course is never over other courses (two classes share a prereq's name in their mail), and a term that
         # already names a thread is that thread, not a second thing above its neighbours.
         n = norm(term)
-        if course_code(term) or n in thread_names or (len(n.split()) >= 2 and any(f" {n} " in o for o in org_names)):
+        if (course_code(term) or n in thread_names or n in org_called
+                or (len(n.split()) >= 2 and any(f" {n} " in o for o in org_names))):
             continue
         months, shareable = s.execute(text("""
             SELECT count(DISTINCT date_trunc('month', occurred_at)), COALESCE(bool_or(source = ANY(CAST(:src AS text[]))), false)

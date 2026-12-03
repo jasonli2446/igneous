@@ -330,6 +330,55 @@ def test_reply_links_cite_their_reply_and_an_identity_link_holds_no_identity(tes
         admin.dispose()
 
 
+def test_a_class_folded_into_a_resume_project_stands_on_its_own_again(test_db, monkeypatch):
+    """Migration 0024 on a registry the code before it wrote, with the model on: a class that thread resolution folded
+    into a project your resume lists is active again, for the next rebuild to resolve. A class's part, a fold you made,
+    a thread no course code defines and a room number stay as they were, and downgrading changes nothing."""
+    from alembic import command
+    from alembic.config import Config
+
+    revision = next(r for r in dbm._script().walk_revisions() if (r.doc or "").startswith("A class folded into"))
+    name = f"{TEST_DB}_classes"
+    url = make_url(settings.database_url).set(database=name).render_as_string(hide_password=False)
+    admin = create_engine(make_url(settings.database_url).set(database="postgres"), isolation_level="AUTOCOMMIT")
+    config = Config(str(API / "alembic.ini"))
+    config.set_main_option("script_location", str(API / "migrations"))
+    monkeypatch.setattr(settings, "database_url", url)  # migrations/env.py connects to settings.database_url
+    try:
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+            c.execute(text(f'CREATE DATABASE "{name}"'))
+        command.upgrade(config, revision.down_revision)
+        engine = create_engine(url)
+        with engine.begin() as c:
+            c.execute(text("""
+                INSERT INTO thread_registry (key, name, terms, status, origin, pinned, merged_into, merged_by) VALUES
+                    ('profile:store', 'Raft-based sharded key-value store', '{"Raft-based sharded key-value store"}',
+                     'active', 'profile', true, NULL, NULL),
+                    ('thread:cs341', 'CS 341 Operating Systems', '{"CS 341","Operating Systems"}', 'merged', 'name',
+                     false, 'profile:store', NULL),
+                    ('thread:cs452', 'CS 452', '{"CS 452"}', 'merged', 'name', false, 'profile:store', 'user'),
+                    ('thread:raft', 'Raft labs', '{Raft}', 'merged', 'burst', false, 'profile:store', NULL),
+                    ('thread:room', 'Room 101', '{"Room 101"}', 'merged', 'burst', false, 'profile:store', NULL),
+                    ('thread:demo', 'Demo Day', '{"Demo Day"}', 'merged', 'burst', false, 'thread:cs341', 'part')"""))
+        rows = "SELECT key, status, merged_into, merged_by FROM thread_registry ORDER BY key"
+        after = [("profile:store", "active", None, None), ("thread:cs341", "active", None, None),
+                 ("thread:cs452", "merged", "profile:store", "user"), ("thread:demo", "merged", "thread:cs341", "part"),
+                 ("thread:raft", "merged", "profile:store", None), ("thread:room", "merged", "profile:store", None)]
+        for _ in range(2):  # the upgrade, then a downgrade and the upgrade again
+            command.upgrade(config, revision.revision)
+            with engine.connect() as c:
+                assert [tuple(r) for r in c.execute(text(rows))] == after
+            command.downgrade(config, revision.down_revision)
+            with engine.connect() as c:
+                assert [tuple(r) for r in c.execute(text(rows))] == after
+        engine.dispose()
+    finally:
+        with admin.connect() as c:
+            c.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
+
+
 def test_schema_status_is_none_at_head(test_db):
     assert dbm.schema_status() is None
 

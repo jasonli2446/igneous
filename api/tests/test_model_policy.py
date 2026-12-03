@@ -283,13 +283,11 @@ def test_opting_in_a_document_source_lets_its_resume_be_read(graph, monkeypatch)
 
 def test_a_cached_resume_still_counts_with_the_model_off(graph, monkeypatch):
     """A resume the model read earlier keeps counting with the model off: its cached reading is reused."""
-    import hashlib
-
     from igneous.graph import profile
 
     with SessionLocal() as s:
         doc = next(d for d in profile.documents(s) if d.title == "Resume 2026")
-        key = "profile-extract:v3:" + hashlib.sha256(doc.body_text.encode()).hexdigest()
+        key = profile.cache_key(doc.body_text)
         s.execute(text("INSERT INTO llm_cache (cache_key, response) VALUES (:k, CAST(:r AS jsonb))"),
                   {"k": key, "r": json.dumps({"is_about_owner": True, "person_name": "Me Myself"})})
         s.commit()
