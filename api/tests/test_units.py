@@ -233,6 +233,7 @@ def test_ask_retrieves_only_explicitly_approved_sources(monkeypatch):
     from igneous.rag.search import Filters
 
     captured = []
+    monkeypatch.setattr(qa.llm, "unavailable", lambda: None)  # a model is set up
     monkeypatch.setattr(qa, "apply", lambda _s, _q, f: f or Filters())
     monkeypatch.setattr(qa.llm, "allowed_sources", lambda: frozenset({"ai_chats"}))
     monkeypatch.setattr(qa, "hybrid", lambda _s, _q, f, **_kwargs: captured.append(f) or [])
@@ -250,6 +251,7 @@ def test_ask_with_nothing_opted_in_calls_no_model_and_searches_nothing(monkeypat
     monkeypatch.setattr(qa, "hybrid", forbidden)
     monkeypatch.setattr(qa.llm, "structured", forbidden)
     monkeypatch.setattr(qa, "apply", forbidden)  # constraint parsing may call the model too
+    monkeypatch.setattr(qa.llm, "unavailable", lambda: None)  # a model is set up, and nothing is opted in to it
     monkeypatch.setattr(qa.llm.settings, "llm_sources", "")
     out = qa.answer(object(), "What did I decide?")
     assert out["answerable"] is False and out["reason"] == "no_opted_in_sources"

@@ -7,7 +7,7 @@ import { InlineError, Skeleton } from "@/components/ui";
 import { api, ApiError, type AskResult, type Hit } from "@/lib/api";
 import { formatDay } from "@/lib/dates";
 import { useRequest } from "@/lib/hooks";
-import { useSourceLabel } from "@/lib/sources";
+import { useSourceLabel, useSourcesAnswer } from "@/lib/sources";
 
 // How a graph neighbour was reached from the hit it follows.
 const RELATION: Record<NonNullable<Hit["relation"]>, string> = {
@@ -55,8 +55,25 @@ function AskFailure({ error, onRetry }: { error: ApiError; onRetry: () => void }
   );
 }
 
+/** Why Ask can't answer anything yet, said before you ask (as Brief me says it): no hosted model is set up. */
+function NeedsModel({ noticeId }: { noticeId: string }) {
+  return (
+    <div id={noticeId} className="mt-5 rounded-md border border-line bg-panel p-4" role="status">
+      <div className="mb-1 text-xs font-medium text-muted">{NOT_ASKED.model_not_set_up.title}</div>
+      <p className="leading-relaxed text-soft">
+        Ask sends the passages it finds to a hosted model, which isn&apos;t set up. Search and the graph work without it.
+      </p>
+      <div className="mt-3 flex gap-4 text-sm font-medium">
+        <Link href="/settings#model" className="text-accent underline underline-offset-4">{NOT_ASKED.model_not_set_up.link}</Link>
+        <Link href="/search" className="text-accent underline underline-offset-4">Search instead</Link>
+      </div>
+    </div>
+  );
+}
+
 export default function AskPage() {
   const inputId = useId();
+  const noticeId = useId();
   const [q, setQ] = useState("");
   const [useGraph, setUseGraph] = useState(true);
   const [res, setRes] = useState<AskResult | null>(null);
@@ -66,9 +83,12 @@ export default function AskPage() {
   const request = useRef<AbortController | null>(null);
   const suggestions = useRequest("ask-suggestions", (signal) => api.askSuggestions(signal));
   const sourceLabel = useSourceLabel();
+  // GET /sources says whether a hosted model is set up: without one, Ask says so before you ask, as Brief me does.
+  const model = useSourcesAnswer()?.model;
+  const noModel = !!model && (!model.enabled || !model.configured);
 
   const run = async (question: string) => {
-    if (!question.trim()) return;
+    if (!question.trim() || noModel) return;
     request.current?.abort(); // a newer question replaces one still being answered
     const current = new AbortController();
     request.current = current;
@@ -98,12 +118,14 @@ export default function AskPage() {
 
   return (
     <>
+      {noModel && <NeedsModel noticeId={noticeId} />}
       <form onSubmit={(e) => { e.preventDefault(); void run(q); }} className="mt-5">
         <label htmlFor={inputId} className="text-sm font-medium text-ink">Your question</label>
         <div className="mt-1.5 flex gap-2">
           <input id={inputId} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ask a question about your records…"
-            className="min-w-0 flex-1 rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent" />
-          <button type="submit" className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg disabled:opacity-50" disabled={busy}>
+            disabled={noModel} aria-describedby={noModel ? noticeId : undefined}
+            className="min-w-0 flex-1 rounded-md border border-line bg-panel px-3 py-2 text-sm outline-none placeholder:text-muted focus:border-accent disabled:opacity-50" />
+          <button type="submit" className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-bg disabled:opacity-50" disabled={busy || noModel}>
             {busy ? "Thinking…" : "Ask"}
           </button>
         </div>
@@ -113,7 +135,7 @@ export default function AskPage() {
           <input type="checkbox" className="accent-[var(--accent)]" checked={useGraph} onChange={(e) => setUseGraph(e.target.checked)} />
           Follow the graph to replies and related messages, and rerank them (turn off to compare with plain search)
         </label>
-        {!res && !busy && starters.length > 0 && (
+        {!res && !busy && !noModel && starters.length > 0 && (
           <ul className="mt-2 space-y-1" aria-label="Questions to try">
             <li className="text-muted">Try one of these</li>
             {starters.map((ex) => (

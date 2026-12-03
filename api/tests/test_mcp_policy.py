@@ -293,6 +293,7 @@ def test_ask_answers_from_opted_in_records_and_cites_ids_to_follow(graph, monkey
 
     monkeypatch.setattr(settings, "reranker_enabled", False)
     monkeypatch.setattr(llm, "structured", answer)
+    monkeypatch.setattr(llm, "unavailable", lambda: None)  # the stub stands in for a model that is set up
     r = call("ask", question="What are the next steps for the Atlas demo?")
     assert r["answerable"] and r["citations"]
     for c in r["citations"]:

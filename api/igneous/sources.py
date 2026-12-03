@@ -27,6 +27,7 @@ from igneous.connectors import ai_chats, apple_notes, imessage, mac_contacts, ma
 from igneous.connectors.base import Connector, first_day_elsewhere
 from igneous.connectors.ical import EXPORT, FEED
 from igneous.parsers import MAX_DOCUMENT_BYTES
+from igneous.persona.formats import MAILBOX as PERSONA_MAILBOX
 
 Progress = Callable[..., None]  # progress(dict, force=False), as jobs.Progress
 
@@ -358,16 +359,34 @@ SOURCES: list[dict] = [
 ]
 # The persona's records are stored under the sources its exports come through (its Takeout calendar as gcal).
 PERSONA_STORED = ("email", "fs", *source_catalog.of_connector("takeout"), "gcal", "linkedin", "ai_chats", "vcard")
-# Records an entry stores under another source, as that source stores them (Takeout's calendar events and a calendar
-# feed's are Google Calendar's, connectors/ical.py): entry -> {source: the product its records name}. They count for
-# the entry, not for the source's own. Takeout's contacts are a contacts export's cards (vcard), the same record however
-# a card came, and count there.
-STORED_AS = {"takeout": {"gcal": EXPORT}, "calendar_feed": {"gcal": FEED}}
+
+
+@dataclass(frozen=True)
+class Marked:
+    """How the records an entry stores under another source's value are told apart from that source's own: by the
+    product their raw_meta names ('Calendar' for Takeout's calendar, connectors/ical.py), or by the mailbox their
+    external ids are under (a maildir's, `mailbox/path`)."""
+    product: str | None = None
+    mailbox: str | None = None
+
+    def sql(self, param: str) -> tuple[str, dict]:
+        """SQL on source_items for these records, with its parameter."""
+        if self.mailbox is not None:
+            return f"external_id LIKE :{param}", {param: f"{self.mailbox}/%"}
+        return f"raw_meta->>'product' = :{param}", {param: self.product}
+
+
+# Records an entry stores under another source's value, as that source stores them: Takeout's calendar events and a
+# calendar feed's are Google Calendar's (connectors/ical.py), and the persona's mailbox is read by the connector the
+# Enron demo mailbox's is (persona/load.py). entry -> {source value: how its records are told apart}. They count for
+# the entry that stored them, never for the source's own (`stored_by`). Takeout's contacts are a contacts export's
+# cards (vcard), the same record however a card came, and count there.
+STORED_AS = {"takeout": {"gcal": Marked(product=EXPORT)}, "calendar_feed": {"gcal": Marked(product=FEED)},
+             "persona": {"email": Marked(mailbox=PERSONA_MAILBOX)}}
 # The IGNEOUS_LLM_SOURCES ids that cover all of the persona.
 PERSONA_IDS = "email,fs,takeout,gcal,linkedin,ai_chats,vcard"
 BY_ID = {s["id"]: s for s in SOURCES}
 SYNCABLE = tuple(s["id"] for s in SOURCES if "build" in s)  # in page order
-IMPORT_TOOL = {"chatgpt", "gemini", "claude_ai"}  # raw_meta.tool values stored under source 'ai_chats'
 # The IGNEOUS_LLM_SOURCES id that covers an entry stored under another source's records, and what that id covers.
 MODEL_ID = {"chatgpt": "ai_chats", "claude_ai": "ai_chats", "calendar_feed": "gcal"}
 COVERS = {"ai_chats": "all AI chat history", "gcal": "every calendar's events: Google Calendar's and your feeds'"}
@@ -389,6 +408,56 @@ def labels() -> dict[str, str]:
     """What a record from each stored source value is called where it is shown (a search hit, the reader, a filter):
     its own label (source_catalog), or else the name of the entry on this page that writes it."""
     return {v.value: v.label or BY_ID[v.connector]["name"] for v in source_catalog.CATALOG}
+
+
+def _owner(value: str) -> str:
+    """The entry whose source value `value` is (source_catalog): what it stores under its own id."""
+    return source_catalog.BY_VALUE[value].connector if value in source_catalog.BY_VALUE else value
+
+
+def stored_by(s: Session) -> dict[str, dict[str, tuple[int, object]]]:
+    """Every stored record under the entry that stored it: {entry: {source value: (records, last updated)}}. A record
+    an entry stores under another source's value counts for that entry (STORED_AS), an AI chat export's for the entry
+    whose import stores it (EXPORT_ENTRY), and every other record for the entry its source value is. Each record
+    counts once, so the entries add up to the records stored."""
+    whens, params = [], {}
+    for i, (entry, stored) in enumerate(STORED_AS.items()):
+        for j, (value, marked) in enumerate(stored.items()):
+            condition, marker = marked.sql(f"marker_{i}_{j}")
+            whens.append(f"WHEN source = :value_{i}_{j} AND {condition} THEN :entry_{i}_{j}")
+            params.update(marker, **{f"value_{i}_{j}": value, f"entry_{i}_{j}": entry})
+    out: dict[str, dict[str, tuple[int, object]]] = {}
+    for entry, value, tool, n, at in s.execute(text(f"""
+            SELECT CASE {' '.join(whens)} END, source, CASE WHEN source = 'ai_chats' THEN raw_meta->>'tool' END,
+                   count(*), max(updated_at)
+            FROM source_items GROUP BY 1, 2, 3"""), params):
+        entry = entry or EXPORT_ENTRY.get(tool) or _owner(value)
+        held, last = out.setdefault(entry, {}).get(value, (0, None))
+        out[entry][value] = (held + n, max((t for t in (last, at) if t), default=None))
+    return out
+
+
+def _counted(sid: str, items: dict[str, int], under_id: dict[str, int], persona_database: bool) -> str | None:
+    """How an entry's count is made, when it isn't the plain count of what is stored under its id: which entries
+    stored records under its id, and count them; and, for the persona, where the records it brought count."""
+    said = [f"{BY_ID[other]['name']} stored {n:,} {'record' if n == 1 else 'records'} under its id and counts them."
+            for other, n in sorted(under_id.items(), key=lambda kv: (-kv[1], kv[0]))]
+    if sid == "persona" and persona_database and items.get(sid):
+        rest = sorted(((src["name"], items[src["id"]]) for src in SOURCES if src["id"] != sid and items.get(src["id"])),
+                      key=lambda kv: -kv[1])
+        said.append(f"Its mailbox's {items[sid]:,} records count here"
+                    + (f"; the other {sum(n for _, n in rest):,} count under the sources they came through: "
+                       + ", ".join(f"{name} {n:,}" for name, n in rest) if rest else "") + ".")
+    return " ".join(said) or None
+
+
+def _covering(model: dict) -> str:
+    """The model line of an entry that holds nothing here, about the records others stored under its id."""
+    if model["allowed"] == "yes":
+        return f"Opted in: a hosted model may read them (IGNEOUS_LLM_SOURCES lists {model['id']})."
+    if model["allowed"] == "partly":
+        return f"Partly opted in: IGNEOUS_LLM_SOURCES lists some of them. Add {model['id']} to opt in all of them."
+    return f"Never sent to a hosted model. To allow it, add {model['id']} to IGNEOUS_LLM_SOURCES, then restart the API."
 
 
 def model_use(sid: str, allowed: frozenset[str]) -> dict:
@@ -491,27 +560,18 @@ def fs_roots() -> list[Path]:
 def describe(s: Session) -> list[dict]:
     from igneous import jobs, llm
     from igneous.connectors import secrets
-    from igneous.persona import formats as persona_formats
     from igneous.persona import load as persona
 
-    counts = dict(s.execute(text("SELECT source, count(*) FROM source_items GROUP BY 1")).all())
-    # The persona's mailbox is read by the same connector as the Enron demo's: it counts as the persona's, not Enron's.
-    persona_mail = s.execute(text("SELECT count(*) FROM source_items WHERE source = 'email' AND external_id LIKE :p"),
-                             {"p": f"{persona_formats.MAILBOX}/%"}).scalar()
-    export_counts = dict(s.execute(text("""
-        SELECT raw_meta->>'tool', count(*) FROM source_items WHERE source = 'ai_chats' GROUP BY 1""")).all())
-    latest_item = dict(s.execute(text("SELECT source, max(updated_at) FROM source_items GROUP BY 1")).all())
-    latest_export = dict(s.execute(text("""
-        SELECT raw_meta->>'tool', max(updated_at) FROM source_items WHERE source = 'ai_chats' GROUP BY 1""")).all())
-    # Records an entry stores under another source (STORED_AS) count for that entry, not for the source's own.
-    by_product = {(r.source, r.product): r for r in s.execute(text("""
-        SELECT source, raw_meta->>'product' AS product, count(*) AS n, max(updated_at) AS at FROM source_items
-        WHERE source = ANY(:s) GROUP BY 1, 2
-    """), {"s": sorted({value for stored in STORED_AS.values() for value in stored})})}
-    stored_by = {sid: [r for value, product in stored.items() if (r := by_product.get((value, product)))]
-                 for sid, stored in STORED_AS.items()}
-    others = {value: sum(r.n for stored in stored_by.values() for r in stored if r.source == value)
-              for stored in STORED_AS.values() for value in stored}
+    # Every record counts once, for the entry that stored it (`stored_by`); records others stored under an entry's
+    # id are said beside its count (`counted`).
+    held = stored_by(s)
+    items = {entry: sum(n for n, _at in by_value.values()) for entry, by_value in held.items()}
+    newest = {entry: max((at for _n, at in by_value.values() if at), default=None) for entry, by_value in held.items()}
+    under_id: dict[str, dict[str, int]] = {}
+    for entry, by_value in held.items():
+        for value, (n, _at) in by_value.items():
+            if (owner := _owner(value)) != entry:
+                under_id.setdefault(owner, {})[entry] = under_id.get(owner, {}).get(entry, 0) + n
     states: dict[str, list[tuple[str, object]]] = {}
     for connector, account, updated in s.execute(text("SELECT connector, account, updated_at FROM sync_state")):
         states.setdefault(connector, []).append((account, updated))
@@ -519,7 +579,6 @@ def describe(s: Session) -> list[dict]:
     persona_database = persona.is_persona_database(s)
     google_accounts = secrets.accounts(s, "google")
     connected = {src["id"]: secrets.accounts(s, src["provider"]) for src in SOURCES if "provider" in src}
-    ai_local = sum(n for tool, n in export_counts.items() if tool not in IMPORT_TOOL)
     allowed = llm.allowed_sources()
 
     out = []
@@ -527,25 +586,7 @@ def describe(s: Session) -> list[dict]:
         sid, kind = src["id"], src["kind"]
         row = {k: src[k] for k in ("id", "kind", "name", "group", "reads", "steps")}
         row["cli"] = src.get("cli")
-        if sid == "takeout":
-            count = (sum(n for src_, n in counts.items() if src_.startswith("takeout_")) + export_counts.get("gemini", 0)
-                     + sum(r.n for r in stored_by[sid]))
-        elif sid in stored_by:
-            count = sum(r.n for r in stored_by[sid])
-        elif sid in others:
-            count = counts.get(sid, 0) - others[sid]
-        elif kind == "import" and sid in source_catalog.BY_VALUE:  # stored under its own name: linkedin, vcard
-            count = counts.get(sid, 0)
-        elif kind == "import":
-            count = export_counts.get(sid, 0)
-        elif sid == "ai_chats":
-            count = ai_local
-        elif sid == "persona":  # a persona database holds nothing else (persona/load.py)
-            count = sum(counts.values()) if persona_mail else 0
-        elif sid == "email":
-            count = counts.get(sid, 0) - persona_mail
-        else:
-            count = counts.get(sid, 0)
+        count = items.get(sid, 0)
         last = max((u for _, u in states.get(sid, [])), default=None)
         if sid == "persona":
             last = max((u for connector, label in persona.ACCOUNTS for a, u in states.get(connector, []) if a == label),
@@ -553,12 +594,7 @@ def describe(s: Session) -> list[dict]:
         elif sid == "email":
             last = max((u for a, u in states.get(sid, []) if a != dict(persona.ACCOUNTS)["email"]), default=None)
         if kind == "import":  # imports have no sync checkpoint: last import = newest item they wrote
-            if sid == "takeout":
-                stamps = ([t for k, t in latest_item.items() if k.startswith("takeout_")] + [latest_export.get("gemini")]
-                          + [r.at for r in stored_by[sid]])
-            else:
-                stamps = [latest_item.get(sid) if sid in source_catalog.BY_VALUE else latest_export.get(sid)]
-            last = max((t for t in stamps if t), default=None)
+            last = newest.get(sid)
         ok, message = check_requirements(sid) if kind in ("google", "local") else (True, None)
         accounts = []
         if kind == "google":
@@ -587,11 +623,17 @@ def describe(s: Session) -> list[dict]:
         elif job and job["status"] == "failed" and kind in ("google", "local", "remote") and not why \
                 and (kind != "google" or google_accounts):
             status, message = "needs_attention", job["error"]
+        model = model_use(sid, allowed)
+        if why and not count:
+            # This database takes nothing from it and it holds nothing here: its model line speaks only of what other
+            # entries stored under its id, if anything.
+            model["note"] = _covering(model) if under_id.get(sid) else ""
         row.update(status=status, message=message, items=count, last_sync=last, accounts=accounts,
+                   counted=_counted(sid, items, under_id.get(sid, {}), persona_database),
                    requirements_ok=ok, refused=why is not None,
                    can_sync=sid in SYNCABLE and ok and not why and (kind != "google" or bool(google_accounts))
                    and (sid not in connected or bool(connected[sid])),
-                   job=job_view(job) if job else None, model=model_use(sid, allowed))
+                   job=job_view(job) if job else None, model=model)
         out.append(row)
     return out
 

@@ -307,6 +307,7 @@ def test_question_filters_send_the_question_alone_to_the_cheap_model_once(graph,
 def _record_prompts(monkeypatch, sources: str) -> Recorder:
     rec = Recorder()
     monkeypatch.setattr(llm, "chat", rec)
+    monkeypatch.setattr(llm, "unavailable", lambda: None)  # the recorder stands in for a model that is set up
     monkeypatch.setattr(llm.settings, "llm_enabled", True)
     monkeypatch.setattr(llm.settings, "llm_sources", sources)
     monkeypatch.setattr(llm.settings, "local_sources_model_enabled", False)
