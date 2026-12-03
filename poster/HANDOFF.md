@@ -4,7 +4,8 @@ For the teammate (or their coding agent) who finishes and prints the poster. Rea
 order.
 
 **Where you are.** This folder is `poster/` on the `handoff` branch of https://github.com/jasonli2446/igneous. The rest
-of the branch is the repo's `main` as of this handoff (597dd3f). Clone the repo, `git checkout handoff`. Paths below
+of the branch is the repo's `main` as of this handoff: 597dd3f, which is f95c2d2 since its commits were re-authored
+on December 3 (the files are identical). Clone the repo, `git checkout handoff`. Paths below
 are relative to `poster/`; the repo checkout is `..`.
 
 - **The poster:** `build/out/poster.pdf`, 60 × 40 in landscape (SA&L's 40 × 60 sheet, turned), vector, every font
