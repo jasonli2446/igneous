@@ -232,14 +232,17 @@ def drawn(src: int, dst: int, edge_type: str, weight: float = 1, provenance: tup
 
 
 def edge_view(row: dict, evidence: list[dict]) -> dict:
-    """One edge as the Why view shows it: where it came from (`origin`, `stated`, and `how` in plain words), the
-    verifier's verdict, reason and confidence when it has judged it, and the items it was derived from."""
+    """One edge as the Why view shows it: where it came from (`origin`, `stated`, and `how` in plain words), its
+    verdict, reason and confidence once it is checked, who checked it (`checked_by`: 'evidence' for its own records,
+    'model' for the AI checker, 'user' for you), and the items it was derived from."""
     p = row.get("props") or {}
     o, stated = origin(row["extractor"])
     return {"id": row["id"], "type": row["type"], "extractor": row["extractor"], "origin": o, "stated": stated,
             "how": _how(row["extractor"], p.get("verdict")),
             "src": row["src"], "dst": row["dst"], "src_name": row.get("src_name"), "dst_name": row.get("dst_name"),
             "verdict": p.get("verdict"), "reason": p.get("reason"),
+            # Who gave the verdict: its own records (a group chat that lists them), the AI checker, or you.
+            "checked_by": p.get("verified_by") if p.get("verdict") else None,
             # What the rule that made it saw ("62% of its conversations involve university.edu"), for unjudged links.
             "why": p["why"] if isinstance(p.get("why"), str) else "; ".join(p.get("why") or []) or None,
             "confidence": p.get("confidence", row.get("confidence")), "evidence": evidence}

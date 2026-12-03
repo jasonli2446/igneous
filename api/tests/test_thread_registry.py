@@ -46,9 +46,55 @@ def test_the_people_on_a_threads_shared_files_took_part_but_not_someone_who_may_
     spec = drive_file("spec", [("rafael@x.test", "commenter"), ("dana@x.test", "modified"), ("ana@x.test", "reader"),
                                ("me", "writer"), ("alerts@x.test", "writer")])
     notes = drive_file("notes", [("rafael@x.test", "owner"), ("hannah@x.test", "shared")])
-    assert threads._participants(db, [spec, notes]) == {
-        rafael: "owns its shared files", dana: "edits its shared files", hannah: "shared its files with you"}
+    assert threads._participants(db, [spec, notes]) == {  # each cites the files it is on, newest first
+        rafael: ("owns its shared files", [notes, spec]), dana: ("edits its shared files", [spec]),
+        hannah: ("shared its files with you", [notes])}
     assert ana not in threads._participants(db, [spec])
+
+
+@pytest.mark.usefixtures("life")
+def test_a_trips_travellers_cite_the_days_of_its_group_chat_they_wrote_in(db):
+    """Who went on a trip comes from its group chat, so each traveller's link cites that chat's days, the ones they
+    wrote in, and is settled by them without a model."""
+    pipeline.run(db)
+    rows = db.execute(text("""
+        SELECT p.name, e.props->>'why', array_agg(DISTINCT si.source), bool_and(si.title LIKE 'Road crew%'),
+               (SELECT ev.props->>'verified_by' FROM edges ev WHERE ev.id = e.id)
+        FROM edges e JOIN nodes p ON p.id = e.src JOIN nodes t ON t.id = e.dst
+        JOIN edge_evidence x ON x.edge_id = e.id JOIN source_items si ON si.id = x.source_item_id
+        WHERE t.name = 'Portland trip' AND e.type = 'INVOLVED_IN'
+        GROUP BY p.name, e.id, e.props->>'why' ORDER BY p.name""")).all()
+    assert [r[0] for r in rows] == ["Ana Ames", "Bo Berg"]
+    assert all(why.startswith("in the group chat where it was planned") and sources == ["imessage"] and chat_only
+               and checked == "evidence" for _name, why, sources, chat_only, checked in rows)
+
+
+@pytest.mark.usefixtures("life")
+def test_an_agent_reads_who_settled_a_travellers_link_and_what_each_of_a_trips_conversations_is(db):
+    """Through the MCP tools: a traveller's link is settled by its own records (the trip's group chat), which it cites;
+    the trip's sources are those of its records, mail and chat among them; each conversation is named for what it
+    is."""
+    import asyncio
+    import json
+
+    from igneous import mcp_server
+
+    def call(tool: str, **args) -> dict:
+        result = asyncio.run(mcp_server.server.call_tool(tool, args))
+        assert not result.is_error, result.content[0].text
+        return json.loads(result.content[0].text)
+
+    pipeline.run(db)
+    trip = project(db, "Portland trip")
+    ana = db.execute(text("SELECT id FROM nodes WHERE key = 'ana@pals.test'")).scalar_one()
+    (link,) = [x for x in call("why_connected", a=ana, b=trip)["direct_links"] if x["type"] == "INVOLVED_IN"]
+    assert (link["checked"], link["checked_by"]) == ("keep", "its own records")
+    assert link["reason"].startswith("in the group chat where it was planned")
+    assert link["evidence"] and {r["source"] for r in link["evidence"]} == {"imessage"}
+    opened = call("open_node", node_id=trip)
+    assert {"gmail", "imessage", "gcal", "drive"} <= set(opened["activity"]["sources"])
+    kinds = {n["name"]: n["type"] for n in opened["contains"] if n["category"] == "Groups"}
+    assert kinds.get("Road crew") == "Group chat" and kinds.get("Portland hotel options") == "Email thread"
 
 
 @pytest.mark.usefixtures("trips")
