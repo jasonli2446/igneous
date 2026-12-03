@@ -1,6 +1,6 @@
 """The eval's tooling: gold keys resolve on any build, an abstention never counts as a gold citation, the
-committed answers reproduce the published numbers, ER pairs are judged by the resolver's real decision, and a gold
-thread with only short terms matches nothing."""
+committed answers reproduce the published numbers, the A/B grades count for the config that wrote the answer, ER pairs
+are judged by the resolver's real decision, and a gold thread with only short terms matches nothing."""
 import csv
 import json
 from pathlib import Path
@@ -16,9 +16,11 @@ def tools(monkeypatch):
     monkeypatch.syspath_prepend(str(EVAL))
     import er_labels
     import gold
+    import grade_ab
     import run_eval
     import threads_eval
-    return type("Tools", (), {"gold": gold, "run_eval": run_eval, "er_labels": er_labels, "threads": threads_eval})
+    return type("Tools", (), {"gold": gold, "run_eval": run_eval, "er_labels": er_labels, "threads": threads_eval,
+                              "ab": grade_ab})
 
 
 def _item(s, external_id, fingerprint) -> int:
@@ -58,13 +60,34 @@ def test_an_abstention_never_counts_as_a_gold_citation(tools):
 
 
 def test_the_committed_answers_reproduce_the_published_numbers(tools):
-    rows = [json.loads(line) for line in (EVAL / "results" / "2026-10-18-answers.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (EVAL / "results" / "2026-12-03-answers.jsonl").read_text().splitlines()]
     report = tools.run_eval.qa_metrics(tools.gold.load(), rows)
-    published = json.loads((EVAL / "results" / "2026-10-18.json").read_text())
-    for config in ("full", "baseline"):
+    published = json.loads((EVAL / "results" / "2026-12-03.json").read_text())
+    for config in ("full", "graph", "baseline"):
         for metric, value in report[config].items():
             assert published[config][metric] == value, (config, metric)
-    assert (report["full"]["cited_gold"], report["baseline"]["cited_gold"]) == (0.871, 0.743)
+    assert [report[c]["cited_gold"] for c in ("full", "graph", "baseline")] == [0.857, 0.786, 0.743]
+
+
+def test_ab_grades_count_for_the_config_that_wrote_the_answer(tools):
+    verdicts = [
+        {"pair": "full:baseline", "id": "q1", "kind": "single", "shown_first": "full", "better": "full",
+         "identical": False},
+        {"pair": "full:baseline", "id": "q2", "kind": "multihop-hard", "shown_first": "baseline", "better": "full",
+         "identical": False},
+        {"pair": "full:baseline", "id": "q3", "kind": "unanswerable", "shown_first": "full", "better": "tie",
+         "identical": True},
+        {"pair": "full:baseline", "id": "q4", "kind": "single", "shown_first": "full", "better": None,
+         "identical": False},  # the grader's call failed
+    ]
+    tally = tools.ab.tally(verdicts)["full:baseline"]
+    assert tally["all"] == {"full_better": 2, "baseline_better": 0, "tie": 1, "questions": 3, "sign_test_p": 0.5,
+                            "shown_first_better": 1, "errors": 1}
+    assert tally["multihop-hard"]["full_better"] == 1 and tally["unanswerable"]["tie"] == 1
+    assert tools.ab.sign_test(9, 1) == pytest.approx(22 / 1024) and tools.ab.sign_test(0, 0) == 1.0
+    order = [tools.ab.shown_first(0, "full", "baseline", f"q{i:03d}") for i in range(1, 83)]
+    assert order == [tools.ab.shown_first(0, "full", "baseline", f"q{i:03d}") for i in range(1, 83)]
+    assert 25 < order.count("full") < 57  # a coin flip per question, the same on every run
 
 
 def _person(s, key, name) -> int:

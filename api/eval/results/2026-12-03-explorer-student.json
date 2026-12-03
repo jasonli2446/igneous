@@ -1,0 +1,1284 @@
+{
+  "date": "2026-12-03",
+  "commit": "1e8662be45ee68e9a4553c70ecdbe22638ccc8be",
+  "uncommitted_changes": true,
+  "database": "igneous_persona_poster_eval",
+  "web": "http://localhost:3027",
+  "seed": null,
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "browser": "Chromium 157.0.8103.78 headless",
+  "cpus": 4,
+  "runs": [
+    {
+      "run": 1,
+      "load_before": [
+        1.08,
+        1.68,
+        1.89
+      ],
+      "load_after": [
+        2.08,
+        1.88,
+        1.92
+      ],
+      "waited_s": 0,
+      "load_settled": true,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "first_view_ms": 763,
+      "opening": {
+        "nodes": 20,
+        "links": 33,
+        "rest": {
+          "fps": 59.4,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 16.7,
+          "frames": 298
+        },
+        "turning": {
+          "fps": 58,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 16.8,
+          "frames": 292
+        },
+        "draw": {
+          "draws": 155,
+          "draw_ms_p50": 12.5,
+          "draw_ms_p95": 29.7
+        }
+      },
+      "largest": {
+        "nodes": 84,
+        "links": 166,
+        "rest": {
+          "fps": 31.8,
+          "frame_ms_p50": 33.3,
+          "frame_ms_p95": 49.9,
+          "frames": 160
+        },
+        "turning": {
+          "fps": 35.8,
+          "frame_ms_p50": 33.3,
+          "frame_ms_p95": 33.4,
+          "frames": 180
+        },
+        "draw": {
+          "draws": 132,
+          "draw_ms_p50": 17.6,
+          "draw_ms_p95": 24.9
+        }
+      },
+      "expansion_ms": {
+        "clicks": 19,
+        "timed": 19,
+        "p50": 415,
+        "p95": 531,
+        "max": 607
+      },
+      "api_ms": {
+        "p50": 307,
+        "p95": 376
+      },
+      "misses": 0,
+      "via_handler": 1,
+      "clicks": [
+        {
+          "id": 3872,
+          "name": "Northwind Robotics",
+          "type": "Organization",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            3872
+          ],
+          "ms": 481,
+          "api_ms": 376,
+          "status": 200,
+          "new_nodes": 8,
+          "new_links": 13,
+          "layout_ms": 7079,
+          "layout_fps": 45.5
+        },
+        {
+          "id": 3858,
+          "name": "Lakeshore University",
+          "type": "Organization",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            3858
+          ],
+          "ms": 364,
+          "api_ms": 248,
+          "status": 200,
+          "new_nodes": 8,
+          "new_links": 8,
+          "layout_ms": 5908,
+          "layout_fps": 54.7
+        },
+        {
+          "id": 69,
+          "name": "Dana Kimura",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            69
+          ],
+          "ms": 382,
+          "api_ms": 307,
+          "status": 200,
+          "new_nodes": 7,
+          "new_links": 11,
+          "layout_ms": 5877,
+          "layout_fps": 55
+        },
+        {
+          "id": 95,
+          "name": "Rafael Ortiz",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            95
+          ],
+          "ms": 397,
+          "api_ms": 317,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 13,
+          "layout_ms": 7005,
+          "layout_fps": 45.4
+        },
+        {
+          "id": 2822,
+          "name": "Northwind software",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2822
+          ],
+          "ms": 383,
+          "api_ms": 247,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 4,
+          "layout_ms": 7799,
+          "layout_fps": 40.3
+        },
+        {
+          "id": 2622,
+          "name": "Lakeshore climbing",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2622
+          ],
+          "ms": 420,
+          "api_ms": 294,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 3,
+          "layout_ms": 5737,
+          "layout_fps": 56.1
+        },
+        {
+          "id": 500,
+          "name": "Theo Marsh",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            500
+          ],
+          "ms": 385,
+          "api_ms": 247,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 5,
+          "layout_ms": 5875,
+          "layout_fps": 55
+        },
+        {
+          "id": 4082,
+          "name": "Iceland \u00b7 Mar-Jun 2026",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4082
+          ],
+          "ms": 356,
+          "api_ms": 254,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 9,
+          "layout_ms": 5938,
+          "layout_fps": 54.1
+        },
+        {
+          "id": 2696,
+          "name": "Lakeshore CS '26",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2696
+          ],
+          "ms": 377,
+          "api_ms": 317,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 7,
+          "layout_ms": 6758,
+          "layout_fps": 47.8
+        },
+        {
+          "id": 239,
+          "name": "Sofia Lindgren",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            239
+          ],
+          "ms": 385,
+          "api_ms": 262,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 8,
+          "layout_ms": 6583,
+          "layout_fps": 49.2
+        },
+        {
+          "id": 4067,
+          "name": "Tidepool",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4067
+          ],
+          "ms": 392,
+          "api_ms": 261,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 10,
+          "layout_ms": 6129,
+          "layout_fps": 52.2
+        },
+        {
+          "id": 4072,
+          "name": "CS 481 \u00b7 Jan-May 2026",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4072
+          ],
+          "ms": 607,
+          "api_ms": 468,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 9,
+          "layout_ms": 7718,
+          "layout_fps": 39.9
+        },
+        {
+          "id": 2599,
+          "name": "Iceland ring road 2026",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2599
+          ],
+          "ms": 415,
+          "api_ms": 262,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 2,
+          "layout_ms": 6696,
+          "layout_fps": 47.5
+        },
+        {
+          "id": 2790,
+          "name": "Harborline capstone",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2790
+          ],
+          "ms": 442,
+          "api_ms": 143,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 3,
+          "layout_ms": 6414,
+          "layout_fps": 49.7
+        },
+        {
+          "id": 233,
+          "name": "Priya Raman",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            233
+          ],
+          "ms": 416,
+          "api_ms": 339,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 13,
+          "layout_ms": 7261,
+          "layout_fps": 43.4
+        },
+        {
+          "id": 15,
+          "name": "Elena Castellanos",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            15
+          ],
+          "ms": 430,
+          "api_ms": 318,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 4,
+          "layout_ms": 6221,
+          "layout_fps": 49.7
+        },
+        {
+          "id": 398,
+          "name": "Alex Chen",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            398
+          ],
+          "ms": 475,
+          "api_ms": 326,
+          "status": 200,
+          "new_nodes": 1,
+          "new_links": 3,
+          "layout_ms": 8862,
+          "layout_fps": 35.2
+        },
+        {
+          "id": 538,
+          "name": "Jordan Pike",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            538
+          ],
+          "ms": 531,
+          "api_ms": 344,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 5,
+          "layout_ms": 7465,
+          "layout_fps": 41.3
+        },
+        {
+          "id": 153,
+          "name": "Owen Brandt",
+          "type": "Person",
+          "via": "handler",
+          "hovered": false,
+          "hit": true,
+          "asked_for": [
+            153
+          ],
+          "ms": 416,
+          "api_ms": 366,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 3,
+          "layout_ms": 9192,
+          "layout_fps": 33.2
+        }
+      ],
+      "problems": []
+    },
+    {
+      "run": 2,
+      "load_before": [
+        1.44,
+        1.74,
+        1.87
+      ],
+      "load_after": [
+        1.98,
+        1.96,
+        1.94
+      ],
+      "waited_s": 45,
+      "load_settled": true,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "first_view_ms": 730,
+      "opening": {
+        "nodes": 20,
+        "links": 33,
+        "rest": {
+          "fps": 59.6,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 16.8,
+          "frames": 299
+        },
+        "turning": {
+          "fps": 59.6,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 16.8,
+          "frames": 299
+        },
+        "draw": {
+          "draws": 178,
+          "draw_ms_p50": 11.3,
+          "draw_ms_p95": 15.9
+        }
+      },
+      "largest": {
+        "nodes": 84,
+        "links": 166,
+        "rest": {
+          "fps": 35.4,
+          "frame_ms_p50": 33.3,
+          "frame_ms_p95": 33.4,
+          "frames": 178
+        },
+        "turning": {
+          "fps": 32.7,
+          "frame_ms_p50": 33.3,
+          "frame_ms_p95": 33.4,
+          "frames": 164
+        },
+        "draw": {
+          "draws": 118,
+          "draw_ms_p50": 20.3,
+          "draw_ms_p95": 27.3
+        }
+      },
+      "expansion_ms": {
+        "clicks": 19,
+        "timed": 19,
+        "p50": 415,
+        "p95": 501,
+        "max": 536
+      },
+      "api_ms": {
+        "p50": 287,
+        "p95": 348
+      },
+      "misses": 0,
+      "via_handler": 0,
+      "clicks": [
+        {
+          "id": 3872,
+          "name": "Northwind Robotics",
+          "type": "Organization",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            3872
+          ],
+          "ms": 413,
+          "api_ms": 319,
+          "status": 200,
+          "new_nodes": 8,
+          "new_links": 13,
+          "layout_ms": 6705,
+          "layout_fps": 47.6
+        },
+        {
+          "id": 3858,
+          "name": "Lakeshore University",
+          "type": "Organization",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            3858
+          ],
+          "ms": 363,
+          "api_ms": 248,
+          "status": 200,
+          "new_nodes": 8,
+          "new_links": 8,
+          "layout_ms": 5751,
+          "layout_fps": 56.2
+        },
+        {
+          "id": 69,
+          "name": "Dana Kimura",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            69
+          ],
+          "ms": 370,
+          "api_ms": 311,
+          "status": 200,
+          "new_nodes": 7,
+          "new_links": 11,
+          "layout_ms": 6140,
+          "layout_fps": 52.6
+        },
+        {
+          "id": 95,
+          "name": "Rafael Ortiz",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            95
+          ],
+          "ms": 483,
+          "api_ms": 320,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 13,
+          "layout_ms": 7746,
+          "layout_fps": 41.1
+        },
+        {
+          "id": 2822,
+          "name": "Northwind software",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2822
+          ],
+          "ms": 368,
+          "api_ms": 250,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 4,
+          "layout_ms": 8318,
+          "layout_fps": 37.3
+        },
+        {
+          "id": 2622,
+          "name": "Lakeshore climbing",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2622
+          ],
+          "ms": 408,
+          "api_ms": 115,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 3,
+          "layout_ms": 6253,
+          "layout_fps": 51.5
+        },
+        {
+          "id": 500,
+          "name": "Theo Marsh",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            500
+          ],
+          "ms": 469,
+          "api_ms": 287,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 5,
+          "layout_ms": 5976,
+          "layout_fps": 54
+        },
+        {
+          "id": 4082,
+          "name": "Iceland \u00b7 Mar-Jun 2026",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4082
+          ],
+          "ms": 342,
+          "api_ms": 231,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 9,
+          "layout_ms": 6035,
+          "layout_fps": 53
+        },
+        {
+          "id": 2696,
+          "name": "Lakeshore CS '26",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2696
+          ],
+          "ms": 415,
+          "api_ms": 330,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 7,
+          "layout_ms": 6352,
+          "layout_fps": 50.9
+        },
+        {
+          "id": 239,
+          "name": "Sofia Lindgren",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            239
+          ],
+          "ms": 410,
+          "api_ms": 269,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 8,
+          "layout_ms": 7214,
+          "layout_fps": 44.2
+        },
+        {
+          "id": 4067,
+          "name": "Tidepool",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4067
+          ],
+          "ms": 536,
+          "api_ms": 348,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 10,
+          "layout_ms": 7262,
+          "layout_fps": 43.7
+        },
+        {
+          "id": 4072,
+          "name": "CS 481 \u00b7 Jan-May 2026",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4072
+          ],
+          "ms": 406,
+          "api_ms": 269,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 9,
+          "layout_ms": 6636,
+          "layout_fps": 47
+        },
+        {
+          "id": 2599,
+          "name": "Iceland ring road 2026",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2599
+          ],
+          "ms": 401,
+          "api_ms": 251,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 2,
+          "layout_ms": 7261,
+          "layout_fps": 43.2
+        },
+        {
+          "id": 2790,
+          "name": "Harborline capstone",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2790
+          ],
+          "ms": 435,
+          "api_ms": 139,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 3,
+          "layout_ms": 6699,
+          "layout_fps": 47.8
+        },
+        {
+          "id": 233,
+          "name": "Priya Raman",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            233
+          ],
+          "ms": 420,
+          "api_ms": 345,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 13,
+          "layout_ms": 7705,
+          "layout_fps": 40.8
+        },
+        {
+          "id": 15,
+          "name": "Elena Castellanos",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            15
+          ],
+          "ms": 474,
+          "api_ms": 283,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 4,
+          "layout_ms": 6222,
+          "layout_fps": 50.8
+        },
+        {
+          "id": 398,
+          "name": "Alex Chen",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            398
+          ],
+          "ms": 480,
+          "api_ms": 312,
+          "status": 200,
+          "new_nodes": 1,
+          "new_links": 3,
+          "layout_ms": 9104,
+          "layout_fps": 33.5
+        },
+        {
+          "id": 538,
+          "name": "Jordan Pike",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            538
+          ],
+          "ms": 501,
+          "api_ms": 326,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 5,
+          "layout_ms": 8580,
+          "layout_fps": 36.2
+        },
+        {
+          "id": 153,
+          "name": "Owen Brandt",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            153
+          ],
+          "ms": 466,
+          "api_ms": 393,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 3,
+          "layout_ms": 8796,
+          "layout_fps": 34.8
+        }
+      ],
+      "problems": []
+    },
+    {
+      "run": 3,
+      "load_before": [
+        1.2,
+        1.77,
+        1.88
+      ],
+      "load_after": [
+        1.91,
+        1.83,
+        1.87
+      ],
+      "waited_s": 30,
+      "load_settled": true,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "first_view_ms": 731,
+      "opening": {
+        "nodes": 20,
+        "links": 33,
+        "rest": {
+          "fps": 59.2,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 16.8,
+          "frames": 297
+        },
+        "turning": {
+          "fps": 59.6,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 16.7,
+          "frames": 299
+        },
+        "draw": {
+          "draws": 178,
+          "draw_ms_p50": 11.2,
+          "draw_ms_p95": 16.9
+        }
+      },
+      "largest": {
+        "nodes": 84,
+        "links": 166,
+        "rest": {
+          "fps": 33.8,
+          "frame_ms_p50": 33.3,
+          "frame_ms_p95": 33.4,
+          "frames": 170
+        },
+        "turning": {
+          "fps": 31.2,
+          "frame_ms_p50": 33.3,
+          "frame_ms_p95": 50,
+          "frames": 157
+        },
+        "draw": {
+          "draws": 114,
+          "draw_ms_p50": 21.1,
+          "draw_ms_p95": 27.6
+        }
+      },
+      "expansion_ms": {
+        "clicks": 19,
+        "timed": 19,
+        "p50": 444,
+        "p95": 572,
+        "max": 573
+      },
+      "api_ms": {
+        "p50": 318,
+        "p95": 392
+      },
+      "misses": 0,
+      "via_handler": 0,
+      "clicks": [
+        {
+          "id": 3872,
+          "name": "Northwind Robotics",
+          "type": "Organization",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            3872
+          ],
+          "ms": 413,
+          "api_ms": 341,
+          "status": 200,
+          "new_nodes": 8,
+          "new_links": 13,
+          "layout_ms": 7219,
+          "layout_fps": 44.6
+        },
+        {
+          "id": 3858,
+          "name": "Lakeshore University",
+          "type": "Organization",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            3858
+          ],
+          "ms": 422,
+          "api_ms": 284,
+          "status": 200,
+          "new_nodes": 8,
+          "new_links": 8,
+          "layout_ms": 5812,
+          "layout_fps": 55.7
+        },
+        {
+          "id": 69,
+          "name": "Dana Kimura",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            69
+          ],
+          "ms": 447,
+          "api_ms": 353,
+          "status": 200,
+          "new_nodes": 7,
+          "new_links": 11,
+          "layout_ms": 6042,
+          "layout_fps": 53.5
+        },
+        {
+          "id": 95,
+          "name": "Rafael Ortiz",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            95
+          ],
+          "ms": 444,
+          "api_ms": 354,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 13,
+          "layout_ms": 7476,
+          "layout_fps": 42.3
+        },
+        {
+          "id": 2822,
+          "name": "Northwind software",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2822
+          ],
+          "ms": 351,
+          "api_ms": 235,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 4,
+          "layout_ms": 8562,
+          "layout_fps": 36.6
+        },
+        {
+          "id": 2622,
+          "name": "Lakeshore climbing",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2622
+          ],
+          "ms": 433,
+          "api_ms": 299,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 3,
+          "layout_ms": 6398,
+          "layout_fps": 50.5
+        },
+        {
+          "id": 500,
+          "name": "Theo Marsh",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            500
+          ],
+          "ms": 381,
+          "api_ms": 251,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 5,
+          "layout_ms": 6351,
+          "layout_fps": 50.5
+        },
+        {
+          "id": 4082,
+          "name": "Iceland \u00b7 Mar-Jun 2026",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4082
+          ],
+          "ms": 416,
+          "api_ms": 272,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 9,
+          "layout_ms": 6396,
+          "layout_fps": 49.4
+        },
+        {
+          "id": 2696,
+          "name": "Lakeshore CS '26",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2696
+          ],
+          "ms": 429,
+          "api_ms": 362,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 7,
+          "layout_ms": 6761,
+          "layout_fps": 47.6
+        },
+        {
+          "id": 239,
+          "name": "Sofia Lindgren",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            239
+          ],
+          "ms": 440,
+          "api_ms": 291,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 8,
+          "layout_ms": 6751,
+          "layout_fps": 47.4
+        },
+        {
+          "id": 4067,
+          "name": "Tidepool",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4067
+          ],
+          "ms": 436,
+          "api_ms": 286,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 10,
+          "layout_ms": 6963,
+          "layout_fps": 45.7
+        },
+        {
+          "id": 4072,
+          "name": "CS 481 \u00b7 Jan-May 2026",
+          "type": "Project",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            4072
+          ],
+          "ms": 450,
+          "api_ms": 305,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 9,
+          "layout_ms": 6945,
+          "layout_fps": 45.6
+        },
+        {
+          "id": 2599,
+          "name": "Iceland ring road 2026",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2599
+          ],
+          "ms": 473,
+          "api_ms": 318,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 2,
+          "layout_ms": 7599,
+          "layout_fps": 41.2
+        },
+        {
+          "id": 2790,
+          "name": "Harborline capstone",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            2790
+          ],
+          "ms": 509,
+          "api_ms": 145,
+          "status": 200,
+          "new_nodes": 0,
+          "new_links": 3,
+          "layout_ms": 6728,
+          "layout_fps": 47.3
+        },
+        {
+          "id": 233,
+          "name": "Priya Raman",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            233
+          ],
+          "ms": 537,
+          "api_ms": 412,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 13,
+          "layout_ms": 8440,
+          "layout_fps": 36.8
+        },
+        {
+          "id": 15,
+          "name": "Elena Castellanos",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            15
+          ],
+          "ms": 462,
+          "api_ms": 392,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 4,
+          "layout_ms": 6709,
+          "layout_fps": 46.2
+        },
+        {
+          "id": 398,
+          "name": "Alex Chen",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            398
+          ],
+          "ms": 572,
+          "api_ms": 371,
+          "status": 200,
+          "new_nodes": 1,
+          "new_links": 3,
+          "layout_ms": 9640,
+          "layout_fps": 31.7
+        },
+        {
+          "id": 538,
+          "name": "Jordan Pike",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            538
+          ],
+          "ms": 573,
+          "api_ms": 375,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 5,
+          "layout_ms": 9518,
+          "layout_fps": 32
+        },
+        {
+          "id": 153,
+          "name": "Owen Brandt",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            153
+          ],
+          "ms": 462,
+          "api_ms": 376,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 3,
+          "layout_ms": 9719,
+          "layout_fps": 31.5
+        }
+      ],
+      "problems": []
+    }
+  ],
+  "median": {
+    "opening_nodes": 20,
+    "largest_nodes": 84,
+    "largest_links": 166,
+    "opening_fps_rest": 59.4,
+    "opening_fps_turning": 59.6,
+    "largest_fps_rest": 33.8,
+    "largest_fps_turning": 32.7,
+    "largest_turning_frame_ms_p95": 33.4,
+    "opening_draw_ms_p50": 11.3,
+    "largest_draw_ms_p50": 20.3,
+    "largest_draw_ms_p95": 27.3,
+    "expansion_ms_p50": 415,
+    "expansion_ms_p95": 531,
+    "api_ms_p95": 376,
+    "layout_fps": 47
+  }
+}

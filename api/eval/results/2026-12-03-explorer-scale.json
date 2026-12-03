@@ -1,0 +1,1230 @@
+{
+  "date": "2026-12-03",
+  "commit": "1e8662be45ee68e9a4553c70ecdbe22638ccc8be",
+  "uncommitted_changes": true,
+  "database": "igneous_scale_eval",
+  "web": "http://localhost:3027",
+  "seed": "947",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "browser": "Chromium 157.0.8103.78 headless",
+  "cpus": 4,
+  "runs": [
+    {
+      "run": 1,
+      "load_before": [
+        1.49,
+        1.73,
+        1.84
+      ],
+      "load_after": [
+        1.82,
+        2.01,
+        1.96
+      ],
+      "waited_s": 15,
+      "load_settled": true,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "first_view_ms": 2225,
+      "opening": {
+        "nodes": 19,
+        "links": 40,
+        "rest": {
+          "fps": 55.2,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 33.3,
+          "frames": 277
+        },
+        "turning": {
+          "fps": 45.6,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 33.4,
+          "frames": 229
+        },
+        "draw": {
+          "draws": 143,
+          "draw_ms_p50": 15.3,
+          "draw_ms_p95": 24
+        }
+      },
+      "largest": {
+        "nodes": 103,
+        "links": 813,
+        "rest": {
+          "fps": 9.6,
+          "frame_ms_p50": 100,
+          "frame_ms_p95": 133.3,
+          "frames": 49
+        },
+        "turning": {
+          "fps": 10.2,
+          "frame_ms_p50": 100,
+          "frame_ms_p95": 116.7,
+          "frames": 51
+        },
+        "draw": {
+          "draws": 30,
+          "draw_ms_p50": 89.1,
+          "draw_ms_p95": 117.9
+        }
+      },
+      "expansion_ms": {
+        "clicks": 18,
+        "timed": 18,
+        "p50": 807,
+        "p95": 1473,
+        "max": 1938
+      },
+      "api_ms": {
+        "p50": 580,
+        "p95": 1266
+      },
+      "misses": 0,
+      "via_handler": 0,
+      "clicks": [
+        {
+          "id": 108,
+          "name": "James D Steffes",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            108
+          ],
+          "ms": 1239,
+          "api_ms": 1200,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 18,
+          "layout_ms": 10907,
+          "layout_fps": 28
+        },
+        {
+          "id": 956,
+          "name": "Susan J Mara",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            956
+          ],
+          "ms": 1388,
+          "api_ms": 1240,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 24,
+          "layout_ms": 11750,
+          "layout_fps": 25.8
+        },
+        {
+          "id": 1253,
+          "name": "Paul Kaufman",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            1253
+          ],
+          "ms": 853,
+          "api_ms": 708,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 30,
+          "layout_ms": 11194,
+          "layout_fps": 27.3
+        },
+        {
+          "id": 953,
+          "name": "Richard Shapiro",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            953
+          ],
+          "ms": 1473,
+          "api_ms": 1266,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 35,
+          "layout_ms": 14017,
+          "layout_fps": 21.5
+        },
+        {
+          "id": 8778,
+          "name": "Karen Denne",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            8778
+          ],
+          "ms": 782,
+          "api_ms": 580,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 32,
+          "layout_ms": 12833,
+          "layout_fps": 23.6
+        },
+        {
+          "id": 8836,
+          "name": "Joseph Alamo",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            8836
+          ],
+          "ms": 807,
+          "api_ms": 605,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 37,
+          "layout_ms": 15085,
+          "layout_fps": 19.8
+        },
+        {
+          "id": 30334,
+          "name": "Energy Issues",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            30334
+          ],
+          "ms": 469,
+          "api_ms": 322,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 57,
+          "layout_ms": 14555,
+          "layout_fps": 20.5
+        },
+        {
+          "id": 955,
+          "name": "Steven J Kean",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            955
+          ],
+          "ms": 1938,
+          "api_ms": 1602,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 43,
+          "layout_ms": 17142,
+          "layout_fps": 15.3
+        },
+        {
+          "id": 214,
+          "name": "Alan Comnes",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            214
+          ],
+          "ms": 1004,
+          "api_ms": 735,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 48,
+          "layout_ms": 17261,
+          "layout_fps": 13.7
+        },
+        {
+          "id": 24196,
+          "name": "Cameron Sellers",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            24196
+          ],
+          "ms": 607,
+          "api_ms": 420,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 11,
+          "layout_ms": 8300,
+          "layout_fps": 38
+        },
+        {
+          "id": 27893,
+          "name": "Netscape",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            27893
+          ],
+          "ms": 456,
+          "api_ms": 374,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 16,
+          "layout_ms": 8318,
+          "layout_fps": 38.4
+        },
+        {
+          "id": 29720,
+          "name": "FERC Order",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            29720
+          ],
+          "ms": 533,
+          "api_ms": 337,
+          "status": 200,
+          "new_nodes": 5,
+          "new_links": 19,
+          "layout_ms": 13719,
+          "layout_fps": 21.8
+        },
+        {
+          "id": 24784,
+          "name": "Draft program",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            24784
+          ],
+          "ms": 720,
+          "api_ms": 287,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 13,
+          "layout_ms": 7460,
+          "layout_fps": 42.8
+        },
+        {
+          "id": 29752,
+          "name": "Time Warner",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            29752
+          ],
+          "ms": 570,
+          "api_ms": 215,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 18,
+          "layout_ms": 7459,
+          "layout_fps": 42.6
+        },
+        {
+          "id": 39762,
+          "name": "REVISED Merged Leg Document",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            39762
+          ],
+          "ms": 537,
+          "api_ms": 370,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 18,
+          "layout_ms": 9988,
+          "layout_fps": 31.3
+        },
+        {
+          "id": 30220,
+          "name": "Western Wholesale Activities - Gas & Power Conf. Call",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            30220
+          ],
+          "ms": 616,
+          "api_ms": 399,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 118,
+          "layout_ms": 17144,
+          "layout_fps": 15.7
+        },
+        {
+          "id": 31765,
+          "name": "EBS GA Conference Call",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            31765
+          ],
+          "ms": 1118,
+          "api_ms": 579,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 112,
+          "layout_ms": 14673,
+          "layout_fps": 20.2
+        },
+        {
+          "id": 26380,
+          "name": "Lay/Skilling Talking Points for Bush Admin Meetings and Calls",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            26380
+          ],
+          "ms": 1238,
+          "api_ms": 630,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 124,
+          "layout_ms": 14969,
+          "layout_fps": 20
+        }
+      ],
+      "problems": []
+    },
+    {
+      "run": 2,
+      "load_before": [
+        1.49,
+        1.93,
+        1.93
+      ],
+      "load_after": [
+        1.41,
+        1.65,
+        1.81
+      ],
+      "waited_s": 15,
+      "load_settled": true,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "first_view_ms": 751,
+      "opening": {
+        "nodes": 19,
+        "links": 40,
+        "rest": {
+          "fps": 53,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 33.3,
+          "frames": 266
+        },
+        "turning": {
+          "fps": 52.6,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 33.3,
+          "frames": 264
+        },
+        "draw": {
+          "draws": 156,
+          "draw_ms_p50": 14.5,
+          "draw_ms_p95": 19.9
+        }
+      },
+      "largest": {
+        "nodes": 103,
+        "links": 813,
+        "rest": {
+          "fps": 4.7,
+          "frame_ms_p50": 216.6,
+          "frame_ms_p95": 250,
+          "frames": 24
+        },
+        "turning": {
+          "fps": 4.8,
+          "frame_ms_p50": 200,
+          "frame_ms_p95": 233.4,
+          "frames": 25
+        },
+        "draw": {
+          "draws": 14,
+          "draw_ms_p50": 197,
+          "draw_ms_p95": 277
+        }
+      },
+      "expansion_ms": {
+        "clicks": 18,
+        "timed": 18,
+        "p50": 698,
+        "p95": 1469,
+        "max": 1696
+      },
+      "api_ms": {
+        "p50": 526,
+        "p95": 1416
+      },
+      "misses": 0,
+      "via_handler": 3,
+      "clicks": [
+        {
+          "id": 108,
+          "name": "James D Steffes",
+          "type": "Person",
+          "via": "handler",
+          "hovered": false,
+          "hit": true,
+          "asked_for": [
+            108
+          ],
+          "ms": 1444,
+          "api_ms": 1416,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 18,
+          "layout_ms": 9475,
+          "layout_fps": 33.1
+        },
+        {
+          "id": 956,
+          "name": "Susan J Mara",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            956
+          ],
+          "ms": 1408,
+          "api_ms": 1337,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 24,
+          "layout_ms": 10332,
+          "layout_fps": 29.6
+        },
+        {
+          "id": 1253,
+          "name": "Paul Kaufman",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            1253
+          ],
+          "ms": 839,
+          "api_ms": 743,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 30,
+          "layout_ms": 9593,
+          "layout_fps": 31.7
+        },
+        {
+          "id": 953,
+          "name": "Richard Shapiro",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            953
+          ],
+          "ms": 1696,
+          "api_ms": 1526,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 35,
+          "layout_ms": 13440,
+          "layout_fps": 22.4
+        },
+        {
+          "id": 8778,
+          "name": "Karen Denne",
+          "type": "Person",
+          "via": "handler",
+          "hovered": false,
+          "hit": true,
+          "asked_for": [
+            8778
+          ],
+          "ms": 698,
+          "api_ms": 576,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 32,
+          "layout_ms": 12254,
+          "layout_fps": 24.7
+        },
+        {
+          "id": 8836,
+          "name": "Joseph Alamo",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            8836
+          ],
+          "ms": 698,
+          "api_ms": 526,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 37,
+          "layout_ms": 12620,
+          "layout_fps": 23.9
+        },
+        {
+          "id": 30334,
+          "name": "Energy Issues",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            30334
+          ],
+          "ms": 509,
+          "api_ms": 336,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 57,
+          "layout_ms": 14766,
+          "layout_fps": 20.1
+        },
+        {
+          "id": 955,
+          "name": "Steven J Kean",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            955
+          ],
+          "ms": 1469,
+          "api_ms": 1232,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 43,
+          "layout_ms": 17016,
+          "layout_fps": 16
+        },
+        {
+          "id": 214,
+          "name": "Alan Comnes",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            214
+          ],
+          "ms": 1031,
+          "api_ms": 733,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 48,
+          "layout_ms": 17372,
+          "layout_fps": 13.9
+        },
+        {
+          "id": 24196,
+          "name": "Cameron Sellers",
+          "type": "Person",
+          "via": "handler",
+          "hovered": false,
+          "hit": true,
+          "asked_for": [
+            24196
+          ],
+          "ms": 680,
+          "api_ms": 403,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 11,
+          "layout_ms": 7084,
+          "layout_fps": 45
+        },
+        {
+          "id": 27893,
+          "name": "Netscape",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            27893
+          ],
+          "ms": 421,
+          "api_ms": 252,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 16,
+          "layout_ms": 7339,
+          "layout_fps": 43.6
+        },
+        {
+          "id": 29720,
+          "name": "FERC Order",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            29720
+          ],
+          "ms": 598,
+          "api_ms": 362,
+          "status": 200,
+          "new_nodes": 5,
+          "new_links": 19,
+          "layout_ms": 13978,
+          "layout_fps": 21.3
+        },
+        {
+          "id": 24784,
+          "name": "Draft program",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            24784
+          ],
+          "ms": 664,
+          "api_ms": 220,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 13,
+          "layout_ms": 7481,
+          "layout_fps": 41.6
+        },
+        {
+          "id": 29752,
+          "name": "Time Warner",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            29752
+          ],
+          "ms": 638,
+          "api_ms": 247,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 18,
+          "layout_ms": 7658,
+          "layout_fps": 41.1
+        },
+        {
+          "id": 39762,
+          "name": "REVISED Merged Leg Document",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            39762
+          ],
+          "ms": 505,
+          "api_ms": 323,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 18,
+          "layout_ms": 8826,
+          "layout_fps": 35.4
+        },
+        {
+          "id": 30220,
+          "name": "Western Wholesale Activities - Gas & Power Conf. Call",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            30220
+          ],
+          "ms": 666,
+          "api_ms": 459,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 118,
+          "layout_ms": 16920,
+          "layout_fps": 17.4
+        },
+        {
+          "id": 31765,
+          "name": "EBS GA Conference Call",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            31765
+          ],
+          "ms": 943,
+          "api_ms": 500,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 112,
+          "layout_ms": 13585,
+          "layout_fps": 22
+        },
+        {
+          "id": 26380,
+          "name": "Lay/Skilling Talking Points for Bush Admin Meetings and Calls",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            26380
+          ],
+          "ms": 1056,
+          "api_ms": 713,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 124,
+          "layout_ms": 12734,
+          "layout_fps": 23.6
+        }
+      ],
+      "problems": []
+    },
+    {
+      "run": 3,
+      "load_before": [
+        1.41,
+        1.65,
+        1.81
+      ],
+      "load_after": [
+        1.59,
+        1.98,
+        1.95
+      ],
+      "waited_s": 0,
+      "load_settled": true,
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "first_view_ms": 783,
+      "opening": {
+        "nodes": 19,
+        "links": 40,
+        "rest": {
+          "fps": 47.6,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 33.4,
+          "frames": 239
+        },
+        "turning": {
+          "fps": 49.2,
+          "frame_ms_p50": 16.7,
+          "frame_ms_p95": 33.4,
+          "frames": 247
+        },
+        "draw": {
+          "draws": 149,
+          "draw_ms_p50": 15.2,
+          "draw_ms_p95": 20.5
+        }
+      },
+      "largest": {
+        "nodes": 103,
+        "links": 813,
+        "rest": {
+          "fps": 4.6,
+          "frame_ms_p50": 216.6,
+          "frame_ms_p95": 266.7,
+          "frames": 24
+        },
+        "turning": {
+          "fps": 4.4,
+          "frame_ms_p50": 216.7,
+          "frame_ms_p95": 250,
+          "frames": 23
+        },
+        "draw": {
+          "draws": 14,
+          "draw_ms_p50": 204,
+          "draw_ms_p95": 285.1
+        }
+      },
+      "expansion_ms": {
+        "clicks": 18,
+        "timed": 18,
+        "p50": 837,
+        "p95": 1692,
+        "max": 1725
+      },
+      "api_ms": {
+        "p50": 606,
+        "p95": 1590
+      },
+      "misses": 0,
+      "via_handler": 2,
+      "clicks": [
+        {
+          "id": 108,
+          "name": "James D Steffes",
+          "type": "Person",
+          "via": "handler",
+          "hovered": false,
+          "hit": true,
+          "asked_for": [
+            108
+          ],
+          "ms": 1725,
+          "api_ms": 1667,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 18,
+          "layout_ms": 10265,
+          "layout_fps": 30
+        },
+        {
+          "id": 956,
+          "name": "Susan J Mara",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            956
+          ],
+          "ms": 1692,
+          "api_ms": 1590,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 24,
+          "layout_ms": 11814,
+          "layout_fps": 26
+        },
+        {
+          "id": 1253,
+          "name": "Paul Kaufman",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            1253
+          ],
+          "ms": 1201,
+          "api_ms": 1138,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 30,
+          "layout_ms": 9527,
+          "layout_fps": 32.3
+        },
+        {
+          "id": 953,
+          "name": "Richard Shapiro",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            953
+          ],
+          "ms": 1534,
+          "api_ms": 1336,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 35,
+          "layout_ms": 13154,
+          "layout_fps": 23
+        },
+        {
+          "id": 8778,
+          "name": "Karen Denne",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            8778
+          ],
+          "ms": 811,
+          "api_ms": 606,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 32,
+          "layout_ms": 11948,
+          "layout_fps": 25.5
+        },
+        {
+          "id": 8836,
+          "name": "Joseph Alamo",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            8836
+          ],
+          "ms": 857,
+          "api_ms": 677,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 37,
+          "layout_ms": 13861,
+          "layout_fps": 21.6
+        },
+        {
+          "id": 30334,
+          "name": "Energy Issues",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            30334
+          ],
+          "ms": 588,
+          "api_ms": 405,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 57,
+          "layout_ms": 13682,
+          "layout_fps": 21.9
+        },
+        {
+          "id": 955,
+          "name": "Steven J Kean",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            955
+          ],
+          "ms": 1286,
+          "api_ms": 1002,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 43,
+          "layout_ms": 17036,
+          "layout_fps": 17.1
+        },
+        {
+          "id": 214,
+          "name": "Alan Comnes",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            214
+          ],
+          "ms": 1115,
+          "api_ms": 764,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 48,
+          "layout_ms": 17496,
+          "layout_fps": 13.4
+        },
+        {
+          "id": 24196,
+          "name": "Cameron Sellers",
+          "type": "Person",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            24196
+          ],
+          "ms": 652,
+          "api_ms": 417,
+          "status": 200,
+          "new_nodes": 6,
+          "new_links": 11,
+          "layout_ms": 7515,
+          "layout_fps": 42.3
+        },
+        {
+          "id": 27893,
+          "name": "Netscape",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            27893
+          ],
+          "ms": 454,
+          "api_ms": 313,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 16,
+          "layout_ms": 8904,
+          "layout_fps": 35.4
+        },
+        {
+          "id": 29720,
+          "name": "FERC Order",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            29720
+          ],
+          "ms": 730,
+          "api_ms": 483,
+          "status": 200,
+          "new_nodes": 5,
+          "new_links": 19,
+          "layout_ms": 15800,
+          "layout_fps": 18.9
+        },
+        {
+          "id": 24784,
+          "name": "Draft program",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            24784
+          ],
+          "ms": 605,
+          "api_ms": 203,
+          "status": 200,
+          "new_nodes": 4,
+          "new_links": 13,
+          "layout_ms": 6983,
+          "layout_fps": 45.5
+        },
+        {
+          "id": 29752,
+          "name": "Time Warner",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            29752
+          ],
+          "ms": 627,
+          "api_ms": 407,
+          "status": 200,
+          "new_nodes": 2,
+          "new_links": 18,
+          "layout_ms": 6473,
+          "layout_fps": 49.6
+        },
+        {
+          "id": 39762,
+          "name": "REVISED Merged Leg Document",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            39762
+          ],
+          "ms": 478,
+          "api_ms": 304,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 18,
+          "layout_ms": 10146,
+          "layout_fps": 30.5
+        },
+        {
+          "id": 30220,
+          "name": "Western Wholesale Activities - Gas & Power Conf. Call",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            30220
+          ],
+          "ms": 715,
+          "api_ms": 429,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 118,
+          "layout_ms": 17140,
+          "layout_fps": 16.7
+        },
+        {
+          "id": 31765,
+          "name": "EBS GA Conference Call",
+          "type": "Thread",
+          "via": "handler",
+          "hovered": false,
+          "hit": true,
+          "asked_for": [
+            31765
+          ],
+          "ms": 837,
+          "api_ms": 516,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 112,
+          "layout_ms": 14312,
+          "layout_fps": 20.8
+        },
+        {
+          "id": 26380,
+          "name": "Lay/Skilling Talking Points for Bush Admin Meetings and Calls",
+          "type": "Thread",
+          "via": "click",
+          "hovered": true,
+          "hit": true,
+          "asked_for": [
+            26380
+          ],
+          "ms": 1159,
+          "api_ms": 655,
+          "status": 200,
+          "new_nodes": 3,
+          "new_links": 124,
+          "layout_ms": 13129,
+          "layout_fps": 22.8
+        }
+      ],
+      "problems": []
+    }
+  ],
+  "median": {
+    "opening_nodes": 19,
+    "largest_nodes": 103,
+    "largest_links": 813,
+    "opening_fps_rest": 53,
+    "opening_fps_turning": 49.2,
+    "largest_fps_rest": 4.7,
+    "largest_fps_turning": 4.8,
+    "largest_turning_frame_ms_p95": 233.4,
+    "opening_draw_ms_p50": 15.2,
+    "largest_draw_ms_p50": 197,
+    "largest_draw_ms_p95": 277,
+    "expansion_ms_p50": 807,
+    "expansion_ms_p95": 1473,
+    "api_ms_p95": 1416,
+    "layout_fps": 23.9
+  }
+}

@@ -3,7 +3,7 @@
     uv run python eval/run_eval.py --no-qa      # retrieval only: free, no model
     uv run python eval/run_eval.py              # + Ask for each config (hosted model calls; see eval/README.md)
     uv run python eval/run_eval.py --configs full,graph,baseline   # also the graph without the cross-encoder
-    uv run python eval/run_eval.py --score eval/results/2026-10-18-answers.jsonl   # rescore saved answers only
+    uv run python eval/run_eval.py --score eval/results/2026-12-03-answers.jsonl   # rescore saved answers only
     uv run python eval/run_eval.py --no-qa --pools 8,16,32     # what Ask would show the model, per pool size
     uv run python eval/run_eval.py --no-qa --out eval/results/<date>-scale.json   # another database's results
 

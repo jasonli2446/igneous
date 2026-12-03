@@ -3,7 +3,11 @@
 Every measurement here is reproducible on a fresh build of its corpus. Ask and entity resolution run on the
 six-mailbox Enron baseline, the threads and identities on the synthetic persona, and the scale test on ten mailboxes.
 The gold records and the labeled pairs are keyed by stable ids, never by database row ids, so they score the same on
-any build.
+any build. `runs/2026-12-03/` keeps the scripts that took the 2026-12-03 measurements on a shared machine: the paid
+Ask and grading runs, the rebuild and explorer timings with their load gate, the passage comparison between two
+commits, and the list of gold questions to check by hand. Each sets `ROOT` to this checkout and needs `SCRATCH`, a
+folder for logs; the paid ones read the model key as Igneous does (`igneous connect claude-api`, or
+`ANTHROPIC_API_KEY`).
 
 ## The corpus
 
@@ -35,7 +39,8 @@ fresh build, and each answer quote is in its gold email there.
 uv run python eval/run_eval.py --no-qa                    # retrieval only: free, no model calls
 IGNEOUS_LLM_SOURCES=email uv run python eval/run_eval.py  # + Ask, full and baseline configs
 uv run python eval/run_eval.py --configs full,graph,baseline   # + the graph without the cross-encoder
-uv run python eval/run_eval.py --score eval/results/2026-10-18-answers.jsonl   # rescore saved answers
+uv run python eval/run_eval.py --score eval/results/2026-12-03-answers.jsonl   # rescore saved answers
+uv run python eval/grade_ab.py eval/results/2026-12-03-answers.jsonl   # blind A/B grades of the answers, by a model
 ```
 
 What each number means:
@@ -51,37 +56,86 @@ The configs: **full** is Ask as it ships (hybrid retrieval, graph expansion, the
 passages); **graph** is the same without the cross-encoder (retrieval order, 3 of the 8 places held for graph
 neighbours); **baseline** is dense retrieval only, 8 passages, no graph.
 
-Cost: Ask makes one call on the main model per question and config, 164 for full and baseline (246 with all three).
-Reading filters out of the questions takes at most one cheap-model call per question the first time, cached after.
-Ask, `make_gold.py` and `er_labels.py draft|review` send records to the model, so they run only when every source in
-the database is opted in (`IGNEOUS_LLM_SOURCES=email` on the Enron database); otherwise they stop and say which aren't.
+Cost: Ask makes one call on the main model per question and config that finds any evidence, at most 164 for full and
+baseline (246 with all three). Reading filters out of the questions takes at most one cheap-model call per question
+the first time, cached after. `grade_ab.py` makes one call on Claude Opus 5.5 per question and pair of configs whose
+answers differ, each cached in the database it runs on. Ask, `grade_ab.py`, `make_gold.py` and `er_labels.py
+draft|review` send records to the model, so they run only when every source in the database is opted in
+(`IGNEOUS_LLM_SOURCES=email` on the Enron database); otherwise they stop and say which aren't.
 
 `results/<date>.json` records the numbers and what produced them: the commit, the database and its corpus, the
 models, and the settings. `results/<date>-answers.jsonl` holds every config's answer to each question, its citations
-as keys, for a blind A/B grading of the answers and for `--score`.
+as keys, for `--score` and for `grade_ab.py`, which writes `results/<date>-ab.json`: each verdict, which answer the
+grader read first, its reason, and the tally.
 
 ### Results
 
-Measured 2026-10-18 at commit `3478204` on the baseline (`results/2026-10-18.json`), scored with the metric above.
-Ask at that commit gave the full config 12 passages (8 hits plus up to 4 graph neighbours ranked by embedding
-similarity to the question) and the baseline 8, with no cross-encoder and no question filters; Ask as it ships now
-has not been measured: that run needs a model key.
+Measured 2026-12-03 with `run_eval.py --configs full,graph,baseline` at main `35df7ac`, on a copy of the six-mailbox
+build (`igneous_eval_poster`, migrated to 0023 and rebuilt with the model off at that commit), through the Claude API:
+the answers by Claude Sonnet 5.5, the filters questions state by Claude Haiku 4.5 (`results/2026-12-03.json`,
+`results/2026-12-03-answers.jsonl`). On main at `5cd0095` Ask shows the model the same passages, in the same order,
+for every question in every config (compared one by one, with the model off), and its prompt is unchanged, so these
+answers stand for that commit too.
 
-| | full (hybrid + graph) | baseline (dense, no graph) |
-|---|---|---|
-| answered citing a gold email, all answerable (70) | **0.871** | 0.743 (**+17% rel.**) |
-| ... single-email (50) | 0.82 | 0.76 |
-| ... multi-hop (15) | 1.00 | 0.93 |
-| ... **hard multi-hop** (5) | **5/5** | **0/5** |
-| abstains on unanswerable (12) | 1.00 | 1.00 |
-| p50 / p95 latency | 2.2 s / 3.1 s | 1.8 s / 2.5 s |
-| recall@10 of its search mode | 0.814 (hybrid) | 0.786 (dense) |
+| | full (hybrid + graph + cross-encoder) | graph (no cross-encoder) | baseline (dense, no graph) |
+|---|---|---|---|
+| answered citing a gold email, all answerable (70) | **0.857** (60) | 0.786 (55) | 0.743 (52) |
+| ... single-email (50) | 0.84 | 0.78 | 0.76 |
+| ... multi-hop (15) | 0.93 | 0.87 | 0.93 |
+| ... **hard multi-hop** (5) | **4/5** | 3/5 | **0/5** |
+| abstains on unanswerable (12) | 1.00 | 1.00 | 1.00 |
+| p50 / p95 latency, the whole answer | 3.77 s / 5.10 s | 2.00 s / 3.07 s | 1.77 s / 2.68 s |
+| evidence recall (a gold email among the passages the model sees) | 0.914 | 0.871 | 0.800 |
+| recall@10 of its search mode | 0.843 (hybrid) | 0.843 (hybrid) | 0.829 (dense) |
 
-Lexical recall@10 was 0.414 on the same run. How to read it: the graph wins exactly where it should, on answers only
-reachable through a reply link, and helps a little elsewhere. Only 5 questions passed the "needs the hop" filter, so
-n=5 is small, and model answers vary by several points from run to run on the same questions, so treat differences
-under about 5 points as noise. The blind A/B grading of answer quality is still to do;
-`results/2026-10-18-answers.jsonl` has the pairs.
+The run made 237 calls to the main model and 69 to the cheap one. Three unanswerable questions name a year no record
+has (2005, 2007 and 2012), so in every config Ask found no evidence and declined without a call. The 4-core machine was
+shared with other jobs: the load average was 1.3 when the run started, 1.3 to 5.0 while it measured the evidence (its
+own cross-encoder among that), and 0.4 to 4.4 (mean 2.1) while it asked, highest during the full config, which ran
+first. Lexical recall@10 was 0.400.
+
+How to read it:
+- **The graph** answers 8 more of the 70 questions from the email that holds the answer (0.857 against 0.743, +15%
+  relative; every question the baseline answers so, full does too), and the hard multi-hop questions, whose answer
+  only a reply link reaches, 4 of 5 against none. Only 5
+  questions passed the "needs the hop" filter, so n=5 is small, and model answers vary by several points from run to
+  run on the same questions: treat differences under about 5 points as noise.
+- **The cross-encoder** (full against graph) shows the model a gold email for 3 more questions (evidence recall 0.914
+  against 0.871), and Ask answers 5 more citing one (3 single-email, 1 multi-hop, 1 hard multi-hop; none the other
+  way): 7 points, more than the noise. Finding the evidence took 1.24 s against 0.46 s at p50 (2.42 s against 1.08 s at p95), at a load
+  of 1.3 to 5.0. The graded answers below are otherwise as good either way. It stays on: what it buys is answers that
+  cite the record they come from. `IGNEOUS_RERANKER_ENABLED=false` trades that for sub-second retrieval.
+
+### Answer quality, graded blind by a model
+
+`grade_ab.py` shows a grader each gold question, a reference and two configs' answers. The reference is the gold
+email's answer quote, or for an unanswerable question that the archive doesn't hold the answer. The answers come
+without their citation markers, in an order drawn per question (seed 0), and nothing says which config wrote which.
+The grader says which answer is better, judging correctness first, then completeness, then clarity, or that they
+tie. **The grader is a model, Claude Opus 5.5, not a person**: a stronger model than the one that wrote the answers.
+
+Graded 2026-12-03 at `5a1941d`, through the Claude API (`results/2026-12-03-ab.json`): 146 calls, and 18 pairs of
+identical answers tied without one. Each row counts the 82 gold questions:
+
+| Pair | Questions | First config better | Second better | Tie | Sign test p |
+|---|---|---|---|---|---|
+| **full against baseline** | all | 11 | 8 | 63 | 0.65 |
+| | single-email (50) | 5 | 5 | 40 | 1.00 |
+| | multi-hop (15) | 1 | 3 | 11 | 0.63 |
+| | **hard multi-hop (5)** | **5** | 0 | 0 | 0.06 |
+| | unanswerable (12) | 0 | 0 | 12 | 1.00 |
+| **full against graph** | all | 12 | 10 | 60 | 0.83 |
+| | single-email (50) | 9 | 6 | 35 | 0.61 |
+| | multi-hop (15) | 2 | 2 | 11 | 1.00 |
+| | hard multi-hop (5) | 1 | 0 | 4 | 1.00 |
+| | unanswerable (12) | 0 | 2 | 10 | 0.50 |
+
+Most answers are as good either way: where both configs found the answer, or both declined, the grader calls a tie.
+Where they differ, full and the baseline are as likely as not to be better (11 against 8, p 0.65), except on the
+hard multi-hop questions, where full is better all five times. Full and graph split 12 against 10. The sign test
+counts each question one config won as a coin flip if the two were equally good, ties left out. The answer the grader
+read first won 11 of the 19 pairs one side won against the baseline, and 12 of 22 against graph: no sign of a bias
+for either position.
 
 ### What Ask shows the model, and how long finding it takes
 
@@ -100,17 +154,17 @@ among the passages Ask would show the model (`qa.gather`); the seconds are for f
 | dense only, no graph (the baseline) | 0.771 | 0.04 s / 0.06 s |
 
 How the defaults follow: a pool of 16 finds every gold email 24 and 32 find, at about half their p95, so it is
-`IGNEOUS_RERANKER_POOL_SIZE`'s default. The cross-encoder adds one question of 70 over the graph slots, at about seven
-times the time; whether that question, and the order it gives the passages, improves the answers is for the
-model-graded run to say, and `IGNEOUS_RERANKER_ENABLED=false` trades it for sub-second retrieval. The
-graph itself is worth ten questions over the baseline. These timings were taken while other jobs kept the 4-core
-machine at a load of about 6 to 8: an idle machine is faster, the ratios hold.
+`IGNEOUS_RERANKER_POOL_SIZE`'s default. On that build the cross-encoder added one question of 70 over the graph slots,
+at about seven times the time; what it adds to the answers is in Results above. The graph itself is worth ten
+questions over the baseline. These timings were taken while other jobs kept the 4-core machine at a load of about 6 to
+8: an idle machine is faster, the ratios hold. Retrieval has changed since this sweep, so read it for how recall and
+time grow with the pool, not for today's values.
 
-On main at `5999d2f` (measured 2026-12-03 on the six mailboxes, every stage run at that commit,
-`results/2026-12-03.json`, no model calls, at a load of 3 to 4), Ask's evidence recall is **0.914** with the defaults
-(hybrid, graph and cross-encoder, pool 16: 64 of the 70 questions, p50 / p95 1.08 / 1.96 s), 0.871 without the
-cross-encoder (61) and 0.800 for dense search alone with no graph (56). Recall@10 on that build is 0.843 hybrid,
-0.829 dense and 0.400 lexical; on the multi-hop questions 0.65 hybrid and 0.75 dense. Rerun with
+Today's are in Results above, measured with Ask's run at `35df7ac` (`results/2026-12-03.json`, the same passages at
+`5cd0095`): with the defaults (hybrid, graph and cross-encoder, pool 16) Ask's evidence holds a gold email for 64 of
+the 70 questions (0.914, p50 / p95 1.24 / 2.42 s), 61 without the cross-encoder (0.871, 0.46 / 1.08 s) and 56 for
+dense search alone with no graph (0.800, 0.07 / 0.10 s), at a load of 1.3 to 5.0. Recall@10 on that build is 0.843
+hybrid, 0.829 dense and 0.400 lexical; on the multi-hop questions 0.65 hybrid and 0.75 dense. Rerun with
 `IGNEOUS_LLM_SOURCES=email uv run python eval/run_eval.py --no-qa --pools 16`.
 
 The cross-encoder reads the first 1,000 characters of each passage (`rerank.SCORED_CHARS`): the title every chunk
@@ -189,8 +243,8 @@ into a new database (so their X-To, X-cc and X-bcc names are kept) and built wit
 | Deployed clusters | AI-reviewed, reviewer confident, present | 186 | 0.985 | 0.964 | 0.975 |
 | Same name (the baseline) | AI-reviewed, present | 228 | 0.975 | 0.728 | 0.833 |
 
-The deployed clusters and the same-name baseline were measured again on main at `5999d2f` (2026-12-03, every stage
-run): the same numbers. The baseline is nearly as precise, and finds 115 of the 158 true pairs where the clusters find
+The deployed clusters and the same-name baseline were measured again on main at `5cd0095` (2026-12-03, a copy of the
+six mailboxes migrated to 0023 and every stage run with the model off): the same numbers. The baseline is nearly as precise, and finds 115 of the 158 true pairs where the clusters find
 150: corroboration is what joins one person's differently named addresses.
 
 Two addresses merge only on corroboration: correspondents they share (counted on merged identities, each weighted by
@@ -448,11 +502,12 @@ explorer route once per input taken from the database (the ten people with the m
 the five largest conversations) and `/search` in each mode over the gold questions; `run_eval.py --no-qa` measures
 recall and Ask's evidence at that size.
 
-Measured on a 4-CPU, 16 GB virtual machine shared with other jobs the whole time, the build niced below them: sync,
-spine and chunk on 2026-11-23; embedding, a pipeline killed and resumed, and the latencies with every vector in place
-on 2026-12-02. The derived stages were timed on 2026-12-03, with the machine otherwise idle and the database in memory.
-The load average (4 means every core busy) is beside each time; at loads like these an idle machine is several times
-faster.
+Measured on a 4-CPU (Xeon, 2.1 GHz), 16 GB virtual machine shared with other jobs the whole time, the build niced
+below them: sync, spine and chunk on 2026-11-23; embedding, a pipeline killed and resumed, and the latencies with every
+vector in place on 2026-12-02. The rebuilds of the derived graph were timed on 2026-12-03 at main `5cd0095`, on a copy
+of the database migrated to 0023, with the model off; each started once the 1-minute load average was under 1.5, and
+each time is the median of three runs, every run's beside it. The load average (4 means every core busy) is beside each
+time; at loads like these an idle machine is several times faster.
 
 | Step | Result | Time | Load |
 |---|---|---|---|
@@ -460,7 +515,16 @@ faster.
 | spine | 51,211 messages, 43,126 threads, 30,521 people; 371,559 RECEIVED edges | 20.7 min | 24 (20 to 30) |
 | chunk | 81,285 chunks | 2.6 min | 17 |
 | embed | 81,285 chunks: 10,084 in 26 min (6.5 chunks/s), then the other 69,406 in 2.0 h (9.6 chunks/s) | about 2.5 h | 4.7 to 5.6 |
-| derived stages, all | self 0.9 s, resolve 3.6 s (2,120 links, 1,245 clusters), thread flags 3.1 s, introductions 14 s (186), threads 20 s (none found: mail is one kind of source), the rest under 1 s | 42 s | 1 |
+| rebuild of the derived graph, full: resolve scores every pair again, as after a sync that changed records | self 0.8 s, resolve 7.6 s (2,120 links, 1,245 clusters), thread flags 2.8 s, replies 3.6 s (2,202), introductions 11.6 s (186), threads 15.4 s (none found: mail is one kind of source), the rest under 1.2 s each | 45.2 s (43.2, 45.9, 45.2) | 0.95 to 1.36 before a run, 1.21 to 1.86 after |
+| rebuild with nothing new | resolve 0.5 s (it scores nothing), thread flags 8.8 s, replies 3.7 s, introductions 11.2 s, threads 16.0 s, the rest under 1.2 s each | 43.6 s (43.6, 46.6, 43.2) | 1.20 to 1.47 before, 1.69 to 2.03 after |
+
+Each time is from the command's start to its end, about 1.5 s of it starting the CLI; the stages themselves took 43.0 s
+and 41.3 s. With the model off a rebuild with nothing new is hardly faster than a full one: resolve is the one stage
+that skips its work when no record changed, and every other derived stage rebuilds what it owns on every run. Thread
+flags took 8.8 s when resolve had not just scored, against 2.8 s after it did (not investigated). The first rebuild on
+the copy, whose links were from an older scoring version, took 43.0 s. A full rebuild here is `igneous pipeline` after
+`dirty.mark_rebuild` records a change, as a sync that deletes records does; a rebuild with nothing new is `igneous
+pipeline` run again. A full rebuild with the model on has not been timed at this size.
 
 The database holds 2.2 GB with every vector (source items 804 MB, chunks and their vectors 463 MB, spine support
 656 MB, nodes 162 MB, edges 117 MB). Ten people's mailboxes have no owner, so the stages that start from you
@@ -526,6 +590,65 @@ What the scale test found:
   is one block, which held it twice, so it was scored against itself: six identities (two of Xi Xi's, and Bob Bob,
   Thomas Thomas, Fang Fang and Locklear Locklear) had a SAME_AS link to themselves. A block holds each person once
   (`graph/resolve.py`), and `tests/test_resolve.py` keeps it so.
+
+## The explorer
+
+The explorer never draws the whole graph. It opens on a centre's view, about 20 nodes: the organizations the centre
+is part of now, then its strongest people, groups and sustained projects. Each click opens a node and adds its top
+connections that aren't on screen yet: a person's at most 12, a group's or an event's members at most 25, what a
+project or an organization is made of. `/graph/expand` takes at most 2,000 nodes on screen.
+
+`explorer_eval.mjs` measures it in a browser, as you use it, against the web app's development server, which `make
+web` starts and which gives browser checks the graph (`window.__fg`):
+
+```bash
+make api && make web    # on the database to measure
+cd api && node eval/explorer_eval.mjs --web http://localhost:3000 [--seed NODE_ID] --runs 3 --database NAME
+```
+
+Each run opens the centre's view in a new headless Chromium page, 1440x900. It counts frames for 5 s at rest and 5 s
+while the camera turns about the view, as dragging it does, and times how long a frame takes to draw. Then it clicks
+every node of the opening view, in the order the API lists them: a fixed list. It points at each node, presses once
+the graph shows the node's name, and times the press to the first frame that draws what the click revealed. Then it
+waits for the layout to settle. With every node of the opening view open, the view is the largest the clicks reach,
+and the run measures it the same way. Each number below is the median of three runs, each started once the 1-minute
+load average was under 1.5 (`results/2026-12-03-explorer-*.json` hold every run and click).
+
+**Headless Chromium draws in software here.** The machine has no GPU, so WebGL runs on the CPU (SwiftShader, through
+ANGLE). Drawing shares the 4 cores with the browser, the API, the database and other jobs. A frame rate measured here
+is a floor: a computer that draws on a GPU draws the same views in a fraction of the time, and less load leaves more
+time for drawing. Frames are shown at the 60 Hz refresh, so a frame that takes a little more than 16.7 ms to draw
+shows at 30 fps and one a little less at 60. The time to draw a frame (a render, until reading one of its pixels back
+says it is drawn) is the steadier measure. A click's latency is mostly the API's answer, and depends little on
+drawing.
+
+Measured 2026-12-03 at main `5cd0095`, the web app's development server and the API (`--reload`) on the same machine,
+on copies of the student (`igneous_persona_poster`) and of the scale database (`igneous_scale`), each migrated to 0023
+and rebuilt with the model off:
+
+| | The student, centred on Mira | Scale (120,139 emails), centred on Jeff Dasovich, who has the most mail |
+|---|---|---|
+| Opening view | 20 nodes, 33 links | 19 nodes, 40 links |
+| ... frames a second at rest / turning; a frame's draw, p50 | 59.4 / 59.6 fps; 11.3 ms | 53.0 / 49.2 fps; 15.2 ms |
+| Largest view: every node of the opening view open | 84 nodes, 166 links, after 19 clicks | 103 nodes, 813 links, after 18 clicks |
+| ... frames a second at rest / turning | **33.8 / 32.7 fps** | **4.7 / 4.8 fps** (9.6 / 10.2 in one of the three runs) |
+| ... a frame's draw, p50 / p95 | 20.3 / 27.3 ms | 197 / 277 ms (89, 197 and 204 ms at p50 in the three runs) |
+| A click, from the press to the first frame that draws what it revealed, p50 / **p95** | 0.42 / **0.53 s** | 0.81 / **1.47 s** |
+| ... of which the API's answer, p95 | 0.38 s | 1.42 s |
+| Load average before a run / after it | 1.08 to 1.44 / 1.91 to 2.08 | 1.41 to 1.49 / 1.41 to 1.82 |
+
+How to read it, and the proposal's target of 10k nodes at 30 fps:
+- **The explorer doesn't draw 10,000 nodes,** so the target isn't met as written, and it isn't the test of this
+  explorer. Its views are bounded: about 20 nodes when it opens, and at most 12 to 25 more for each click.
+- **Links, not nodes, set a frame's cost.** The student's largest view (84 nodes, 166 links) draws in 20 ms. The scale
+  one has 103 nodes and 813 links, the ties among a busy person's correspondents, and takes 197 ms.
+- **For bounded views the criterion reads:** the views a session reaches draw at 30 fps or more, and a click shows what
+  it reveals within about a second.
+- **In software rendering on this machine,** the student meets it: its largest view shows at 33.8 fps, and clicks take
+  0.53 s at p95. At scale the opening view meets it (53 fps), but the largest view the clicks reach shows at 4.7 fps,
+  and clicks take 1.47 s at p95, 1.42 s of it the API's answer.
+- **On a GPU** the same views would draw in a fraction of the time. That wasn't measured here, so whether the scale
+  view reaches 30 fps on a GPU is still open.
 
 ## LightRAG on Igneous's graph
 
