@@ -2,6 +2,8 @@
 # also runs on its own with the source it was built from.
 FROM node:22-alpine
 WORKDIR /app
+# Next.js sends anonymous usage data to Vercel unless this is set (package.json's scripts set it too).
+ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
