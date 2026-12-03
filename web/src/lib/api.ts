@@ -318,7 +318,11 @@ export type SourceInfo = {
   cli: string | null;
   status: "not_set_up" | "ready" | "syncing" | "needs_attention";
   message: string | null;
+  /** The records it stored, each counted once: what other entries stored under its id counts for them. */
   items: number;
+  /** How `items` is made when that isn't plain: which entries stored records under its id (and count them), and for
+   *  the persona, where the records it brought count. */
+  counted: string | null;
   last_sync: string | null;
   accounts: { account: string; last_sync: string | null }[];
   requirements_ok: boolean;

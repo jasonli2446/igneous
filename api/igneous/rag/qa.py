@@ -255,8 +255,11 @@ def answer(s: Session, question: str, f: Filters | None = None, use_graph: bool 
            mode: str = "hybrid") -> dict:
     """A cited answer, or `answerable: false` with what is missing. `citations` (each an evidence passage with its
     chunk, source item and node ids) is empty unless the answer stands; `evidence` is everything the model saw;
-    `filters` is what narrowed the search (constraints.describe), within the opted-in sources."""
+    `filters` is what narrowed the search (constraints.describe), within the opted-in sources. With hosted calls off or
+    no key, it raises llm.LLMDisabled at once, before it searches: no answer could come of the search."""
     t0 = time.time()
+    if (why := llm.unavailable()) is not None:
+        raise llm.LLMDisabled(why)
     found = gather(s, question, f, use_graph, mode)
     if found.refusal:
         return _not_opted_in(found.refusal, found.filters)

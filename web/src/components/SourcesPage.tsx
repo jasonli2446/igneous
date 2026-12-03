@@ -213,9 +213,12 @@ function SourceCard({ source, busy, onSync, onRefresh, noticed = false }: {
                 : "Nothing imported yet"}
             </p>
           )}
-          <p className={`mt-1 max-w-xl text-xs leading-5 ${source.model.allowed === "no" ? "text-muted" : "text-accent"}`}>
-            {source.model.note}
-          </p>
+          {source.counted && <p className="mt-1 max-w-xl text-xs leading-5 text-muted tabular-nums">{source.counted}</p>}
+          {source.model.note && (
+            <p className={`mt-1 max-w-xl text-xs leading-5 ${source.model.allowed === "no" ? "text-muted" : "text-accent"}`}>
+              {source.model.note}
+            </p>
+          )}
         </div>
         <div className="shrink-0">{action}</div>
       </div>
@@ -425,7 +428,8 @@ export default function SourcesPage() {
   // Why this database takes nothing from several sources at once (it is the persona's): said once, above them all.
   const refusals = page ? page.sources.filter((s) => s.refused && s.message).map((s) => s.message) : [];
   const notice = refusals.find((m, i) => refusals.indexOf(m) !== i) ?? null;
-  // Every source counts, exports included: one imported export is enough to build a graph from.
+  // Every record counts once, for the entry that stored it, exports included: one imported export is enough to build
+  // a graph from.
   const total = page?.sources.reduce((n, s) => n + s.items, 0) ?? 0;
   const dismiss = () => router.replace("/settings", { scroll: false });
 
