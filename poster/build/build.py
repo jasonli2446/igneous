@@ -121,7 +121,7 @@ def title_band() -> str:
             f'text(font: "{S.DISPLAY}", weight: "bold", size: 44pt, tracking: 0.16em, fill: accent)[{esc(C.KICKER)}], '
             f'v(0.32in), text(font: "{S.DISPLAY}", weight: "black", size: 132pt, fill: ink)[{esc(C.TITLE)}], '
             f'v(0.62in), text(size: 36pt, weight: "semibold")[{esc(C.TEAM)}], '
-            f'v(0.24in), text(size: 28pt, fill: ink2)[{esc(C.COURSE)} · {esc(C.MENTOR)}])')
+            f'v(0.24in), text(size: 28pt, fill: ink2)[{esc(C.COURSE + (' · ' + C.MENTOR if C.MENTOR else ''))}])')
     qr = FIG / "qr.svg"
     qr_body = (f'image("{qr}", width: 3.0in, height: 3.0in)' if qr.exists()
                else 'missing("QR to the repository", 3.0in, 3.0in)')
@@ -131,7 +131,7 @@ def title_band() -> str:
     logo_file = standin_file("logo")
     logo = (f'block(width: 5.6in, height: 2.4in, align(right + horizon, image("{logo_file}", width: 5.6in, '
             f'height: 2.4in, fit: "contain")))' if logo_file
-            else 'standin(5.6in, 2.4in)[D: the CWRU logo (official artwork)]')
+            else 'block(width: 0.01in, height: 0.01in)')
     right = (f'stack(dir: ltr, spacing: 0.5in, {logo}, '
              f'block(height: 3.0in, align(horizon, {url})), {qr_body})')
     rule = f'#place(top + left, dx: {M}in, dy: {Y_TITLE + TITLE_H + 0.2:.3f}in, line(length: {W}in, ' \

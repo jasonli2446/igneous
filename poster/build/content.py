@@ -5,23 +5,23 @@ KICKER = "IGNEOUS"
 TITLE = "A map of your life that shows its work"
 TEAM = "Aadhav Bharadwaj · Joseph Falkenburg · Tara Girisaballa · Jason Li · Jessica Van Horne"
 COURSE = "CSDS 395 Senior Project · Case Western Reserve University"
-MENTOR = "Faculty mentor: [STAND-IN D: name] · [STAND-IN D: department]"
-OMIT_B = False  # True prints §4 without stand-in B (the Why panel) if it can't be captured
+MENTOR = ""
+OMIT_B = True  # True prints §4 without stand-in B (the Why panel) if it can't be captured
 
 # What the AI model adds, measured by the teammate with the model key (HANDOFF.md, "With the AI model"). A value left
 # None prints its sentence as a STAND-IN with blanks. MODEL_OMIT = True leaves these sentences out: a last resort,
 # since the poster then shows nothing the model does.
 MODEL = {
-    "c_name": None,      # §1: the name the model gives the Iceland chapter
-    "judged": None,      # §4: links the AI checker judged in the student's build (model on)
-    "kept": None,        # §4: of those, kept
-    "dropped": None,     # §4: dropped
-    "to_check": None,    # §4: left unsure, for you to check
-    "key_result": None,  # §4: the answer-key result with the model on, e.g. "the answer key still finds 0 errors"
-    "e_instance": None,  # §6: what Ask's answer to the drawn question did, e.g. "names both, citing the reply"
-    "e_full": None,      # §6: answerable questions (of 70) whose answer cites the right email, Igneous
-    "e_base": None,      # §6: the same with meaning search alone
-    "e_declined": None,  # §6: unanswerable questions (of 12) Ask declined
+    "c_name": "Iceland Ring Road trip",      # §1: the name the model gives the Iceland chapter
+    "judged": 919,      # §4: links the AI checker judged in the student's build (model on)
+    "kept": 810,        # §4: of those, kept
+    "dropped": 96,     # §4: dropped
+    "to_check": 13,    # §4: left unsure, for you to check
+    "key_result": "on the answer key it finds 13 of 14 chapters (2 twice) and places 11 of 12",  # §4: the answer-key result with the model on, e.g. "the answer key still finds 0 errors"
+    "e_instance": "names Scott Neal and Tom Martin and the time, citing the reply",  # §6: what Ask's answer to the drawn question did, e.g. "names both, citing the reply"
+    "e_full": 61,      # §6: answerable questions (of 70) whose answer cites the right email, Igneous
+    "e_base": 52,      # §6: the same with meaning search alone
+    "e_declined": 12,  # §6: unanswerable questions (of 12) Ask declined
 }
 MODEL_OMIT = False
 QR_LABEL = "Code, docs and how to run it"
