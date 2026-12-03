@@ -17,6 +17,8 @@
                           member at once
   derived_edge_unsupported a derived link that cites no record: none of its own, no evidence row, and no record at
                           either end (an identity link is judged from the two identities, and needs none)
+  affiliation_from_notice a link to where someone works or studies (WORKED_AT, MEMBER_OF) that cites a notification or
+                          marketing record (graph/organizations.py)
 """
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -168,8 +170,24 @@ def unsupported_violations(s: Session) -> list[Violation]:
                 ORDER BY e.id"""))]
 
 
+def affiliation_violations(s: Session) -> list[Violation]:
+    """Where someone works or studies is read from conversations only: no WORKED_AT or MEMBER_OF link cites a
+    notification or marketing record, as its own record or as evidence."""
+    from igneous.graph.organizations import CONVERSATIONAL
+
+    return [Violation(code="affiliation_from_notice", edge_id=r.id,
+                      details={"type": r.type, "extractor": r.extractor, "source_item_id": r.sid},
+                      message=f"a {r.type} ({r.extractor}) cites a {r.item_class} record")
+            for r in s.execute(text(f"""
+                SELECT DISTINCT ON (e.id) e.id, e.type, e.extractor, si.id AS sid, si.item_class FROM edges e
+                LEFT JOIN edge_evidence ev ON ev.edge_id = e.id
+                JOIN source_items si ON si.id IN (e.source_item_id, ev.source_item_id)
+                WHERE e.type IN ('WORKED_AT', 'MEMBER_OF') AND NOT {CONVERSATIONAL}
+                ORDER BY e.id, si.id"""))]
+
+
 def check(s: Session) -> list[Violation]:
     """Every check above, in order."""
     return [*rejected_pair_violations(s), *registry_violations(s), *alias_violations(s), *dropped_violations(s),
             *orphan_project_violations(s), *domain_violations(s), *one_thing_violations(s),
-            *unsupported_violations(s)]
+            *unsupported_violations(s), *affiliation_violations(s)]

@@ -157,6 +157,29 @@ def test_what_is_opted_in_is_shared_and_the_rest_is_counted(graph):
     assert call("why_connected", a=g["me"], b=g["sam"])["b"]["name"] == "Sam Shared"
 
 
+def test_an_introduction_names_its_introducer_only_as_any_name_is(graph):
+    """Sam was introduced to you by Pat, whom only texts name: `why_connected` and `timeline` say who introduced you by
+    id, and count the name; Sam's other address, introduced to you by Sam, names him."""
+    g = graph
+    with SessionLocal() as s:
+        for a, by in ((g["sam"], g["pat"]), (g["sam2"], g["sam"])):
+            s.execute(text("""INSERT INTO edges (src, dst, type, props, extractor, extractor_version, valid_from)
+                              VALUES (:a, :me, 'INTRODUCED', jsonb_build_object('introducer', CAST(:by AS bigint)),
+                                      'relationship-history', '1', :t)"""), {"a": a, "me": g["me"], "by": by, "t": T0})
+        s.commit()
+    for other, introducer in ((g["sam"], {"node_id": g["pat"]}),
+                              (g["sam2"], {"node_id": g["sam"], "name": "Sam Shared"})):
+        why = call("why_connected", a=g["me"], b=other)
+        (link,) = [x for x in why["direct_links"] if x["type"] == "INTRODUCED"]
+        assert (link["says"], link["introducer"]) == ("was introduced to", introducer)
+        dated = call("timeline", node_id=g["me"], other_node_id=other)
+        (e,) = [x for x in dated["edges"] if x["type"] == "INTRODUCED"]
+        assert e["introducer"] == {"id": introducer["node_id"], **({"name": "Sam Shared"} if "name" in introducer else {})}
+        if "name" not in introducer:
+            assert why["withheld"]["nodes"]["Person"] >= 1 and dated["withheld"]["nodes"]["Person"] >= 1
+        assert not [m for m in PRIVATE if m in json.dumps(why) + json.dumps(dated)]
+
+
 def test_with_nothing_opted_in_only_structure_and_counts_leave(graph, monkeypatch):
     monkeypatch.setattr(settings, "llm_sources", "")
     for tool, args in every_call(graph):

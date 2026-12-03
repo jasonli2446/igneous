@@ -1,4 +1,4 @@
-"""Where people work: WORKED_AT edges from people to Organization nodes, from evidence only, precision first.
+"""Where people work or study: WORKED_AT edges from people to Organization nodes, from evidence only, precision first.
 
   - Your own address at an organization's domain (you@employer.com) says you worked there, provided you wrote with
     someone else there too: a domain only you use is not an organization.
@@ -7,8 +7,10 @@
   - At those domains, everyone you wrote to and heard back from, at their address there, works there too.
   - A contact card's company: the person on the card works there, matched by every address and phone number on it.
 
-Each person and organization gets one fact, carrying every reason and evidence item behind it; its dates
-(valid_from, valid_to) are the first and last activity behind it (a contact card has none).
+Only conversations count, and only they are cited: a notification or a newsletter that reached an address says nothing
+about who works there. At a school's domain the link says only that someone was there (`props.school`): a student's
+address and a teacher's look alike. Each person and organization gets one fact, carrying every reason and evidence item
+behind it; its dates (valid_from, valid_to) are the first and last activity behind it (a contact card has none).
 
 One organization is one node, whichever stage or record meets it first. A company is keyed by its name, `org:<slug>`,
 as LinkedIn, contact cards, model mentions and your resume key it, and its email domains are its `props.domains`. A
@@ -65,6 +67,10 @@ PERSONAL_DOMAINS = frozenset({
 # The WORKED_AT edges from you that make an organization yours: your resume or LinkedIn profile (graph/profile.py),
 # what you said, and what this stage finds from your own mail.
 YOUR_ORGS = ("profile", "user", EXTRACTOR)
+# SQL: the source item `si` is one this stage reads as an exchange with someone and cites. A notification or marketing
+# (graph/item_class.py) is not: a transit alert or an airline's deals that reached your school address say nothing about
+# where you study.
+CONVERSATIONAL = "COALESCE(si.item_class, 'conversation') NOT IN ('notification', 'marketing')"
 
 
 def domain_of(value: str | None) -> str | None:
@@ -117,8 +123,9 @@ class Fact:
 
 
 def _exchanges(s: Session, mine: list[int]) -> list:
-    """Every message between you and someone at a work address: (direction, address id, key, head, item, date)."""
-    return s.execute(text("""
+    """Every conversation message between you and someone at a work address: (direction, address id, key, head, item,
+    date). A notification or a newsletter is no exchange (`CONVERSATIONAL`)."""
+    return s.execute(text(f"""
         WITH mine AS (SELECT unnest(CAST(:mine AS bigint[])) AS id),
         msgs AS (
             SELECT 'out' AS dir, r.dst AS addr, m.source_item_id AS sid
@@ -132,23 +139,24 @@ def _exchanges(s: Session, mine: list[int]) -> list:
         FROM msgs JOIN nodes p ON p.id = msgs.addr AND p.type = 'Person' AND p.key LIKE '%@%'
              AND COALESCE(p.props->>'kind', '') <> 'service'
         LEFT JOIN canonical c ON c.node_id = p.id
-        JOIN source_items si ON si.id = msgs.sid
+        JOIN source_items si ON si.id = msgs.sid AND {CONVERSATIONAL}
         ORDER BY si.occurred_at, si.id
     """), {"mine": mine}).all()
 
 
 def _own_activity(s: Session, mine: list[int]) -> dict[str, list[tuple[int, datetime | None]]]:
-    """Your own addresses -> the items they sent or received, oldest first."""
+    """Your own addresses -> the conversation messages they sent or received, oldest first: an alert or a newsletter
+    that reached your address says nothing about where you work or study."""
     out: dict[str, list] = defaultdict(list)
-    for key, sid, at in s.execute(text("""
+    for key, sid, at in s.execute(text(f"""
         SELECT p.key, m.source_item_id, si.occurred_at FROM nodes p
         JOIN edges e ON e.src = p.id AND e.type = 'SENT' JOIN nodes m ON m.id = e.dst
-        JOIN source_items si ON si.id = m.source_item_id
+        JOIN source_items si ON si.id = m.source_item_id AND {CONVERSATIONAL}
         WHERE p.id = ANY(:mine) AND p.key LIKE '%@%'
         UNION
         SELECT p.key, m.source_item_id, si.occurred_at FROM nodes p
         JOIN edges e ON e.dst = p.id AND e.type = 'RECEIVED' JOIN nodes m ON m.id = e.src
-        JOIN source_items si ON si.id = m.source_item_id
+        JOIN source_items si ON si.id = m.source_item_id AND {CONVERSATIONAL}
         WHERE p.id = ANY(:mine) AND p.key LIKE '%@%'
         ORDER BY 3, 2
     """), {"mine": mine}):

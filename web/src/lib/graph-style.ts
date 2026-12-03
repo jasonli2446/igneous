@@ -67,13 +67,28 @@ export function typeLabel(type: string, props?: Record<string, unknown>) {
 /** What a link of each type says, read from its source to its destination ("Ana is part of Atlas"). */
 const RELATION: Record<string, string> = {
   CORRESPONDS: "corresponds with", PART_OF: "is part of", INVOLVED_IN: "is involved in", RELATED_TO: "is related to",
-  ATTENDED: "attended", MENTIONS: "mentions", ABOUT: "is about", INTRODUCED: "introduced", MEMBER_OF: "is a member of",
+  ATTENDED: "attended", MENTIONS: "mentions", ABOUT: "is about", INTRODUCED: "was introduced to", MEMBER_OF: "is a member of",
   WORKED_AT: "worked at", SENT: "sent", RECEIVED: "received", IN_THREAD: "is in", REPLIES_TO: "replied to",
   AUTHORED: "authored", SAME_AS: "is the same as",
 };
 
 export function relationLabel(type: string) {
   return RELATION[type] ?? type.toLowerCase().replaceAll("_", " ");
+}
+
+/** A link the API describes: its type, the words it gives when the type alone would say it wrong ("studied at" for a
+ *  degree), and who made an introduction. */
+type Described = {
+  type: string; relation: string | null; introducer: { name: string } | null;
+  src_name: string | null; dst_name: string | null;
+};
+
+/** A link as a sentence in three parts, subject, verb and object ("Ana Ames", "is part of", "Atlas"), read from its
+ *  source to its destination. An introduction is said of whoever made it ("Ruth Adeyemi", "introduced", "Owen Brandt
+ *  and Mira Castellanos"): its two ends were introduced to each other. */
+export function linkSentence(l: Described): [string, string, string] {
+  if (l.type === "INTRODUCED" && l.introducer) return [l.introducer.name, "introduced", `${l.src_name} and ${l.dst_name}`];
+  return [l.src_name ?? "", l.relation ?? relationLabel(l.type), l.dst_name ?? ""];
 }
 
 /** Who added a link, which they can take out again: "you", or the agent's name; null for a link read from your data
