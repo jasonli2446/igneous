@@ -23,14 +23,16 @@ A record weighs what it weighs in closeness (graph/traversal.py `relationships`)
 HALF_LIFE_DAYS, split among the others on it. A topic with a record in the last LATELY_DAYS is "lately", ranked by
 those records' weight; the rest are "earlier", ranked by all of theirs.
 
-Names: with hosted models on and some of a topic's records in opted-in sources (llm.allowed_sources), one cheap-model
-call names it from short excerpts of those records alone and the words that set them apart from the rest of the
-person's opted-in conversations (its distinctive terms, below), under the rule every prompt follows (igneous/llm.py):
-the prompt carries no other text and names no node. A name says what sets its topic apart, so two topics about one
-kind of thing (dinners you cook together) are named for what each is about, never alike in other words. Names are
-cached by their exact prompt in llm_cache, and a request makes at most NAME_BUDGET calls. Otherwise, and whenever a
-call fails, a topic is named by its distinctive terms: the words and phrases its records use far more than the
-person's other records do.
+Names: with hosted models on, a person's topics with records in opted-in sources (llm.allowed_sources) are named a
+page at a time: the first LIMIT of each section, then the next LIMIT, as far as a request shows. One cheap-model call
+names a page's topics together, each from short excerpts of its opted-in records alone and the words that set them
+apart from the rest of the person's opted-in conversations (its distinctive terms, below), under the rule every prompt
+follows (igneous/llm.py): the prompt carries no other text and names no node. Named side by side, each name says what
+sets its topic apart from the others, so two topics about one kind of thing (dinners you cook together) are named for
+what each is about, never alike in other words; a name another topic already has is never given twice. A page is the
+same whatever a request shows, so a topic's name doesn't depend on how many are shown. Names are cached by their exact
+prompt in llm_cache. Otherwise, and whenever a call fails, a topic is named by its distinctive terms: the words and
+phrases its records use far more than the person's other records do.
 
 The clusters are kept per (person, graph version) (graph/dirty.py); weights, the lately split and names are worked out
 per request.
@@ -70,20 +72,21 @@ LIMIT = 6               # topics per section, by default
 ITEMS = 5               # record cards per topic, and per page of a topic's records (`topic_items`)
 ITEM_IDS = 20           # record ids per topic an MCP answer gives, the newest
 TERMS = 3               # terms in a name made from them
-NAME_BUDGET = 12        # model calls per request
-EXCERPTS = 8            # records a naming prompt quotes
+EXCERPTS = 8            # records a topic's part of a naming prompt quotes
 EXCERPT_CHARS = 220
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 
 SYSTEM = (
-    "You name one topic of someone's conversations with a person they know. You get short excerpts of the messages "
-    "about it, newest first, and the words that set it apart from their other conversations with that person. Reply "
-    "with the topic's name, 2 to 6 words, the way they would say it: 'the Lisbon trip', 'rent and the landlord', "
-    "'CS 401 homework'. The name says what sets this topic apart, from the most telling of those words (a dish, a "
-    "place, a thing), never only what kind of talk it is: 'cooking dinner together' would fit every dinner they cook, "
-    "'the soup recipe' fits one. Use only what the excerpts say. No dates, no quotation marks.")
-SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"],
-          "additionalProperties": False}
+    "You name the topics of someone's conversations with a person they know. For each topic you get short excerpts "
+    "of the messages about it, newest first, and the words that set it apart from their other conversations with that "
+    "person. Name every topic, 2 to 6 words, the way they would say it: 'the Lisbon trip', 'rent and the landlord', "
+    "'CS 401 homework'. Each name says what sets its topic apart from the others, from the most telling of its words "
+    "(a dish, a place, a thing), never only what kind of talk it is: 'cooking dinner together' would fit every dinner "
+    "they cook, 'the soup recipe' fits one. No two topics share a name, or the same name in other words. Use only what "
+    "the excerpts say. No dates, no quotation marks. Answer for every topic, by its number.")
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["names"], "properties": {"names": {
+    "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["topic", "name"],
+                               "properties": {"topic": {"type": "integer"}, "name": {"type": "string"}}}}}}
 
 # Words that say nothing about a topic: function words, greetings and sign-offs, chat filler, mail plumbing, days and
 # months. A phrase never starts or ends with one, nor spans one.
@@ -480,15 +483,20 @@ def prompt(records: tuple[Record, ...], members: tuple[int, ...], sources: froze
             [records[i].id for i in quoted])
 
 
+def page_prompt(blocks: list[str]) -> str:
+    """A naming prompt's user message for a page of topics: each topic's part (`prompt`), under its number."""
+    return "\n\n".join(f"Topic {n}\n{block}" for n, block in enumerate(blocks, 1))
+
+
 def cache_key(user: str) -> str:
     return f"person-topic:{PROMPT_VERSION}:" + hashlib.sha256(f"{SYSTEM}\n{user}".encode()).hexdigest()
 
 
-def _model_name(system: str, user: str) -> str:
+def _model_names(system: str, user: str) -> dict:
+    """The cheap model's answer to a page's naming prompt: {names: [{topic, name}]}. Raises the providers' errors."""
     from igneous.llm import structured
 
-    out, _ = structured(system, user, SCHEMA, max_tokens=60, model=settings.llm_cheap_model)
-    return str(out.get("name") or "")
+    return structured(system, user, SCHEMA, max_tokens=800, model=settings.llm_cheap_model)[0]
 
 
 def clean_name(name: str) -> str:
@@ -496,41 +504,42 @@ def clean_name(name: str) -> str:
     return name[:80]
 
 
-def model_names(prompts: dict[int, str], model: Callable[[str, str], str] = _model_name, may_call: bool = True,
-                budget: int | None = None) -> dict[int, str]:
-    """{topic: name} for the topics whose prompt (`prompts`, topic -> user message) has a cached name, or gets one
-    from `model` within `budget` calls (NAME_BUDGET by default; IGNEOUS_LLM_WORKERS at a time) when `may_call`.
-    A name the model gives is cached as it arrives; a call that fails leaves its topic out. Cache reads and writes
-    happen on this thread."""
+def name_pages(parts: list[list[str]], model: Callable[[str, str], dict] = _model_names,
+               may_call: bool = True) -> list[list[str | None]]:
+    """The names of each page of topics (`parts`: each topic's part of the prompt, `prompt`, page by page). A page's
+    are given together, in one cheap-model call (IGNEOUS_LLM_WORKERS at a time), so that each says what sets its topic
+    apart from the others, and cached by the exact prompt as they arrive. None for a topic the model left out, and for
+    every topic of a page whose call fails or isn't made (the model is off, or no names are cached and `may_call` is
+    False). Cache reads and writes happen on this thread."""
     from igneous.llm import LLMDisabled, cache_lookup, cache_store, concurrently
 
-    budget = NAME_BUDGET if budget is None else budget
-    named: dict[int, str] = {}
-    todo: list[tuple[int, str]] = []
-    for topic, user in prompts.items():
+    users = [page_prompt(blocks) for blocks in parts]
+    given: list[list[str] | None] = []
+    for user in users:
         try:
             hit = cache_lookup(cache_key(user))
         except Exception as e:  # a cache we can't read is a name we don't have: never break the inspector
-            log.info("topic name cache unreadable: %s", type(e).__name__)
+            log.info("topic names cache unreadable: %s", type(e).__name__)
             hit = None
-        if hit and hit.get("name"):
-            named[topic] = hit["name"]
-        elif may_call and len(todo) < budget:
-            todo.append((topic, user))
-    for (topic, user), answer in zip(todo, concurrently((lambda u=user: model(SYSTEM, u)) for _t, user in todo),
-                                     strict=True):
+        given.append(hit.get("names") if hit else None)
+    todo = [k for k, names_ in enumerate(given) if names_ is None] if may_call else []
+    for k, answer in zip(todo, concurrently((lambda u=users[k]: model(SYSTEM, u)) for k in todo), strict=True):
         if isinstance(answer, LLMDisabled):
             break  # off or not configured: every other call would fail the same way
-        if isinstance(answer, Exception):  # unavailable, or no usable answer: this topic keeps its terms
-            log.info("topic %s not named: %s: %s", topic, type(answer).__name__, str(answer)[:120])
+        if isinstance(answer, Exception):  # unavailable, or no usable answer: the page's topics keep their terms
+            log.info("topics not named: %s: %s", type(answer).__name__, str(answer)[:120])
             continue
-        if name := clean_name(answer):
-            named[topic] = name
+        by_number = {a["topic"]: clean_name(a.get("name") or "") for a in answer.get("names") or []
+                     if isinstance(a, dict) and isinstance(a.get("topic"), int)}
+        names_ = [by_number.get(n, "") for n in range(1, len(parts[k]) + 1)]
+        if any(names_):
+            given[k] = names_
             try:
-                cache_store(cache_key(user), {"name": name})
-            except Exception as e:  # a name we can't cache is still its name
-                log.info("topic name not cached: %s", type(e).__name__)
-    return named
+                cache_store(cache_key(users[k]), {"names": names_})
+            except Exception as e:  # names we can't cache are still their names
+                log.info("topic names not cached: %s", type(e).__name__)
+    return [[(names_[n] if names_ and n < len(names_) else "") or None for n in range(len(blocks))]
+            for blocks, names_ in zip(parts, given, strict=True)]
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -595,17 +604,37 @@ def topics(s: Session, node_id: int, now: datetime | None = None) -> Topics:
     return Topics(person, c, lately, earlier, since)
 
 
-def named_by_model(c: Clustered, shown: list[Topic], sources: frozenset[str], may_call: bool,
-                   model: Callable[[str, str], str] = _model_name) -> dict[int, str]:
-    """{index in `shown`: name} for the topics a model named (cached) or names now (when `may_call`), each from
-    excerpts of its records in `sources` only."""
-    prompts = {}
+def pages(c: Clustered, sections: tuple[tuple[Topic, ...], ...], sources: frozenset[str]) -> list[list[Topic]]:
+    """The topics a model names together, page by page: page k holds the topics k*LIMIT to (k+1)*LIMIT - 1 of each
+    ranked section, counting only those with a record a prompt may quote (one in `sources`), newest first. A page is
+    the same whatever a request shows, so no topic's name depends on how many are shown."""
+    quotable = [[t for t in ranked if any(c.records[i].source in sources and c.records[i].excerpt
+                                          for i in t.cluster.members)] for ranked in sections]
+    return [sorted((t for q in quotable for t in q[k:k + LIMIT]),
+                   key=lambda t: (c.records[t.newest[0]].at, c.records[t.newest[0]].id), reverse=True)
+            for k in range(0, max(map(len, quotable), default=0), LIMIT)]
+
+
+def named_by_model(c: Clustered, sections: tuple[tuple[Topic, ...], ...], shown: list[Topic], sources: frozenset[str],
+                   may_call: bool, model: Callable[[str, str], dict] = _model_names) -> dict[int, str]:
+    """{index in `shown`: name} for the shown topics a model named: each page (`pages` of the ranked `sections`) up to
+    the last a shown topic is on, named together (cached) or now (when `may_call`), each topic from excerpts of its
+    records in `sources` only and the words that set them apart. A name an earlier topic of these pages has is never
+    given again: that topic keeps its terms."""
+    keys = {topic_key(c, t): i for i, t in enumerate(shown)}
+    on = pages(c, sections, sources)
+    on = on[:1 + max((k for k, page in enumerate(on) if any(topic_key(c, t) in keys for t in page)), default=-1)]
     pool = list(range(len(c.records)))
-    for t, topic in enumerate(shown):
-        user, _quoted = prompt(c.records, topic.cluster.members, sources, pool)
-        if user:
-            prompts[t] = user
-    return model_names(prompts, model, may_call=may_call) if prompts else {}
+    blocks = [[prompt(c.records, t.cluster.members, sources, pool)[0] for t in page] for page in on]
+    out: dict[int, str] = {}
+    taken: set[str] = set()
+    for page, names_ in zip(on, name_pages(blocks, model, may_call), strict=True):
+        for t, name in zip(page, names_, strict=True):
+            if name and name.lower() not in taken:
+                taken.add(name.lower())
+                if (i := keys.get(topic_key(c, t))) is not None:
+                    out[i] = name
+    return out
 
 
 def topic_key(c: Clustered, topic: Topic) -> str:
@@ -615,14 +644,14 @@ def topic_key(c: Clustered, topic: Topic) -> str:
 
 
 def person_topics(s: Session, node_id: int, limit: int = LIMIT, named: dict[str, str] | None = None,
-                  model: Callable[[str, str], str] = _model_name, now: datetime | None = None) -> dict:
+                  model: Callable[[str, str], dict] = _model_names, now: datetime | None = None) -> dict:
     """What you talk about with a person: {person, since, lately, earlier, more, records}. `lately` and `earlier` hold
     up to `limit` topics each: {key, name, named_by ('model' or 'terms'), terms, records, recent, first, last,
     sources, thread ({id, name}, or None), conversations (the group conversations it happened in), items (the newest
     ITEMS record cards; `topic_items` pages through the rest)}; `more` counts the topics left out of each, and
     `records` the conversations clustered. A phone number reads as its contact (`named`, traversal.names by default).
-    `model(system, user) -> str` is injectable for tests. Raises identity.NotFound, and ValueError when the node is
-    not a person or is you."""
+    `model(system, user) -> dict`, the model's answer to a page's naming prompt, is injectable for tests. Raises
+    identity.NotFound, and ValueError when the node is not a person or is you."""
     from igneous.items import cards as cards_of
     from igneous.llm import allowed_sources
 
@@ -630,7 +659,7 @@ def person_topics(s: Session, node_id: int, limit: int = LIMIT, named: dict[str,
     c, person = found.clustered, found.person
     named = names(s) if named is None else named
     shown = [*found.lately[:limit], *found.earlier[:limit]]
-    by_model = named_by_model(c, shown, allowed_sources(), settings.llm_enabled, model)
+    by_model = named_by_model(c, (found.lately, found.earlier), shown, allowed_sources(), settings.llm_enabled, model)
 
     blocked = rejected(s)
     threads = sorted({t.cluster.thread for t in shown if t.cluster.thread is not None})

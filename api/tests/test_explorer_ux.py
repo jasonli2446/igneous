@@ -129,9 +129,9 @@ def test_summary_uses_model_and_caches_it(db, monkeypatch):
 
 
 def stand_in(sent: list):
-    """A stand-in for the cheap model that writes as it did for the student (#350): the owner by the name a line gives
-    them unless the prompt names its reader, and someone's counts as a rank among yours unless the prompt says whose
-    counts they are."""
+    """A stand-in for the cheap model that writes as a model does from facts that don't tell it enough: it calls the
+    owner by the name a line gives them unless the prompt names its reader, and ranks someone among your contacts from
+    their own counts unless the prompt says whose counts they are or gives the rank."""
     def model(system, user):
         sent.append((system, user))
         lines = user.splitlines()
@@ -140,6 +140,9 @@ def stand_in(sent: list):
         if files:
             owner = files[0].removesuffix("_Resume.docx").replace("_", " ")
             return "It holds your resume." if owner == reader else f"{owner} is connected to it."
+        rank = next((x.split(": ", 1)[1] for x in lines if x.startswith("Rank by messages with you: ")), None)
+        if rank:
+            return f"Ada is {rank.replace('of the', 'of')}."
         first = next(x for x in lines if x.startswith("- ")).removeprefix("- ").split(":")[0].removeprefix("Person ")
         whose = any(x.startswith("Connections of ") for x in lines)
         return f"Ada writes most with {first}." if whose else f"Ada Example is your most frequent contact after {first}."
@@ -147,11 +150,10 @@ def stand_in(sent: list):
 
 
 def test_the_model_writes_to_you_and_ranks_only_what_the_facts_rank(db, monkeypatch):
-    """Read by the model, the student's summaries named her in the third person ("Mira Castellanos is connected to your
-    Tidepool materials", from her resume's file name), ranked a colleague among her contacts from that colleague's own
-    counts ("Priya Raman has been your most frequent contact"), and read "none in the last 30 days" against no day
-    (#350). The prompt names its reader, says whose a person's counts are, and gives no count relative to a day it
-    doesn't state; its instructions say to write to the reader as "you" and to rank only what the facts rank."""
+    """A note on someone's panel is written to you: the prompt names its reader, says whose a person's counts are,
+    gives where they stand among the people you share messages with as a rank line of its own, and gives no count
+    relative to a day it doesn't state. Its instructions say to write to the reader as "you" and to rank only as the
+    facts do. A project holding your resume, whose file name is your name, is written to you the same way."""
     sent = []
     theirs = {**facts(), "reader": {"id": 9, "name": "Mo Self"}}
     theirs["connections"][0] = {**theirs["connections"][0], "id": 9, "name": "Mo Self", "you": True}
@@ -162,8 +164,14 @@ def test_the_model_writes_to_you_and_ranks_only_what_the_facts_rank(db, monkeypa
     monkeypatch.setattr(summary.settings, "llm_sources", "email")
     assert summary.summarize(db, 1, model=stand_in(sent))["summary"] == "Ada writes most with you."
     ((system, user),) = sent
-    assert 'call them "you" and "your", never by name' in system and "rank among your contacts" in system
+    assert 'call them "you" and "your", never by name' in system and "only a Rank line says" in system
     assert "last 30 days" not in user and "Messages: 40, from Jan 2001 to Jun 2001" in user.splitlines()
+    assert not any(x.startswith("Rank") for x in user.splitlines())  # no rank the facts don't give
+    # Where Ada stands among the people you share messages with is given, so it is stated, not worked out.
+    theirs["stats"] = {**theirs["stats"], "rank": {"place": 2, "of": 5}}
+    assert summary.summarize(db, 1, model=stand_in(sent))["summary"] == \
+        "Ada is 2nd of 5 people you share messages with."
+    assert "Rank by messages with you: 2nd of the 5 people you share messages with" in sent[-1][1].splitlines()
     # A project holding your resume, whose file name is your name: the reader line says who that is.
     project = {"node": {"id": 1, "type": "Project", "name": "Tidepool", "key": "profile:tidepool"},
                "stats": {"total_people": 2, "sources": ["drive"]}, "reader": {"id": 9, "name": "Mo Self"},

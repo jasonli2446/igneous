@@ -509,8 +509,8 @@ def test_a_resume_the_model_reads_puts_its_class_projects_in_their_classes_and_t
     assert state() == (rows, classes, names)  # a second run changes nothing
 
 
-# Two versions of a resume, each listing coursework by title, as the student's do (#349): one written while CS 341 was
-# taught, one while CS 481 was, which also lists the capstone's project with its course.
+# Two versions of a resume, each listing coursework by title, as the student's do: one written while CS 341 was taught,
+# one while CS 481 was, which also lists the capstone's project with its course.
 OLD_RESUME = ("Mo Self\nResume\nEducation\nState University, B.S. Computer Science\n"
               "Coursework: Operating Systems (in progress), Data Structures\nProjects\n"
               "Campus bike dashboard: dock availability from the city's open data.\n" + "experience " * 60)
@@ -528,11 +528,11 @@ TITLES = {"CS 341": "Operating Systems", "CS 481": "Senior Capstone"}  # how the
 
 @pytest.mark.usefixtures("local_models")
 def test_a_resume_shows_you_took_a_class_and_is_no_part_of_it(db, monkeypatch):
-    """With the model on, the judge gives each class its title as a defining term ("CS 341 Operating Systems"), as it
-    did for the student, and a resume lists coursework by title. A resume written while a class was taught names its
-    title, and the class's code too when it lists the class's project, but describes you: it is no record of the class,
-    even through the project it lists for it, which the class holds as its part. The project of your resume that
-    stands on its own still holds the resume that lists it."""
+    """With the model on, the judge gives each class its title as a defining term ("CS 341 Operating Systems"), and a
+    resume lists coursework by title. A resume written while a class was taught names its title, and the class's code
+    too when it lists the class's project, but describes you: it is no record of the class, even through the project it
+    lists for it, which the class holds as its part. The project of your resume that stands on its own still holds the
+    resume that lists it."""
     capstone(db)
     for i in range(6):
         life_threads._mail(db, f"cs341-{i}", "prof.moss@state.edu", [ME], f"CS 341 week {i + 1}", at(5 + 7 * i),

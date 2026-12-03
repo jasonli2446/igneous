@@ -392,9 +392,11 @@ def test_topics_share_what_the_opted_in_records_say_and_count_the_rest(graph, mo
     # A name the model gave from the mail alone is shared; the tool itself never asks for one.
     monkeypatch.setattr(settings, "llm_enabled", True)
     with SessionLocal() as s:
-        person_topics(s, g["sam"], model=lambda system, user: "the Atlas demo")
+        person_topics(s, g["sam"], model=lambda system, user: {"names": [{"topic": 1, "name": "the Atlas demo"},
+                                                                          {"topic": 2, "name": "the platform launch"}]})
         s.commit()
-    assert {t["name"] for t in call("topics", person_node_id=g["sam"])["earlier"]} == {"the Atlas demo"}
+    assert {t["name"] for t in call("topics", person_node_id=g["sam"])["earlier"]} == {"the Atlas demo",
+                                                                                       "the platform launch"}
     monkeypatch.setattr(settings, "llm_sources", "")
     nothing = call("topics", person_node_id=g["sam"])
     assert (nothing["name"], nothing["lately"], nothing["earlier"]) == (None, [], [])

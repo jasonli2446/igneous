@@ -217,36 +217,49 @@ def test_without_an_owner_their_conversations_are_theirs(talk, model_off):
     assert t.items["to-bo"] in shown(garden)  # nobody is "you": what she wrote Bo counts too
 
 
-def test_the_model_names_each_topic_once_within_its_budget(talk, monkeypatch):
-    t = talk
-    calls = []
-
+def by_topic(name_of, sent=None):
+    """A stand-in for the model: names each topic of a page's prompt by `name_of(its part of the prompt)`, and keeps
+    each prompt in `sent`."""
     def model(system, user):
-        calls.append(user)
-        return {"tomatoes": "the garden", "Lisbon": "the Lisbon trip"}.get(
-            next((k for k in ("tomatoes", "Lisbon") if k in user), ""), "rent and the landlord")
+        if sent is not None:
+            sent.append(user)
+        parts = re.split(r"^Topic (\d+)\n", user, flags=re.M)[1:]
+        return {"names": [{"topic": int(n), "name": name_of(part)}
+                          for n, part in zip(parts[::2], parts[1::2], strict=True)]}
+    return model
 
+
+def garden_lisbon_rent(part: str) -> str:
+    return next((name for word, name in (("tomatoes", "the garden"), ("Lisbon", "the Lisbon trip")) if word in part),
+                "rent and the landlord")
+
+
+def test_the_model_names_a_page_of_topics_together_once(talk, monkeypatch):
+    t = talk
+    sent = []
+    model = by_topic(garden_lisbon_rent, sent)
     monkeypatch.setattr(settings, "llm_enabled", True)
     monkeypatch.setattr(settings, "llm_sources", "gmail,imessage")
     out = topics(t, model=model)
     assert [x["name"] for x in out["lately"] + out["earlier"]] == ["the garden", "the Lisbon trip",
                                                                    "rent and the landlord"]
-    assert all(x["named_by"] == "model" for x in out["lately"] + out["earlier"]) and len(calls) == 3
-    assert topics(t, model=model)["lately"][0]["name"] == "the garden" and len(calls) == 3  # cached
+    assert all(x["named_by"] == "model" for x in out["lately"] + out["earlier"])
+    assert len(sent) == 1 and sent[0].count("Excerpts:") == 3  # one call names the page's three topics
+    assert topics(t, model=model)["lately"][0]["name"] == "the garden" and len(sent) == 1  # cached
     # Only opted-in records are quoted: with the texts out, the garden (all texts) is named by its terms.
     monkeypatch.setattr(settings, "llm_sources", "gmail")
-    calls.clear()
+    sent.clear()
     out = topics(t, model=model)
-    assert out["lately"][0]["named_by"] == "terms" and all("tomatoes" not in c for c in calls)
-    assert all("Lisbon tram" not in c for c in calls)  # the group chat's texts aren't quoted either
+    assert out["lately"][0]["named_by"] == "terms" and all("tomatoes" not in c for c in sent)
+    assert all("Lisbon tram" not in c for c in sent)  # the group chat's texts aren't quoted either
 
 
 def test_two_topics_of_one_kind_are_named_for_what_sets_each_apart(talk, monkeypatch):
     """You and Dana cook dinner together often, pesto pasta one week and soup another: two topics of one kind. Named
-    each from its own excerpts alone, the model called the student's three such topics "making dinner together",
-    "cooking dinner together" and "cooking and sharing meals" (#350). Each prompt now says what sets its topic apart
-    from the rest of your conversations with them (its distinctive words, from opted-in records only), and the name
-    says it. A stand-in names as the model did: by the kind of talk, unless the prompt says what sets the topic apart."""
+    side by side, each from its own excerpts and the words that set it apart from the rest of your conversations with
+    her (read from opted-in records only), each is named for what it is about. A stand-in names as a model does when it
+    sees one topic's excerpts alone: by the kind of talk, unless the prompt says what sets the topic apart. And should
+    the model name two topics alike, only the first keeps the name: the other keeps its terms."""
     t = talk
     for i, days in enumerate((70, 72, 74)):
         t.say(f"pesto{i}", t.dana, [t.me], days, 4, f"[19:00] Dana Kim: making dinner tonight, pesto pasta again ({i})")
@@ -255,41 +268,60 @@ def test_two_topics_of_one_kind_are_named_for_what_sets_each_apart(talk, monkeyp
     t.s.execute(text("UPDATE graph_version SET version = version + 1"))
     sent = []
 
-    def model(system, user):
-        sent.append(user)
-        apart = re.search(r"^What sets it apart from their other conversations: (.*)$", user, re.M)
+    def by_kind(part):
+        apart = re.search(r"^What sets it apart from their other conversations: (.*)$", part, re.M)
         return f"the {apart.group(1).split(', ')[0]}" if apart else "cooking dinner together"
 
     monkeypatch.setattr(settings, "llm_enabled", True)
     monkeypatch.setattr(settings, "llm_sources", "gmail,imessage")
-    out = topics(t, model=model)
+    out = topics(t, model=by_topic(by_kind, sent))
     shown_ = out["lately"] + out["earlier"]
     dinner = {kind: x["name"] for x in shown_ for kind in ("pesto pasta", "soup") if kind in x["terms"]}
     assert dinner["pesto pasta"] != dinner["soup"] and len({x["name"] for x in shown_}) == len(shown_), dinner
-    apart = [u.splitlines()[-1] for u in sent]
-    assert any("pesto pasta" in a for a in apart) and any("soup" in a for a in apart)
-    assert "never only what kind of talk it is" in pt.SYSTEM
+    apart = re.findall(r"^What sets it apart from their other conversations: (.*)$", sent[0], re.M)
+    assert len(sent) == 1 and any("pesto pasta" in a for a in apart) and any("soup" in a for a in apart)
+    assert "never only what kind of talk it is" in pt.SYSTEM and "No two topics share a name" in pt.SYSTEM
+    # Named alike all the same, only the first of the page (the newest) keeps the name: the rest keep their terms.
+    t.s.execute(text("DELETE FROM llm_cache"))
+    out = topics(t, model=by_topic(lambda part: "cooking dinner together"))
+    shown_ = out["lately"] + out["earlier"]
+    assert [x["name"] for x in shown_ if x["named_by"] == "model"] == ["cooking dinner together"]
+    assert shown_[0]["named_by"] == "model" and len({x["name"] for x in shown_}) == len(shown_)
     # The words come from opted-in records only: with the texts out, the dinners (all texts) aren't named by the model.
     monkeypatch.setattr(settings, "llm_sources", "gmail")
     sent.clear()
-    out = topics(t, model=model)
+    out = topics(t, model=by_topic(by_kind, sent))
     assert not any("pesto" in u or "soup" in u for u in sent)
     assert {x["named_by"] for x in out["lately"] + out["earlier"] if "pesto" in " ".join(x["terms"])} == {"terms"}
 
 
-def test_a_request_spends_at_most_its_budget_and_a_failure_keeps_the_terms(talk, monkeypatch):
+def test_a_page_is_one_call_whatever_a_request_shows_and_a_failure_keeps_the_terms(talk, monkeypatch):
+    """A page is the first LIMIT topics of each section, then the next LIMIT: a request names the pages it shows, each
+    in one call, so a topic's name is the same however many are shown. A name an earlier page gave is never given
+    again, and a call that fails leaves its page's topics their terms."""
     t = talk
-    calls = []
-
-    def model(system, user):
-        calls.append(user)
-        raise RuntimeError("model unavailable")
-
+    sent = []
+    # Rent is named like the garden, a name the first page gave.
+    model = by_topic(lambda part: "the garden" if "landlord" in part else garden_lisbon_rent(part), sent)
     monkeypatch.setattr(settings, "llm_enabled", True)
     monkeypatch.setattr(settings, "llm_sources", "gmail,imessage")
-    monkeypatch.setattr(pt, "NAME_BUDGET", 2)
-    out = topics(t, model=model)
-    assert len(calls) == 2 and all(x["named_by"] == "terms" for x in out["lately"] + out["earlier"])
+    monkeypatch.setattr(pt, "LIMIT", 1)  # a page holds one topic of each section: the garden and Lisbon, then rent
+    out = topics(t, limit=1, model=model)
+    assert [x["name"] for x in out["lately"] + out["earlier"]] == ["the garden", "the Lisbon trip"] and len(sent) == 1
+    out = topics(t, limit=2, model=model)
+    names_ = [x["name"] for x in out["lately"] + out["earlier"]]
+    assert names_[:2] == ["the garden", "the Lisbon trip"] and len(sent) == 2 and sent[1].count("Excerpts:") == 1
+    rent = out["earlier"][1]
+    assert rent["named_by"] == "terms" and rent["name"] == " · ".join(rent["terms"])
+    t.s.execute(text("DELETE FROM llm_cache"))
+    sent.clear()
+
+    def fails(system, user):
+        sent.append(user)
+        raise RuntimeError("model unavailable")
+
+    out = topics(t, limit=2, model=fails)
+    assert len(sent) == 2 and all(x["named_by"] == "terms" for x in out["lately"] + out["earlier"])
 
 
 def test_prompts_quote_only_short_excerpts_of_their_own_records():
