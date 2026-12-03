@@ -4,7 +4,7 @@ import { useState } from "react";
 import { InlineError, Skeleton } from "@/components/ui";
 import { api, type Suggestion } from "@/lib/api";
 import type { Corrected } from "@/lib/corrections";
-import { relationLabel } from "@/lib/graph-style";
+import { linkSentence } from "@/lib/graph-style";
 
 /** The links the verifier was unsure about, most confident first, for you to answer. Each answer is a label the
  *  verifier learns from: "Right" keeps the link for good, "Wrong" removes it (with Undo), "Why?" opens its evidence.
@@ -59,9 +59,7 @@ export default function Suggestions({ items, total, error, onRetryAction, onClos
           <ul className="space-y-2">
             {items.map((s) => (
               <li key={s.edge} className="rounded-md border border-line p-2.5" aria-label={claim(s)}>
-                <p className="text-sm font-medium break-words">
-                  {s.src_name} <span className="font-normal text-muted">{relationLabel(s.type)}</span> {s.dst_name}
-                </p>
+                <LinkWords link={s} />
                 {s.reason && <p className="mt-1 text-xs leading-relaxed text-soft">{s.reason}</p>}
                 {s.confidence !== null && (
                   <p className="mt-0.5 text-[11px] text-muted">The checks&apos; confidence: {Math.round(s.confidence * 100)}%</p>
@@ -84,7 +82,16 @@ export default function Suggestions({ items, total, error, onRetryAction, onClos
   );
 }
 
-/** What a link says, in words ("Ana Ames introduced Sam Lee"). */
+/** What a link says, in words ("Ruth Adeyemi introduced Owen Brandt and Mira Castellanos"). */
 function claim(s: Suggestion) {
-  return `${s.src_name} ${relationLabel(s.type)} ${s.dst_name}`;
+  return linkSentence(s).join(" ");
+}
+
+function LinkWords({ link }: { link: Suggestion }) {
+  const [subject, verb, object] = linkSentence(link);
+  return (
+    <p className="text-sm font-medium break-words">
+      {subject} <span className="font-normal text-muted">{verb}</span> {object}
+    </p>
+  );
 }

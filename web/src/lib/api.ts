@@ -77,12 +77,18 @@ export type NodeDetail = {
   identities: Identity[];
 };
 
-/** One edge with where it came from (`how`, in plain words), the verifier's reason (when it has run) and the items it
- *  was derived from. Only an inferred one (`stated` false) can be called wrong; one you added can be removed. `from`
- *  and `to`: which way a hop of a path goes. */
+/** Who introduced the two ends of an introduction to each other. */
+export type Introducer = { id: number; name: string };
+
+/** One edge with what it says, where it came from (`how`, in plain words), the verifier's reason (when it has run)
+ *  and the items it was derived from. Only an inferred one (`stated` false) can be called wrong; one you added can be
+ *  removed. `from` and `to`: which way a hop of a path goes. */
 export type WhyEdge = {
   id: number; type: string; extractor: string; origin: Origin; stated: boolean; how: string;
   src: number; dst: number; src_name: string | null; dst_name: string | null;
+  /** What it says from src to dst when its type alone would say it wrong ("studied at"); else null. */
+  relation: string | null;
+  introducer: Introducer | null;
   verdict: "keep" | "drop" | "unsure" | null; reason: string | null; why: string | null; confidence: number | null;
   /** Who gave the verdict: its own records (a group chat that lists them), the AI checker, or you. */
   checked_by: "evidence" | "model" | "user" | null;
@@ -93,7 +99,9 @@ export type WhyEdge = {
 export type Explanation = {
   a: { id: number; name: string };
   b: { id: number; name: string };
+  /** Every message the two share, and how many conversations hold them; `conversations` lists the busiest. */
   messages: number;
+  conversation_count: number;
   // thread_id is null for a one-on-one conversation: it is the relationship itself, not a node to open.
   conversations: { thread_id: number | null; thread: string; messages: number; people: number; first: string | null;
     last: string | null; source: string; excerpt: string | null }[];
@@ -128,6 +136,7 @@ export type Suggestion = {
   edge: number; type: string; extractor: string;
   src: number; src_type: string; src_name: string; dst: number; dst_type: string; dst_name: string;
   reason: string | null; confidence: number | null; claim: string;
+  relation: string | null; introducer: Introducer | null;
 };
 export type LinkOption = { label: string; type: string; src: number; dst: number };
 
