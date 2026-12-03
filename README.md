@@ -283,9 +283,10 @@ one record per conversation per day; its first sync reads the last 90 days. `ign
 everything you set up and rebuilds every 30 minutes.
 
 **The synthetic persona** shows what mail alone can't: life threads, the backbone of schools and workplaces, the
-profile, and evidence across sources. Mira Castellanos is an invented computer science student, from August 2024 to
-October 2026. She has a mailbox, Google Takeout (chat, tasks, Meet, Maps, My Activity, Chrome, Calendar), LinkedIn,
-ChatGPT and contacts exports, and a documents folder with resumes, notes and a git checkout (`api/igneous/persona`).
+profile, and evidence across sources. Mira Castellanos is an invented computer science student, at university from
+2022 to her graduation in May 2026 and then a software engineer; her records cover August 2024 to October 2026. She
+has a mailbox, Google Takeout (chat, tasks, Meet, Maps, My Activity, Chrome, Calendar), LinkedIn, ChatGPT and contacts
+exports, and a documents folder with resumes, notes and a git checkout (`api/igneous/persona`).
 It is generated on this computer from a seed, with no network or model calls, and imported through the real
 importers into a database of its own:
 
@@ -317,13 +318,14 @@ build also names them and checks each placement. Its gold set makes it an evalua
 | A node's summary, topic names | Written from the graph's facts and a topic's distinctive words | Written by the cheap model, cached |
 
 How many calls a build makes depends on the data, and every answer is cached: a rebuild of unchanged data makes none.
-On a first build with every source opted in, the persona made 112: 86 batches of link checks, 13 judgments of its
+On a first build with every source opted in, the persona made 103: 77 batches of link checks, 13 judgments of its
 threads, 8 asking whether a name several threads share is an organization over them, 2 batches of thread pairs, 1
 batch of its folders and series, and 2 reading the resume. The Enron demo made 7 (6 batches of link checks, 1 naming an organization), plus one
 per message `--extract` reads. These were counted with a stand-in for the model that answers as a careful reader of the
-persona would. A real model's "unsure" verdicts are asked once more of the main model, which adds a few calls. With
-four calls at a time, if each took 1.5 s on the cheap model and 5 s on the main one, the persona's first build would
-wait 80 s for the model; one at a time, it would wait 275 s.
+persona would. A real model's "unsure" verdicts are asked once more of the main model, which adds a few calls. Of the
+persona's 103, the 16 that judge threads, screen folders and read the resume go to the main model and the rest to the
+cheap one: with four calls at a time, if each took 1.5 s on the cheap model and 5 s on the main one, its first build would wait about 70 s
+for the model; one at a time, about 210 s.
 
 ### The key
 

@@ -101,8 +101,9 @@ def lisbon(life: Life) -> None:
         (d(2025, 3, 14), "22:10", [(sofia, "last night in Lisbon 😭"), (dana, "miradouro at sunset was the best"),
                                    (ME, "checkout is 9, taxi at 8:30")]),
         (d(2025, 3, 15), "16:00", [(rafael, "home. already miss it"), (ME, "same")]),
-        (d(2025, 3, 20), "19:40", [(ME, "expenses are in the email, Venmo me whenever"),
-                                   (sofia, "paid!"), (dana, "paid")]),
+        (d(2025, 3, 20), "19:40", [(ME, "expenses are in the email, 78.68 each and it's all in the spreadsheet"),
+                                   (sofia, "thank you for doing the math!"),
+                                   (dana, "and you owe me 38 cents, don't think I didn't see that")]),
     ]
     for day, hhmm, lines in chat:
         zone = "lisbon" if LISBON[0] < day <= LISBON[1] else "home"
@@ -137,8 +138,8 @@ def lisbon(life: Life) -> None:
         ["", "Total", "", 314.7, ""]]}, tag="doc.lisbon-expenses")
     life.thread("Lisbon expenses: who owes what", [
         (at(d(2025, 3, 20), "19:30"), ME, [dana, sofia, rafael],
-         "Settled the Lisbon expenses: EUR 314.70 total, EUR 78.68 each. Rafael owes Mira EUR 64.28, Sofia is "
-         "owed EUR 33.32 by Dana. Spreadsheet's in our folder."),
+         "Settled the Lisbon expenses: EUR 314.70 total, EUR 78.68 each. Rafael owes Sofia EUR 33.33 and Dana "
+         "EUR 30.95, and I owe Dana EUR 0.38. Spreadsheet's in our folder."),
         (at(d(2025, 3, 20), "20:02"), rafael, [ME, dana, sofia], "Sent! Thanks for keeping track."),
     ])
     life.thread("Lisbon photos", [

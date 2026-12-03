@@ -47,6 +47,55 @@ class Line:
     tag: str | None = None
 
 
+SHORT = 3  # words: a chat line shorter than this ("omw", "got it", "yes!") may be said on any number of days
+
+
+def short(text: str) -> bool:
+    """Whether a chat line is short enough to be said again: an answer, an emoji, "omw"."""
+    return len(text.split()) < SHORT
+
+
+def turns(first: Person, second: Person, texts: list[str]) -> list[tuple[Person, str]]:
+    """Texts said back and forth, `first` first."""
+    return [(first if i % 2 == 0 else second, t) for i, t in enumerate(texts)]
+
+
+class Talk:
+    """What one conversation says over a life. A line of three words or more is said on one day only, however often
+    its people talk: `pick` gives one of `options` the conversation hasn't said yet (None once each has been), and
+    `one` gives a day's exchange from the first of a storyline's situations that has something new to say, each
+    situation at most once in its `every` days, so that no one kind of news crowds out the rest."""
+
+    def __init__(self, said: set[str], rng: random.Random):
+        self.said, self.rng = said, rng
+        self.last: dict[str, date] = {}   # situation -> the last day it was said
+        self.chosen: str | None = None    # the situation the last `one` said
+
+    def pick(self, options) -> str | None:
+        left = [o for o in options if short(o) or o not in self.said]
+        return self.rng.choice(left) if left else None
+
+    def fresh(self, lines: list[tuple[Person, str]]) -> bool:
+        """Whether an exchange says nothing the conversation said before, nor anything twice."""
+        said = [t for _who, t in lines if not short(t)]
+        return len(set(said)) == len(said) and self.said.isdisjoint(said)
+
+    def one(self, day: date, situations, every: dict[str, int] | None = None) -> list[tuple[Person, str]] | None:
+        """An exchange for `day`: what the first of `situations` (each `day -> lines or None`), in a random order,
+        says that is new; None when none has anything new that day. A situation named in `every` comes up at most
+        once in that many days. `chosen` names the situation that said it."""
+        self.chosen = None
+        for situation in self.rng.sample(situations, len(situations)):
+            name = situation.__name__
+            if name in self.last and (day - self.last[name]).days < (every or {}).get(name, 1):
+                continue
+            lines = situation(day)
+            if lines and self.fresh(lines):
+                self.last[name], self.chosen = day, name
+                return lines
+        return None
+
+
 @dataclass
 class Conversation:
     """A ChatGPT conversation: turns (when, role "user" | "assistant", text)."""
@@ -166,6 +215,7 @@ class Life:
         self.events: list[Event] = []
         self.meetings: list[Meeting] = []
         self.prompts: list[Prompt] = []
+        self.said: dict[str, set[str]] = {}               # space -> its lines of SHORT words or more, said so far
         self._ids: set[str] = set()
 
     def rng(self, stream: str) -> random.Random:
@@ -228,8 +278,14 @@ class Life:
         return sp
 
     def say(self, space: str, when: datetime, sender: Person, text: str, tag: str | None = None) -> datetime:
+        if not short(text):
+            self.said.setdefault(space, set()).add(text)
         self.lines.append(Line(when, space, sender, text, tag))
         return when
+
+    def talk(self, space: str) -> Talk:
+        """A conversation's words so far (`Talk`), to draw new ones from, with a generator of its own."""
+        return Talk(self.said.setdefault(space, set()), self.rng(f"talk:{space}"))
 
     def chat(self, space: str, start: datetime, lines: list[tuple[Person, str]], gap: tuple[int, int] = (1, 9),
              tag: str | None = None) -> datetime:
