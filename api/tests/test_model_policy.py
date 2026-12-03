@@ -705,3 +705,36 @@ def test_with_nothing_opted_in_research_calls_no_model(graph, monkeypatch):
     assert rec.prompts == []
     with SessionLocal() as s:
         assert s.execute(text("SELECT count(*) FROM research")).scalar() == 0
+
+
+def test_a_reason_names_an_address_only_an_opted_in_record_carries(db, monkeypatch):
+    """A link's reason names the address it was read from. Pat's school address is on your contact card only (not opted
+    in): the judge reads the reason with the address's kind in its place, while Sam's, which his opted-in mail
+    carries, is named."""
+    from igneous.graph import verify
+
+    me = _node(db, "Person", "me", "Mo Self", {"self": True})
+    notice = _item(db, "gmail", "n1", "Room change", "State University moved the seminar.", T0)
+    school = _node(db, "Organization", "school.test", "State University", {"kind": "school"}, item=notice)
+    sam = _node(db, "Person", "sam@school.test", "Sam Shared")
+    pat = _node(db, "Person", "pat@school.test", "Sam Shared")  # a card's address for him, outside the opt-in
+    card = _item(db, "vcard", "card/sam", "Sam Shared", "", T0)
+    _named(db, pat, card, "Sam Shared")
+    mail = _item(db, "gmail", "m1", "Lab notes", "Notes attached.\n-- Sam Shared", T0)
+    message = _node(db, "Message", "gmail:m1", "Lab notes", item=mail)
+    _edge(db, sam, message, "SENT", item=mail)
+    _edge(db, message, me, "RECEIVED", item=mail)
+    _named(db, sam, mail, "Sam Shared")
+    link = _edge(db, sam, school, "WORKED_AT", "organizations", item=mail)
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail) VALUES
+                       (:e, :i, 'wrote with you from sam@school.test', '{}'),
+                       (:e, :i, 'wrote with you from pat@school.test', '{}')"""), {"e": link, "i": mail})
+    rec = Recorder()
+    monkeypatch.setattr(llm, "chat", rec)
+    monkeypatch.setattr(llm.settings, "llm_enabled", True)
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    verify.run(db, log=None)
+    (prompt,) = rec.prompts
+    assert "pat@" not in prompt
+    assert ("[cited because: wrote with you from an address at school.test; wrote with you from sam@school.test]"
+            in prompt)

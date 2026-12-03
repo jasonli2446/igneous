@@ -4,7 +4,9 @@ Rule stages (threads, entities, organizations, resolve, history) are candidate g
 allowed to be wrong. This stage reads each derived edge's actual evidence and asks the model one question per
 edge: does this evidence show the relationship? The answer is {verdict: keep | drop | unsure, confidence,
 reason}. Nothing here is a rule about a particular kind of mistake; the same check catches a club mailing that
-made someone "part of" a game, two different people merged by name, or a project filed under the wrong org.
+made someone "part of" a game, two different people merged by name, or a project filed under the wrong org. Each record
+is shown with why the link cites it, the reason its stage gave ("wrote with you from dana@school.edu"), since that is
+what a link rests on when the record's own text doesn't show it (a climbing chat Dana writes from her school address).
 
 Verdicts are stored in `edge_verdicts`, keyed by the edge's natural identity ('Type:key' of both ends, edge type,
 extractor) so they survive stages that rebuild their edges every run, and by a digest of exactly what the judge read
@@ -59,7 +61,9 @@ from igneous.graph.derived import inferred
 # Relationships derived by heuristics, and what each claims, phrased for the judge. A third key part names a variant
 # by the kind of node A is.
 CLAIMS = {
-    ("PART_OF", "threads"): "the item is part of this thread of the person's life (trip, class, job, project...)",
+    ("PART_OF", "threads"): "the item is part of this thread of the person's life (trip, class, job, project...): it "
+                            "is about the thread itself, whoever wrote it. A classmate's question about the class, or a "
+                            "dinner booked during the trip, is part of it; whether the person took part is another claim",
     ("PART_OF", "threads", "group"): "this group chat or calendar series (A) is about this thread of the person's life "
                                      "(B): it was where the thread was planned or held, not just a chat or event "
                                      "that mentioned it once",
@@ -121,11 +125,12 @@ SAME_PERSON = ("For each edge decide from the evidence alone, knowing that one p
 
 def claim_of(edge: dict) -> tuple:
     """The claim an edge makes: (type, extractor), or its variant for the kind of node at A: a group chat or calendar
-    series about a thread, or a record that only shows a Project going on (its evidence: a notice, a search, a place;
-    every RELATED_TO the entities stage writes, and the threads stage's from anything but a person); or at B: a role,
-    for a thread the backbone placed under one."""
+    series about a thread (a one-off event is a record of it like any other), or a record that only shows a Project
+    going on (its evidence: a notice, a search, a place; every RELATED_TO the entities stage writes, and the threads
+    stage's from anything but a person); or at B: a role, for a thread the backbone placed under one."""
     kind = (edge["type"], edge["extractor"])
-    if kind == ("PART_OF", "threads") and edge["src_type"] in ("Thread", "Event"):
+    if kind == ("PART_OF", "threads") and (edge["src_type"] == "Thread"
+                                           or (edge["src_type"] == "Event" and edge.get("src_series"))):
         return (*kind, "group")
     if kind == ("RELATED_TO", "entities") or (kind == ("RELATED_TO", "threads") and edge["src_type"] != "Person"):
         return (*kind, "evidence")
@@ -158,8 +163,8 @@ def _edges(s: Session) -> list[dict]:
     rows = s.execute(text("""
         SELECT e.id, e.type, e.extractor, e.props, a.id AS src_id, b.id AS dst_id,
                a.type || ':' || a.key AS src_key, a.name AS src_name,
-               a.type AS src_type, b.type || ':' || b.key AS dst_key, b.name AS dst_name, b.type AS dst_type,
-               b.props->>'kind' AS dst_kind,
+               a.type AS src_type, COALESCE((a.props->>'series')::boolean, false) AS src_series,
+               b.type || ':' || b.key AS dst_key, b.name AS dst_name, b.type AS dst_type, b.props->>'kind' AS dst_kind,
                (SELECT array_agg(x ORDER BY x) FROM (
                    SELECT DISTINCT ev.source_item_id AS x FROM edge_evidence ev WHERE ev.edge_id = e.id
                    UNION SELECT e.source_item_id WHERE e.source_item_id IS NOT NULL) q) AS items
@@ -183,7 +188,8 @@ def _dropped(s: Session) -> list[dict]:
     that remain."""
     rows = s.execute(text("""
         SELECT d.id, d.type, d.extractor, d.props - 'verdict' - 'reason' - 'cited' AS props, a.id AS src_id,
-               b.id AS dst_id, d.src_key, a.name AS src_name, a.type AS src_type, d.dst_key, b.name AS dst_name,
+               b.id AS dst_id, d.src_key, a.name AS src_name, a.type AS src_type,
+               COALESCE((a.props->>'series')::boolean, false) AS src_series, d.dst_key, b.name AS dst_name,
                b.type AS dst_type, b.props->>'kind' AS dst_kind,
                (SELECT array_agg(x ORDER BY x) FROM (
                    SELECT c.source_item_id AS x
@@ -278,15 +284,15 @@ def _signs(ends: list[str], name: str) -> str:
     return next((end for end in ends if any(re.search(rf"\b{w}\b", end.lower()) for w in words)), "")
 
 
-def _identifier(s: Session, nid: int, key: str, sources: frozenset[str]) -> str:
+def _identifier(s: Session, nid: int | None, key: str, sources: frozenset[str]) -> str:
     """An identity's key (an address, a number, a profile) as a prompt may give it: itself when a record from an
-    opted-in source carries it (the records the spine built the identity from), else only what kind of key it is, with
-    an address's domain when an opted-in record carries an address there."""
+    opted-in source carries it (the records the spine built the identity `nid` from), else only what kind of key it
+    is, with an address's domain when an opted-in record carries an address there."""
     src = sorted(sources)
-    carried = s.execute(text("""
+    carried = nid is not None and s.execute(text("""
         SELECT EXISTS (SELECT 1 FROM spine_node_support x JOIN source_items si ON si.id = x.source_item_id
                        WHERE x.node_id = :n AND si.source = ANY(CAST(:src AS text[])))"""),
-                        {"n": nid, "src": src}).scalar()
+                                            {"n": nid, "src": src}).scalar()
     if carried:
         return key
     if "@" in key:
@@ -301,6 +307,22 @@ def _identifier(s: Session, nid: int, key: str, sources: frozenset[str]) -> str:
     if ":" in key and key.split(":", 1)[0] in kinds:
         return kinds[key.split(":", 1)[0]]
     return "a phone number" if re.fullmatch(r"\+?\d[\d\s().-]{5,}", key) else "a chat handle"
+
+
+_ADDRESS = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
+_NUMBER = re.compile(r"\+\d[\d ().-]{6,}\d")
+
+
+def _disclosed(s: Session, reason: str, sources: frozenset[str]) -> str:
+    """A stage's reason for citing a record ("wrote with you from dana@school.test") with each address or phone number
+    in it as a prompt may give an identity's key (`_identifier`): itself when an opted-in record carries it, else its
+    kind."""
+    def key(m: re.Match) -> str:
+        found = m.group(0).lower()
+        nid = s.execute(text("SELECT id FROM nodes WHERE type = 'Person' AND key = :k"), {"k": found}).scalar()
+        return _identifier(s, nid, found, sources)
+
+    return _NUMBER.sub(key, _ADDRESS.sub(key, reason))
 
 
 def _count(n: int, thing: str) -> str:
@@ -398,7 +420,9 @@ def _describe_identity(s: Session, edge: dict, sources: frozenset[str]) -> str:
 def _evidence(s: Session, edge: dict, sources: frozenset[str]) -> tuple[list[dict], bool]:
     """What the judge reads, and whether records it may not see also exist. Item evidence when the edge has it;
     otherwise the items that connect both ends (shared messages/events for people, or the thread's items the
-    person appears in). Only items from opted-in sources are shown."""
+    person appears in). Only items from opted-in sources are shown, each with why the link cites it (the reason its
+    stage gave: "wrote with you from an address at the school"), what the link rests on where the record's text doesn't
+    show it."""
     ids = [i for i in (edge["items"] or []) if i]
     if not ids and edge["dst_type"] == "Project":
         # A membership with no recorded evidence: the project's own items this person is on (not anything they
@@ -429,13 +453,17 @@ def _evidence(s: Session, edge: dict, sources: frozenset[str]) -> tuple[list[dic
         SELECT si.id, si.source, si.occurred_at, {when.date_only_sql('si')} AS date_only,
                coalesce(si.title, '') AS title, left(coalesce(si.body_text, ''), 1200) AS body,
                (SELECT count(*) FROM jsonb_array_elements(COALESCE(si.raw_meta->'to', '[]') || COALESCE(si.raw_meta->'cc', '[]'))) AS recipients,
+               (SELECT array_agg(DISTINCT ev.kind ORDER BY ev.kind) FROM edge_evidence ev
+                WHERE ev.edge_id = :edge AND ev.source_item_id = si.id AND ev.kind <> 'verified-on') AS why,
                EXISTS (SELECT 1 FROM source_items o WHERE o.id = ANY(:ids)
                        AND NOT (o.source = ANY(CAST(:src AS text[])))) AS unseen
         FROM source_items si WHERE si.id = ANY(:ids) AND si.source = ANY(CAST(:src AS text[]))
         ORDER BY si.occurred_at DESC NULLS LAST, si.id DESC LIMIT :n
-    """), {"ids": ids, "src": sorted(sources), "n": MAX_EVIDENCE}).mappings().all()
+    """), {"ids": ids, "src": sorted(sources), "n": MAX_EVIDENCE, "edge": edge["id"]}).mappings().all()
+    # Why the link cites each record (the stage's reason, as its evidence row states it), as a prompt may give it.
+    shown = [{**r, "why": [_disclosed(s, why, sources) for why in r["why"] or []]} for r in rows]
     # No row from an opted-in source means every one of these records is unseen.
-    return [dict(r) for r in rows], (rows[0]["unseen"] if rows else True)
+    return shown, (rows[0]["unseen"] if rows else True)
 
 
 def _snippet(item: dict, terms: list[str]) -> str:
@@ -478,12 +506,14 @@ def _examples(s: Session, claim: tuple, batch: list[dict], sources: frozenset[st
 
 def _describe(edge: dict, evidence: list[dict], unseen: bool = False, names: dict[int, str] | None = None) -> str:
     """One edge as the judge reads it: both ends by the names a prompt may use (`names`, llm.nameable; any other is
-    not shared), the introducer of an introduction, and its evidence."""
+    not shared), the introducer of an introduction, and its evidence, each record with why the link cites it."""
     names = names or {}
     src, dst = names.get(edge["src_id"], "(not shared)"), names.get(edge["dst_id"], "(not shared)")
     lines = [f"  - [{e['source']}, {when.record_day(e['occurred_at'], e.get('date_only', False))}"
              f"{f', {e['recipients']} recipients' if e['recipients'] else ''}] "
-             f"{e['title'][:100]} :: {_snippet(e, [dst, src])}" for e in evidence if e.get("occurred_at")]
+             f"{e['title'][:100]} :: {_snippet(e, [dst, src])}"
+             + (f" [cited because: {'; '.join(e['why'])}]" if e.get("why") else "") for e in evidence
+             if e.get("occurred_at")]
     head = (f"A = {edge['src_type']} '{src}'; B = {edge['dst_type']} '{dst}'"
             + (f" ({edge['dst_kind']})" if edge.get("dst_kind") else ""))
     introducer = (edge.get("props") or {}).get("introducer")

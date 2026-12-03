@@ -262,7 +262,7 @@ def suggestions(limit: int = Query(50, ge=1, le=200), s: Session = Depends(get_s
     verdicts, keyed = verdicts_now(s)
     rows = s.execute(text(f"""
         SELECT e.id AS edge, e.type, e.extractor, e.props, a.type AS src_type, b.type AS dst_type,
-               b.props->>'kind' AS dst_kind,
+               b.props->>'kind' AS dst_kind, COALESCE((a.props->>'series')::boolean, false) AS src_series,
                ha.id AS src, ha.name AS src_name, hb.id AS dst, hb.name AS dst_name, v.reason, v.confidence,
                count(*) OVER () AS total
         FROM edges e JOIN nodes a ON a.id = e.src JOIN nodes b ON b.id = e.dst
@@ -275,12 +275,12 @@ def suggestions(limit: int = Query(50, ge=1, le=200), s: Session = Depends(get_s
     """), {"n": limit, **keyed}).mappings().all()
     named = names(s)
     by = introducers(s, [{"id": r["edge"], "type": r["type"], "props": r["props"]} for r in rows], named)
-    shown_rows = [{k: v for k, v in r.items() if k not in ("total", "props")} for r in rows]
+    shown_rows = [{k: v for k, v in r.items() if k not in ("total", "props", "src_series")} for r in rows]
     return {"suggestions": [{**r, "src_name": label(r["src_name"], r["src_type"], named),
                              "dst_name": label(r["dst_name"], r["dst_type"], named),
-                             "relation": relation(r["type"], r["extractor"], props), "introducer": by.get(r["edge"]),
-                             "claim": CLAIMS.get(claim_of(r), "")}
-                            for r, props in zip(shown_rows, (r["props"] for r in rows), strict=True)],
+                             "relation": relation(r["type"], r["extractor"], row["props"]),
+                             "introducer": by.get(r["edge"]), "claim": CLAIMS.get(claim_of(row), "")}
+                            for r, row in zip(shown_rows, rows, strict=True)],
             "total": rows[0]["total"] if rows else 0}
 
 

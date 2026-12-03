@@ -530,3 +530,30 @@ def test_a_dropped_link_to_a_profile_no_opted_in_record_holds_is_judged_as_it_wa
     assert "wq41" not in prompt
     assert db.execute(text("SELECT count(*) FROM edges WHERE id = :e"), {"e": link}).scalar() == 1
     assert db.execute(text("SELECT count(*) FROM canonical")).scalar() == 2
+
+
+def test_a_link_is_judged_with_why_it_cites_each_record_and_a_one_off_event_as_a_record(db, monkeypatch):
+    """Dana is linked to her school because she writes from its domain: the judge reads each record with the reason its
+    stage cites it for, the address included (an opted-in record carries it), so a chat about climbing that she writes
+    from her school address isn't read as nothing about the school. A one-off event during a trip is judged as one of
+    the trip's records, not as a chat or series about it; a class's record need not show you took the class."""
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    dana = node(db, "Person", "dkimura@lakeshore.test", "Dana Kimura")
+    sid, _m = mail(db, "c1", dana, [me], "Lakeshore climbing", "Bouldering at six?", T0)
+    named, _m = mail(db, "u1", me, [dana], "Room change", "Lakeshore University moved the seminar.", T0)
+    school = node(db, "Organization", "lakeshore.test", "Lakeshore University", {"kind": "school"}, named)
+    link = edge(db, dana, school, "WORKED_AT", "organizations", {"why": ["wrote with you from dkimura@lakeshore.test"]},
+                source_item=sid)
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                       VALUES (:e, :i, 'wrote with you from dkimura@lakeshore.test', '{}')"""), {"e": link, "i": sid})
+    judge = Judge()
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None)
+    [(system, prompt, _model)] = judge.calls
+    assert "worked at / was a member of this organization" in system
+    assert "Bouldering at six? [cited because: wrote with you from dkimura@lakeshore.test]" in prompt
+    one_off = {"type": "PART_OF", "extractor": "threads", "src_type": "Event", "src_series": False}
+    assert verify.claim_of(one_off) == ("PART_OF", "threads")
+    assert verify.claim_of({**one_off, "src_series": True}) == ("PART_OF", "threads", "group")
+    assert "whoever wrote it" in verify.system(("PART_OF", "threads"))
