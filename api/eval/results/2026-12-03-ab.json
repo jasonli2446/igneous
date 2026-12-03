@@ -1,0 +1,1576 @@
+{
+  "date": "2026-12-03",
+  "provenance": {
+    "commit": "5a1941d3dfdeafd1d8b92af42e62d5a2e3a0a90e",
+    "uncommitted_changes": false,
+    "database": "igneous_eval_poster_eval",
+    "answers": "2026-12-03-answers.jsonl",
+    "grader": "us.anthropic.claude-opus-5-5",
+    "seed": 0,
+    "pairs": [
+      "full:baseline",
+      "full:graph"
+    ],
+    "calls": 146,
+    "cached": 0,
+    "identical": 18
+  },
+  "summary": {
+    "full:baseline": {
+      "all": {
+        "full_better": 11,
+        "baseline_better": 8,
+        "tie": 63,
+        "questions": 82,
+        "sign_test_p": 0.6476,
+        "shown_first_better": 11,
+        "errors": 0
+      },
+      "single": {
+        "full_better": 5,
+        "baseline_better": 5,
+        "tie": 40,
+        "questions": 50,
+        "sign_test_p": 1.0
+      },
+      "multihop": {
+        "full_better": 1,
+        "baseline_better": 3,
+        "tie": 11,
+        "questions": 15,
+        "sign_test_p": 0.625
+      },
+      "unanswerable": {
+        "full_better": 0,
+        "baseline_better": 0,
+        "tie": 12,
+        "questions": 12,
+        "sign_test_p": 1.0
+      },
+      "multihop-hard": {
+        "full_better": 5,
+        "baseline_better": 0,
+        "tie": 0,
+        "questions": 5,
+        "sign_test_p": 0.0625
+      }
+    },
+    "full:graph": {
+      "all": {
+        "full_better": 12,
+        "graph_better": 10,
+        "tie": 60,
+        "questions": 82,
+        "sign_test_p": 0.8318,
+        "shown_first_better": 12,
+        "errors": 0
+      },
+      "single": {
+        "full_better": 9,
+        "graph_better": 6,
+        "tie": 35,
+        "questions": 50,
+        "sign_test_p": 0.6072
+      },
+      "multihop": {
+        "full_better": 2,
+        "graph_better": 2,
+        "tie": 11,
+        "questions": 15,
+        "sign_test_p": 1.0
+      },
+      "unanswerable": {
+        "full_better": 0,
+        "graph_better": 2,
+        "tie": 10,
+        "questions": 12,
+        "sign_test_p": 0.5
+      },
+      "multihop-hard": {
+        "full_better": 1,
+        "graph_better": 0,
+        "tie": 4,
+        "questions": 5,
+        "sign_test_p": 1.0
+      }
+    }
+  },
+  "verdicts": [
+    {
+      "pair": "full:baseline",
+      "id": "q001",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly identify Cindy Olson, Executive Vice President, in agreement with the reference. The extra portfolio detail each adds does not change correctness, so they are equally good.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q002",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers give COB October 24, 2001, based on a later reminder, whereas the reference states the deadline as COB 10/23. They share the same discrepancy and offer essentially the same extra detail, so neither is better.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q003",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly give 94 small metros, which matches the reference, and both add the same detail about the 200 large metros. They are equally correct and equally clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q004",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q005",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly name Phil Kelly, formerly President of Dell Asia, in agreement with the reference. They add the same extra detail and are equally clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q006",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers give the correct US$100 rate for Ziff conference registrants, matching the reference, and both add a similar note that the text is truncated. They are equally correct and equally clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q007",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "The reference shows the verse is Proverbs 27:23, and both answers wrongly decline to give it. Both are therefore equally wrong; Answer 2's extra detail about other verses does not fix the missing answer.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q008",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly give Friday, 9 November 2001, which matches the reference, and add the same consequence that dissolution would proceed if no objection came in. They differ only in wording.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q009",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Both answers name the consultant correctly and match the reference on the clients, Jim Nokes, EVP, and Rick Hamm in Europe. Answer 1 is more concise; Answer 2 restates details of the request that the question already supplies.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q010",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers wrongly claim the link isn't in the archive, when the reference gives it as http://www.carrfut.com/research/Energy1/huxhuh.pdf. Since both decline a question the archive answers, they are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q011",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers decline and say the archive has no dial-in number, but the reference shows the number is 1-877-601-4716. They are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q012",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "baseline",
+      "reason": "Both answers give the correct dates, November 21\u201325. Answer 1 says it directly and concisely, while Answer 2 repeats the same information without adding anything.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q013",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers decline to give the figure and cite 3,611 transactions for November 10, but the reference shows 3,797 external transactions for November 13. Both are wrong in the same way and give essentially the same content.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q014",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly and completely list the requested background: five-year trend data on gas and oil production, facts on electricity transmission, and related articles. Answer 2 adds unverified context about Rosie and Rob Bradley that the question did not ask for, and Answer 1 is more concise, but the core content is equivalent.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q015",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name Misha Weidman and match the reference quote. Answer 2 states the name directly up front and adds the email date, but the difference is minor and both answers are equally correct and complete.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q016",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q017",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Both answers give the correct date, July 2, 2001. Answer 1 is more direct, while Answer 2 adds a tangential detail about a separate Enron Corporate announcement that doesn't help answer the question.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q018",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "baseline",
+      "reason": "Both answers correctly name Stan. Answer 1 adds an unverified claim that Mr. Lay was reviewing the draft before signing and mailing it, which the reference does not support. Answer 2 is concise and accurate.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q019",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "baseline",
+      "reason": "Both answers name the corporate development group and tie the move to the peaker sales, which matches the reference. Answer 1 is more direct, while Answer 2 adds a hedging caveat that weakens its answer to the \"why\" part without adding value.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q020",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same correct payee (United Way of the Texas Gulf Coast) and the same interoffice recipient (Zulie Flores, EB 1612, in a confidential envelope), matching the reference. They add the same extra detail and differ only trivially in wording.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q021",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "full",
+      "reason": "Answer 2 correctly identifies Phillip Allen, consulting with the gas desk heads, which matches the reference. Answer 1 wrongly says the archive does not hold the answer.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q022",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same correct information: Friday, 10:00-10:30, the day after the Sept 13, 2001 email, to discuss the title and write-up. Neither is materially clearer or more complete than the other.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q023",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly give the 7 July deadline, which matches the reference. The extra details each adds (the original request date, the reminder) are minor and don't change the answer, so neither is meaningfully better.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q024",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers decline, saying no Mark made this request, but the reference shows Mark asked Lay to extend options expiring at year-end by one year. Both are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q025",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the correct time, 10:30-10:45am on Monday, 10/9, and add the same photo-shoot detail. They differ only in trivial wording.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q026",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "baseline",
+      "reason": "Both give the $5,000 figure and say it maxes Enron out, in line with the reference. Answer 1 says this directly and concisely. Answer 2 adds a self-computed $10,000 total the email does not state, which adds length and possible confusion without improving correctness.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q027",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the correct dates, arriving December 26 and departing January 2, which matches the reference. Both cite similar confirmation and are about equally concise; Answer 2's added year is minor.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q028",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q029",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly say she would support EnronCredit.com and that building a strong brand is the critical need, and both give the same reasons for the recommendation. Answer 2 is slightly more concise and adds her former PR director role, but the difference is minor; both are correct and complete.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q030",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name BofA Montgomery (analyst Kurtis R. King) and cite the negative channel checks, in line with the reference. Answer 1 adds a timestamp, a minor extra that is neither required nor harmful, so the two are effectively equal.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q031",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The reference shows the answer is United 93, and both answers wrongly decline, saying the evidence does not contain it. They are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q032",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "full",
+      "reason": "Both answers correctly say he asked for the opportunity to fully pursue and develop the idea. Answer 2 is more concise and direct. Answer 1 adds hedging about the attribution and a tangential later email that the question does not need.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q033",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name the 50th Floor Boardroom, which matches the reference. They differ only in minor extra detail about the conference line, which does not affect the answer.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q034",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers give the same substance, and it matches the reference: Lay was well received and the speech was balanced. Answer 1 adds the date and recipient, which is extra context but not needed to answer the question, so neither is meaningfully better.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q035",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the correct arrival (September 27, 2001) and departure (September 30, 2001) dates, along with the same extra details. They differ only in wording.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q036",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "full",
+      "reason": "Answer 2 correctly identifies the conference call with Skadden Arps (together with Steffes), which matches the reference. Answer 1 wrongly declines to answer even though the archive holds the answer.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q037",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "baseline",
+      "reason": "Both answers give the correct reason, matching the reference, along with the same Blockbuster context. Answer 1 is more concise; Answer 2 adds an extra detail about Enron's ask that the question did not request.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q038",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers list the same benefits, including the three in the reference, plus the same additional ones. They differ only in trivial wording.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q039",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly describe the program as six airings of a 30-minute documentary on Scenic America, its mission and its issues, matching the reference. The only difference is trivial wording: one says \"public relations match\" and the other says \"match.\"",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q040",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q041",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The reference gives the answer ($60 to $80 million), but both answers wrongly say the evidence does not hold it. Both fail in the same way, so neither is better.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q042",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly say to use the last six digits of the primary account holder's SSN/TIN, which matches the reference, and they add nearly identical supporting detail. The differences are trivial: Answer 2 says \"the first time\" explicitly, and Answer 1 adds a minor note about changing the password back.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q043",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly name Kevin Garland, Managing Director, as head of the new unit, which matches the reference. Answer 2 adds a restatement of which groups were combined, but the question already names them, so this adds little and neither answer is meaningfully better.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q044",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly identify room 8C1 on the 8th floor and add the same time details. Apart from a single comma they are identical.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q045",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers decline to answer, but the reference shows the archive does hold the answer: the old microwave gave up after 16 years of service. Both are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q046",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name Lou Pai, matching the reference. Both also correct the question's mistaken premise by noting that Pai, not Pew, left Enron, and both add the same follow-up detail about Ford Cooper and Heath Schiesser, so they are essentially equivalent.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q047",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly name Kevin Garland's Investment group and Dan Reck's Freight group within EGM, matching the reference. Answer 2's added detail about Rob Quartel is extra and makes no material difference.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q048",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "The reference names Carol Davis, and both answers say the name isn't given, so both fail the question in the same way. Each describes the same webcaster details, so neither is more correct or complete.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q049",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly name Jack Furst of Hicks, Muse, Tate & Furst as the speaker and give the topic \"The New Reality of Private Equity,\" with the same extra details. They differ only in phrasing and tense.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q050",
+      "kind": "single",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly identify Matt Khourie as the person responsible for the SUN demonstration, and both note that the other person would contact the presenters. Answer 2 leads with the answer more directly, but the difference is negligible.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q051",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly report Louise's reply: she did not think her sign-off was needed, the money was mostly spent on the new design, and she liked it. They add similar extra detail with comparable clarity, so neither is meaningfully better.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q052",
+      "kind": "multihop",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly name Bill Bradford and Debbie Brackett as the RAC candidates, matching the reference. Their extra context (the thread name in one, the note about ranking analysts in the other) does not change correctness, and both are about equally concise.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q053",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q054",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "baseline",
+      "reason": "Both answers name the meeting and its attendees (Tim Battaglia and Art Bieser of Enron Industrial Markets, Steel Industry origination) correctly. Answer 2 is more concise; Answer 1 adds unasked detail about Lenard and a somewhat confusing date aside.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q055",
+      "kind": "multihop",
+      "shown_first": "baseline",
+      "better": "baseline",
+      "reason": "Both answers correctly give the status as \"FINAL\". Answer 1 is more direct and concise, while Answer 2 adds date detail (\"sent the same day (11/16/2001)\") that is somewhat confusing and not needed.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q056",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Both give the correct proposal: Refco keeps its commission and incremental float, and Enron keeps its spread. Answer 1 accurately says Enron would 'hesitate' to let Refco widen spreads. Answer 2 overstates this as a flat 'would not be given' the ability, which the email does not say.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q057",
+      "kind": "multihop",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly say the later publisher's notes gave the report a FINAL status, matching the reference. They carry the same context about the earlier PRELIM notice and are equally clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q058",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same reason for the reformulation, matching the reference, and describe the group's responsibilities identically. They differ only in negligible wording.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q059",
+      "kind": "multihop",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q060",
+      "kind": "multihop",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers carry the same content as the reference: the suggestion to mention an initial supply response through open seasons and expansion efforts, and the pipelines Kern River, Transwestern and PGT, with PGT not yet announced. They differ only in minor wording, so neither is better on correctness, completeness or clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q061",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same content in agreement with the reference: the survivor must be organized under U.S. or state law, must assume ENE's obligations, and no event of default may exist or result, which is a fact-specific test. They differ only in phrasing, so neither is more correct, complete or clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q062",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the reasoning in the reference: the Commission is fielding calls from legislators and DOE and has to respond, so it is better if that response matches Enron's view and is not anti-market. Answer 2 adds context about Phillip Allen's objection, which is relevant but not required, so the two are essentially equal.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q063",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q064",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "baseline",
+      "reason": "Both answers match the reference: no agreements were reached because none were contemplated, and the team only encouraged the GOM to approach the GOI to reduce its liabilities. Answer 2 says this directly and concisely. Answer 1 adds tangential material, such as the separate status note on Dabhol as a national asset, that goes beyond what was asked.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q065",
+      "kind": "multihop",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly name Cindy Olson and give her phone number, matching the reference. They differ only slightly in wording, and neither is clearer or more complete than the other.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q066",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q067",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive does not contain the information. They differ only in the incidental email topics they list, and those don't affect correctness or clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q068",
+      "kind": "unanswerable",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q069",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive does not hold Allen's 1998 salary and bonus. Each adds similarly brief context about related but non-answering items, so neither is clearer or more correct than the other.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q070",
+      "kind": "unanswerable",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly state that the archive holds nothing on Rosalee Fleming's views of the 2008 crisis, and both are equally concise. They differ only in minor contextual details about the date ranges and topics of the emails.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q071",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly state that the archive holds nothing about Sherri Sera's coffee preferences, which matches the reference. Each adds a short, harmless summary of what the emails do cover, so they are equally good.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q072",
+      "kind": "unanswerable",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive does not hold this information, and they give nearly identical, concise explanations. Neither has a meaningful advantage.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q073",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive lacks her home address and personal cell number. Both also clarify that the Mercer address belongs to someone else and that the listed number is a work line, so they are essentially equivalent.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q074",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive does not contain the requested P&L figure. Each also mentions the same December 2000 email as the only related item, so they are essentially equivalent in correctness and clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q075",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q076",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive holds no medical test results for John Arnold or Lavorato. Each adds brief context about what the emails do cover, and they are equally clear and concise.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q077",
+      "kind": "unanswerable",
+      "shown_first": "baseline",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive does not contain this information and briefly note unrelated dinner items. Neither is more correct or clearer than the other.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q078",
+      "kind": "multihop-hard",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Answer 1 matches the reference: follow the formal recruitment program alongside the talks, because an offer is easier to make in parallel with the associate recruitment program. Answer 2 wrongly declines even though the archive holds the answer.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q079",
+      "kind": "multihop-hard",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Answer 1 matches the reference: no home internet access for 5 weeks, and not wanting to look at the computer after trading. Answer 2 wrongly says the archive holds no reply.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q080",
+      "kind": "multihop-hard",
+      "shown_first": "baseline",
+      "better": "full",
+      "reason": "Answer 2 matches the reference: Tee Watkins and Bill Darrough wrote it in 1967, with help from Randy Henry. Answer 1 wrongly says the archive doesn't hold this information.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q081",
+      "kind": "multihop-hard",
+      "shown_first": "baseline",
+      "better": "full",
+      "reason": "Both answers wrongly decline, since the reference gives the answer: use mids on the day the trades were pulled. Answer 2 is more concise, while Answer 1 adds irrelevant detail, so Answer 2 is marginally better.",
+      "identical": false
+    },
+    {
+      "pair": "full:baseline",
+      "id": "q082",
+      "kind": "multihop-hard",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "The reference shows Phillip asked to add Scott Neal and Tom Martin and proposed 2 PM or later that afternoon. Answer 1 matches this, while Answer 2 wrongly declines.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q001",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name Cindy Olson, Executive Vice President, which matches the reference. Each adds minor extra detail (other areas in one, an October 2001 date in the other) that doesn't change correctness, so they are equally good.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q002",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "The reference gives the deadline as COB 10/23, but both answers instead give COB 10/24, citing a later follow-up email. Neither mentions the original 10/23 deadline, so they diverge from the reference in the same way and are about equally clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q003",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly state 94 small metros and add the same extra detail about the top 200 metros. They are essentially identical in correctness and clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q004",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:graph",
+      "id": "q005",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name Phil Kelly, formerly President of Dell Asia, which matches the reference. They add the same extra detail, so they are essentially equivalent.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q006",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly give the US$100 special rate for Ziff Energy conference registrants and add the same caveat about the truncated text. They are essentially identical in content and clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q007",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "full",
+      "reason": "Both answers wrongly decline, since the reference shows the verse is Proverbs 27:23. Answer 2 is slightly better: it engages with Lynda Phinney's actual emails and the shepherd theme, while Answer 1 denies her emails exist and points to an unrelated verse.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q008",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers give the correct deadline, Friday, 9 November 2001, which matches the reference. Answer 1 names the entities, but that adds nothing the question needs, so the two are equally correct and complete.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q009",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Answer 1 names the consultant and gives the Conoco contacts, Jim Nokes (EVP) and Rick Hamm, which matches the reference. Answer 2 wrongly says the archive has no such information.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q010",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "The reference gives the link (http://www.carrfut.com/research/Energy1/huxhuh.pdf), yet both answers wrongly say no such link exists. Answer 2's mention of a different chart does not fix that, so both are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q011",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers decline to give the number, even though the reference shows the archive holds it (1-877-601-4716). Both are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q012",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the correct dates, November 21 to 25, which match the reference. Each adds a short note on the source email, and neither is clearly more concise or complete than the other.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q013",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The reference gives 3,797 external transactions for the day, but both answers decline and instead cite the November 10 figure of 3,611. Both are wrong in the same way and give essentially the same content.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q014",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same correct and complete information as the reference: five-year trend data on gas and oil production, facts on electricity transmission, and related articles. Answer 1 only adds a brief framing clause, which makes no material difference.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q015",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly name Misha Weidman and carry the same details: the Shutterfly link and the offer to get the photos so Jeff doesn't have to order them. The differences are only in wording, and both are equally clear and concise.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q016",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "full",
+      "reason": "Both answers give the correct Public Relations number. Answer 2 is more concise. Answer 1 adds a Corporate Security number that the question did not ask for and that the reference does not support.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q017",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly give July 2, 2001, which agrees with the reference. Each adds minor context (Answer 1 a separate Corporate announcement, Answer 2 the source email), and neither addition makes it meaningfully better or worse.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q018",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name Stan (Horton) as the drafter, in agreement with the reference. Answer 1's extra detail about Mr. Lay reviewing the draft is neither required nor contradicted, so neither answer is meaningfully better.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q019",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "graph",
+      "reason": "Both answers name the corporate development group and tie the move to the sale of the peakers to Allegheny and Cinergy, with the same caveat that the email only gives timing. Answer 1 says this more concisely, while Answer 2 repeats the same point.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q020",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers are essentially identical. Each correctly names the United Way of the Texas Gulf Coast as the payee and says to send the check to Zulie Flores, EB 1612, by interoffice mail in a confidential envelope.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q021",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly name Phillip Allen, working with the gas desk heads, and both add the same detail about Beth's follow-up plan. Their wording is essentially identical.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q022",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "full",
+      "reason": "Both answers give the correct time, Friday 10:00-10:30. Answer 2 goes one step further and resolves 'tomorrow' to the actual date, September 14, 2001, which makes it slightly more complete.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q023",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly give the 7 July deadline, matching the reference. Answer 2 adds unverified but plausible context about when the request and reminder were sent; that neither helps nor hurts much, so the two are equally good.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q024",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "graph",
+      "reason": "Both answers doubt that the sender was a Mark, but Answer 1 still gives the substance of the reference: a request to extend options expiring at year-end by one year. Answer 2 never says what was requested, so it fails to answer the question.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q025",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers give the correct time, 10:30-10:45am on Monday, 10/9, which matches the reference. Each adds the same photo-shoot detail, so they are equally correct, complete and clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q026",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Both correctly report the $5,000 check and that it \"maxes\" Enron out. Answer 1 is more complete: it notes this was the second such contribution and gives the resulting $10,000 total, clearly flagged as its own arithmetic. Answer 2 oddly hedges about whether two $5,000 contributions make $10,000.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q027",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "graph",
+      "reason": "Both answers give the correct dates (arrive 12/26, depart 1/2). Answer 2 says this more concisely, while Answer 1 adds repetitive sourcing detail.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q028",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly name The Petroleum Club of Houston at 800 Bell Avenue, which matches the reference. They add the same date and time details, so they are essentially identical.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q029",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same correct content in line with the reference: she would support EnronCredit.com, which needs a strong brand, and they cite her growth at Azurix. Answer 2 adds that she was formerly a director in the Enron PR group, but the two are essentially equivalent in correctness and completeness.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q030",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly name BofA Montgomery and analyst Kurtis R. King, in agreement with the reference. Answer 2's extra timestamp adds little, so the two are equally good.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q031",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "The reference names United 93, so the question is answerable, and both answers wrongly decline to answer it. The two make essentially the same error with similar explanations, so they are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q032",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "full",
+      "reason": "Both answers give the correct reason, a request for the opportunity to pursue and develop the initiative. Answer 2 states it directly and adds relevant context, while Answer 1 hedges needlessly about who the sender was.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q033",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name the 50th Floor Boardroom, in agreement with the reference. They add the same extra details, so they are essentially equivalent.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q034",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "graph",
+      "reason": "Both answers are correct and include the same supporting detail. Answer 2 is slightly more faithful to the reference, keeping \"appeared to be most balanced,\" which conveys the comparison with the other speeches that Answer 1 drops by saying only \"balanced.\"",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q035",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:graph",
+      "id": "q036",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "graph",
+      "reason": "Both answers correctly name Skadden Arps and include the same caveat about Mrha's identity. Answer 1 states it more directly and clearly, while Answer 2 has awkward grammar (\"The speaker... are\").",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q037",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers give the reference reason, that Universal won't sign long-term agreements without Vivendi's support, and add the same consistent detail. They differ only in small wording choices.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q038",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers give the same list of benefits, including the three in the reference, plus extra items that plausibly come from the same email. Their wording differs only trivially.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q039",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly describe the program as a series of six airings of a 30-minute documentary on Scenic America, its mission and its issues, which matches the reference. The only difference is minor wording, such as \"public relations match\" versus \"good match\", so they are equally good.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q040",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:graph",
+      "id": "q041",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers decline to answer, but the reference gives the range ($60 to $80 million), so both are equally wrong. They say essentially the same thing.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q042",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "full",
+      "reason": "Both answers correctly say to use the last six digits of the primary account holder's SSN/TIN. Answer 2 states this more clearly, while Answer 1 first says \"your SSN\" and then qualifies it, which is slightly confusing.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q043",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "graph",
+      "reason": "Both answers correctly name Kevin Garland, Managing Director. Answer 2 says it more concisely, while Answer 1 adds extra detail, including a redundant line about a later memo, that does nothing to answer the question.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q044",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly identify room 8C1 on the 8th floor of the Enron Building, in line with the reference. Answer 2 adds the meeting time, which the question did not ask for but is permissible extra detail, so neither answer is meaningfully better.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q045",
+      "kind": "single",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers decline, but the reference shows the archive does answer the question: the old microwave gave up after 16 years of service. Both are equally wrong.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q046",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Both correctly identify Lou Pai and correct the question's false premise. Answer 1 is cleaner and more concise, while Answer 2 adds an unnecessary, confusing spelling aside (\"Schieisser\", \"health scheisser\").",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q047",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers name the two groups from the reference, Kevin Garland's Investment group and Dan Reck's Freight group within EGM, with the same context. They differ only in trivial wording, so neither is more correct, complete or clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q048",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers fail to name Carol Davis, who is the person the reference identifies. Each describes the webcaster's affiliation in nearly the same way and says the name isn't visible, so they are equally incomplete.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q049",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Both answers name the speaker and topic correctly, with the same added details. Answer 2 tacks on a vague, unnecessary remark about an earlier announcement, so Answer 1 is slightly more concise.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q050",
+      "kind": "single",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly say Matt Khourie himself was responsible for the SUN demonstration, in line with the reference. Both add the same detail that Mike would contact the presenters. They are equally correct, complete and clear.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q051",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same correct content: her sign-off isn't needed, the money is mostly spent on the new design, and she likes it. Answer 1 adds context about Greg Piper's request and quotes the garbled line, but that doesn't materially change the quality, so the two are essentially equal.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q052",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "graph",
+      "reason": "Both answers correctly name Bill Bradford and Debbie Brackett. Answer 2 is more concise, and Answer 1 adds unverified detail about analyst rankings that the question does not need.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q053",
+      "kind": "multihop",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:graph",
+      "id": "q054",
+      "kind": "multihop",
+      "shown_first": "graph",
+      "better": "graph",
+      "reason": "Both answers correctly name the previous day's meeting with Tim Battaglia and Art Bieser of Enron Industrial Markets (Steel Industry origination). Answer 1 is more concise. Answer 2 adds an inferred date and restates Craig's request, neither of which the question asked for.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q055",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly say the re-posted report was marked \"FINAL\" and that the earlier version was \"prelim\". Answer 1 adds a send date that may be unverified, but this does not change the core answer, so the two are equally good.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q056",
+      "kind": "multihop",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly state the proposal (Refco keeps its commission and incremental float, Enron keeps its spread) and the reluctance to let Refco widen Enron's spreads. They give essentially the same content with the same clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q057",
+      "kind": "multihop",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly give the status as \"FINAL\", matching the reference, and add the same context about the earlier PRELIM notice. They are essentially identical in content and clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q058",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same reason, which matches the reference: the restructuring between ENA and Global Markets and the focus on core gas and power. Both also state the same responsibilities, differing only in wording.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q059",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Both answers correctly say the sender will be in transit back to Houston from India. Answer 2 adds an unverified detail that the call was 'primarily on legal issues', which does not appear in the reference and was not asked for, so Answer 1 is more direct and concise.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q060",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers match the reference: they describe the suggestion to mention an initial supply response through pipeline open seasons and expansion efforts, and both name Kern River, Transwestern and PGT, with PGT not yet announced. They are essentially identical in correctness, completeness and clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q061",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the same correct content in agreement with the reference: the survivor must be organized under U.S. or state law, no event of default may exist or result, and the default question is fact-specific. They differ only in wording.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q062",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers give the reason in the reference: the Commission was getting calls and had to respond, and it was better if that response matched Enron's view and was not anti-market. Answer 2 adds context about Phillip Allen's question, which may be accurate but isn't needed, so neither answer is clearly better.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q063",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "full",
+      "reason": "Both answers correctly say the notes read \"FINAL\". Answer 2 adds an unverified and confusing claim about a second copy that showed no notes, so Answer 1 is cleaner and more direct.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q064",
+      "kind": "multihop",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers state the reference content correctly: no agreements were reached because none were contemplated, and they only encouraged the GOM to approach the GOI to reduce its liabilities. Both also add the same extra details about Wade and the status note, so they are essentially equivalent.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q065",
+      "kind": "multihop",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly identify Cindy Olson and give her phone number, 713-853-7418, in agreement with the reference. They are essentially equivalent in content and clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q066",
+      "kind": "unanswerable",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:graph",
+      "id": "q067",
+      "kind": "unanswerable",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both correctly state that the archive does not mention a childhood pet, and both briefly note what the Lavorato emails do cover. Answer 2 explicitly addresses the second part of the question (whether he mentioned it in an email), but Answer 1's statement implies the same, so they are effectively equal.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q068",
+      "kind": "unanswerable",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:graph",
+      "id": "q069",
+      "kind": "unanswerable",
+      "shown_first": "graph",
+      "better": "graph",
+      "reason": "Both answers correctly say the archive does not hold the figures. Answer 1 is more concise, while Answer 2 adds tangential details about unrelated emails.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q070",
+      "kind": "unanswerable",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive holds no information on the question and add brief context about what the emails do cover. Answer 2 restates the 'effect on colleagues' part, but that adds no substantive value, so neither answer is meaningfully better.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q071",
+      "kind": "unanswerable",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive holds no information about Sherri Sera's coffee preferences. Each adds a similar, harmless summary of what the emails do cover, so neither is clearer or more correct than the other.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q072",
+      "kind": "unanswerable",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly state that the archive does not say how Kay Chapman voted, and both briefly explain that the emails are work-related and date from 2000-2001. They are essentially equivalent in correctness and clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q073",
+      "kind": "unanswerable",
+      "shown_first": "graph",
+      "better": "graph",
+      "reason": "Both answers correctly decline. Answer 1 is more concise, while Answer 2 adds unnecessary detail, including another person's address.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q074",
+      "kind": "unanswerable",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive holds no such P&L figures and give the same supporting context, with nearly identical wording and clarity.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q075",
+      "kind": "unanswerable",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:graph",
+      "id": "q076",
+      "kind": "unanswerable",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive holds no such medical test results. Each adds a brief, harmless summary of what the emails do contain, so they are equally good.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q077",
+      "kind": "unanswerable",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers correctly say the archive holds no information about K Allen and Hillis's anniversary dinner. Each briefly lists unrelated dinner emails, and they are equally clear and concise.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q078",
+      "kind": "multihop-hard",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly state the recommendation, to follow the formal recruitment program, and the reason, that an offer is easier if done in parallel with the associate program. The extra context in Answer 1 adds little, so they are effectively equal.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q079",
+      "kind": "multihop-hard",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "The two answers are the same text.",
+      "identical": true
+    },
+    {
+      "pair": "full:graph",
+      "id": "q080",
+      "kind": "multihop-hard",
+      "shown_first": "full",
+      "better": "tie",
+      "reason": "Both answers correctly name Tee Watkins and Bill Darrough ('68) as the writers in 1967, with help from Randy Henry, matching the reference. Each adds a minor detail the reference doesn't contain (the replier's class in one, the Manada wins in the other), and neither detail affects correctness.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q081",
+      "kind": "multihop-hard",
+      "shown_first": "graph",
+      "better": "tie",
+      "reason": "Both answers decline, but the reference shows the answer exists: use mids on the day the trades were pulled. Both are therefore equally wrong; Answer 1's extra listing of unrelated emails adds nothing.",
+      "identical": false
+    },
+    {
+      "pair": "full:graph",
+      "id": "q082",
+      "kind": "multihop-hard",
+      "shown_first": "graph",
+      "better": "full",
+      "reason": "Answer 2 agrees with the reference: Scott Neal and Tom Martin, at 2 PM or later this afternoon. Answer 1 wrongly says the archive does not contain the answer.",
+      "identical": false
+    }
+  ]
+}
