@@ -12,12 +12,14 @@ independent second label from a stronger model.
 
 `score` judges the resolver's real decisions on the database it runs on: the deployed clusters (what the graph shows
 after the resolve stage) and the pairwise decision at a threshold (the scores of `candidates()`, after its precision
-rules). It uses human-reviewed rows if any exist, else the AI-reviewed ones, else all rows, and says which. A pair
+rules). Beside them it scores a baseline, "same name": two identities are one person when their display names match,
+letters only and case ignored. It uses human-reviewed rows if any exist, else the AI-reviewed ones, else all rows, and says which. A pair
 naming an identity this database doesn't have is reported both ways: left out, and counted as not merged.
 """
 import argparse
 import csv
 import random
+import re
 import sys
 from pathlib import Path
 
@@ -175,6 +177,15 @@ def person_ids(s) -> dict[str, int]:
     return dict(s.execute(text("SELECT key, id FROM nodes WHERE type = 'Person'")).all())
 
 
+def person_names(s) -> dict[str, str]:
+    """The display name of every Person key in this database."""
+    return dict(s.execute(text("SELECT key, name FROM nodes WHERE type = 'Person'")).all())
+
+
+def _letters(name: str | None) -> str:
+    return re.sub(r"[^a-z]", "", (name or "").lower())
+
+
 def labeled(rows: list[dict]) -> tuple[list[dict], str]:
     """The rows to score, and which labels they carry: human-reviewed if any, else AI-reviewed, else drafts.
     `n/a` rows (not a person pair, e.g. mailing lists) are never scored."""
@@ -215,6 +226,7 @@ def score(thresholds=(THRESHOLD,), rows: list[dict] | None = None) -> dict:
     rows, which = labeled(rows if rows is not None else list(csv.DictReader(OUT.open())))
     with SessionLocal() as s:
         ids = person_ids(s)
+        names = person_names(s)
         pairs, heads = decisions(s)
     present = [r for r in rows if r["a_key"] in ids and r["b_key"] in ids]
     subsets = {"present": present, "every labeled": rows}
@@ -224,6 +236,10 @@ def score(thresholds=(THRESHOLD,), rows: list[dict] | None = None) -> dict:
     def clustered(r: dict) -> bool:
         return r["a_key"] in ids and r["b_key"] in ids and heads[r["a_key"]] == heads[r["b_key"]]
 
+    def same_name(r: dict) -> bool:  # the baseline: a name alone decides
+        a = _letters(names.get(r["a_key"]))
+        return bool(a) and a == _letters(names.get(r["b_key"]))
+
     out = {"labels": which, "pairs_labeled": len(rows), "pairs_not_in_database": len(rows) - len(present), "results": []}
     for subset, use in subsets.items():
         if heads is not None:
@@ -231,6 +247,7 @@ def score(thresholds=(THRESHOLD,), rows: list[dict] | None = None) -> dict:
         for t in thresholds:
             out["results"].append({"decision": f"pairs >= {t}", "subset": subset,
                                    **prf(use, lambda r, t=t: pairs.get(frozenset((r["a_key"], r["b_key"])), 0.0) >= t)})
+        out["results"].append({"decision": "same name", "subset": subset, **prf(use, same_name)})
     return out
 
 

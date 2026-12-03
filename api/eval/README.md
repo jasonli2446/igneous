@@ -106,6 +106,13 @@ model-graded run to say, and `IGNEOUS_RERANKER_ENABLED=false` trades it for sub-
 graph itself is worth ten questions over the baseline. These timings were taken while other jobs kept the 4-core
 machine at a load of about 6 to 8: an idle machine is faster, the ratios hold.
 
+On main at `5999d2f` (measured 2026-12-03 on the six mailboxes, every stage run at that commit,
+`results/2026-12-03.json`, no model calls, at a load of 3 to 4), Ask's evidence recall is **0.914** with the defaults
+(hybrid, graph and cross-encoder, pool 16: 64 of the 70 questions, p50 / p95 1.08 / 1.96 s), 0.871 without the
+cross-encoder (61) and 0.800 for dense search alone with no graph (56). Recall@10 on that build is 0.843 hybrid,
+0.829 dense and 0.400 lexical; on the multi-hop questions 0.65 hybrid and 0.75 dense. Rerun with
+`IGNEOUS_LLM_SOURCES=email uv run python eval/run_eval.py --no-qa --pools 16`.
+
 The cross-encoder reads the first 1,000 characters of each passage (`rerank.SCORED_CHARS`): the title every chunk
 opens with and the start of its text. Reading only 600, 1,000 or 1,500 characters chose evidence with the same recall
 (0.886) as reading whole passages (about 1,400 characters on average), and the cross-encoder took 20 to 60% less time
@@ -166,7 +173,8 @@ uv run python eval/er_labels.py review          # independent second pass (resum
 
 `score` judges the resolver's real decisions, matching each labeled pair by its two keys: the **deployed clusters**,
 the identities the graph shows as one person after the resolve stage, and the **pairwise decision** at a threshold
-(the scores of `resolve.candidates()`, after its precision rules). Measured 2026-12-02 on the six mailboxes synced
+(the scores of `resolve.candidates()`, after its precision rules). Beside them it scores a baseline, **same name**:
+two identities are one person when their display names match (letters only, case ignored). Measured 2026-12-02 on the six mailboxes synced
 into a new database (so their X-To, X-cc and X-bcc names are kept) and built with the spine, self and resolve stages.
 7 of the 235 AI-reviewed pairs name a `name:` identity that only model extraction creates; "present" leaves them out,
 "every labeled" counts them as not merged:
@@ -179,6 +187,11 @@ into a new database (so their X-To, X-cc and X-bcc names are kept) and built wit
 | Pairwise, threshold 0.5 | AI-reviewed, every labeled | 235 | 0.949 | 0.932 | 0.940 |
 | Pairwise, threshold 0.6 | AI-reviewed, present | 228 | 0.983 | 0.734 | 0.841 |
 | Deployed clusters | AI-reviewed, reviewer confident, present | 186 | 0.985 | 0.964 | 0.975 |
+| Same name (the baseline) | AI-reviewed, present | 228 | 0.975 | 0.728 | 0.833 |
+
+The deployed clusters and the same-name baseline were measured again on main at `5999d2f` (2026-12-03, every stage
+run): the same numbers. The baseline is nearly as precise, and finds 115 of the 158 true pairs where the clusters find
+150: corroboration is what joins one person's differently named addresses.
 
 Two addresses merge only on corroboration: correspondents they share (counted on merged identities, each weighted by
 how few people it corresponds with, never you or an automated sender), the same organizational domain, or the same
@@ -262,6 +275,13 @@ second run:
 
 The second run changes nothing: the same nodes, links and identities, compared by their keys. A second build from
 scratch gives the same graph too.
+
+Two other seeds, the same life with other times and everyday noise, score the same against the default seed's answer
+key (main at `0c55e34`, 2026-12-03): every gold thread found, none twice, no record leaked, 12 of 12 placed, no
+participant error, and identity clusters P 1.00 / R 0.96. Build each with `igneous persona generate ../data/persona
+--seed 7` (then `--seed 1234`), `igneous persona database`, `igneous sync persona` and `igneous pipeline` into a
+database of its own (`igneous_persona_<name>`), and score it with `persona_eval.py`. Ask's gold records exist only
+partly on another seed, so its retrieval is scored on the default seed alone.
 
 - Each gold thread is one Project:
   - The trip's group chat ("Lisbon spring break") and the field trials' calendar series ("Heron field trials") are
