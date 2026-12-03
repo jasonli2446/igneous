@@ -88,9 +88,10 @@ def build_project() -> dict:
                 _edge(s, message, g[p], "RECEIVED", item=item)
             _edge(s, message, g["project"], "PART_OF", "threads", item=item)
             g["items"][ref], g["messages"][ref] = item, message
-        for who in ("dana", "theo"):
+        for who in ("dana", "theo"):  # each on all four mails, as the threads stage counts it (`items`)
             s.execute(text("""INSERT INTO edges (src, dst, type, props, extractor, extractor_version)
-                              VALUES (:a, :b, 'INVOLVED_IN', '{"verdict": "keep"}', 'threads', '1')"""),
+                              VALUES (:a, :b, 'INVOLVED_IN', '{"verdict": "keep", "role": "participant", "items": 4}',
+                                      'threads', '1')"""),
                       {"a": g[who], "b": g["project"]})
         s.commit()
     return g
@@ -370,7 +371,7 @@ def test_the_ledger_holds_what_the_tools_showed(project):
     g = project
     ledger = tools.Ledger()
     dated = tools.call("timeline", {"node_id": g["project"]})
-    assert dated.ok and dated.answer["edges"] and not ledger.add(dated).items and ledger.nodes
+    assert dated.ok and dated.answer["entries"] and not ledger.add(dated).items and ledger.nodes
     listed = tools.call("sources", {"node_id": g["project"], "limit": 20})
     learned = ledger.add(listed)
     assert [r.item_id for r in learned.items] == [g["items"][ref] for ref in ("m4", "m3", "m2", "m1")]

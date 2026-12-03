@@ -107,5 +107,5 @@ def test_an_introduction_says_who_introduced_whom(s):
     for a, b in ((3, 2), (2, 3)):
         (link,) = [e for e in explain(s, a, b)["direct"] if e["type"] == "INTRODUCED"]
         assert (link["relation"], link["introducer"]) == ("was introduced to", {"id": 1, "name": "Ruth Adeyemi"})
-        (dated,) = [e for e in timeline(s, a, b)["edges"] if e["type"] == "INTRODUCED"]
+        (dated,) = [x for e in timeline(s, a, b)["entries"] for x in e["links"] if x["type"] == "INTRODUCED"]
         assert dated["introducer"] == {"id": 1, "name": "Ruth Adeyemi"}

@@ -126,28 +126,46 @@ def conversation(props: dict) -> str:
 
 def _facts(s: Session, ids: list[int]) -> dict[int, dict]:
     """What each node is beyond its name: its type (a conversation by what it is: `conversation`), its section
-    (`category`), the dates a thread spans, how many records it holds."""
+    (`category`), the dates a thread spans, how many records it holds, and the organization it stands for when it is
+    an organization's own thread (`stands_for`: the organization's own records, which the explorer draws as the
+    organization, graph/backbone.py)."""
     from igneous.graph.traversal import category
 
     out = {}
     for r in s.execute(text("""
             SELECT id, type, props, props->>'kind' AS kind, props->>'start' AS start, props->>'end' AS end,
-                   props->>'records' AS records FROM nodes WHERE id = ANY(:i)"""), {"i": ids}).mappings():
+                   props->>'records' AS records, props->>'org' AS org FROM nodes WHERE id = ANY(:i)"""),
+                       {"i": ids}).mappings():
         f = {"type": conversation(r["props"] or {}) if r["type"] == "Thread" else r["type"],
              "category": category(r["type"], r["kind"])}
         if r["start"]:
             f["from"], f["to"] = _day(r["start"]), _day(r["end"])
         if r["records"]:
             f["records"] = int(r["records"])
+        if r["type"] == "Project" and r["org"]:
+            f["stands_for"] = int(r["org"])
         out[r["id"]] = f
     return out
+
+
+def _standing(d: "Disclosure", rows: list[dict]) -> list[dict]:
+    """`rows`, each that stands for an organization naming it as {node_id, name}: the name only where it may be
+    disclosed, counted otherwise."""
+    named = d.names(r["stands_for"] for r in rows if "stands_for" in r)
+    for r in rows:
+        if "stands_for" in r:
+            org = r["stands_for"]
+            if org not in named:
+                d.withhold_nodes("Organization")
+            r["stands_for"] = {"node_id": org, "name": named.get(org)}
+    return rows
 
 
 def _briefs(s: Session, d: "Disclosure", ids: list[int]) -> list[dict]:
     """The nodes among `ids` that may be named, each with what it is (`_facts`), in order; the rest counted."""
     ids = list(dict.fromkeys(ids))
     facts = _facts(s, ids)
-    return d.nodes({"node_id": i, **facts[i]} for i in ids if i in facts)
+    return _standing(d, d.nodes({"node_id": i, **facts[i]} for i in ids if i in facts))
 
 
 def _history(s: Session, d: "Disclosure", me: int) -> list[dict]:
@@ -192,36 +210,39 @@ def find(name: Annotated[str, Field(min_length=1, max_length=200, description="a
 
     with _reading() as (s, d):
         hits = find_nodes(s, name, None, limit=20)
-        named = d.nodes({"node_id": h["id"], "type": h["type"], "category": h["category"], "context": h["context"]}
-                        for h in hits)
-        return d.report({"results": named[:12]})
+        facts = _facts(s, [h["id"] for h in hits])
+        named = d.nodes({"node_id": h["id"], "type": h["type"], "category": h["category"], "context": h["context"],
+                         **({"stands_for": facts[h["id"]]["stands_for"]} if "stands_for" in facts.get(h["id"], {})
+                            else {})} for h in hits)
+        return d.report({"results": _standing(d, named[:12])})
 
 
 @server.tool()
 def open_node(node_id: NodeId) -> dict:
-    """What a node is made of, the way the explorer opens it: an organization's projects and people; a project's or
-    trip's people, group chats and documents; a group chat's members; a person's closest people, group chats and
-    projects. Also what it is part of, and its activity (message counts and dates)."""
+    """What a node is made of, the way the explorer opens it (`contains`): an organization's projects and people; a
+    project's or trip's people, group chats and documents; a group chat's members; a folder's files; a person's closest
+    people, group chats and projects. When it has fewer than three things of its own, `nearby` adds its nearest
+    connections for context: linked to it, not part of it. Also what it is part of (`part_of`), and its activity
+    (message counts and dates). A project that `stands_for` an organization is that organization's own records (how
+    the user was hired there, say), which the explorer shows as the organization; the organization names it as its
+    `own_thread`."""
     from igneous.graph.summary import gather
-    from igneous.graph.traversal import expand
+    from igneous.graph.traversal import expand, parents
 
     with _reading() as (s, d):
         n = identity.node(s, node_id)
-        opened = expand(s, identity.self_id(s), n["id"], [], k=8)
-        # What it is part of, as the explorer draws it: an organization's own thread (graph/backbone.py) is the
-        # organization.
-        parents = s.execute(text("""
-            SELECT DISTINCT CASE WHEN p.type = 'Project' AND p.props ? 'org' THEN (p.props->>'org')::bigint ELSE p.id END
-            FROM edges e JOIN nodes p ON p.id = e.dst
-            WHERE e.src = :i AND e.type = 'PART_OF' AND p.type IN ('Project', 'Organization')
-              AND COALESCE(e.props->>'verdict', '') <> 'drop'
-            ORDER BY 1"""), {"i": n["id"]}).scalars().all()
+        opened = [x for x in expand(s, identity.self_id(s), n["id"], [], k=8)["nodes"] if x["id"] != n["id"]]
         stats = gather(s, n["id"])["stats"]
-        facts = _facts(s, [n["id"]]).get(n["id"], {})
-        return d.report({"node_id": n["id"], "name": d.name(n["id"]), **facts,
-                         "activity": {k: stats[k] for k in ACTIVITY if stats.get(k) not in (None, [])},
-                         "part_of": _briefs(s, d, list(parents)),
-                         "contains": _briefs(s, d, [x["id"] for x in opened["nodes"] if x["id"] != n["id"]])})
+        answer = {"node_id": n["id"], "name": d.name(n["id"]),
+                  **_standing(d, [_facts(s, [n["id"]]).get(n["id"], {})])[0]}
+        if n["type"] == "Organization" and (own := (n["props"] or {}).get("thread")):
+            # The thread it stands for: its own records, where the explorer opens it.
+            thread = next(iter(_briefs(s, d, [int(own)])), {"node_id": int(own), "name": None})
+            answer["own_thread"] = {k: v for k, v in thread.items() if k != "stands_for"}
+        return d.report({**answer, "activity": {k: stats[k] for k in ACTIVITY if stats.get(k) not in (None, [])},
+                         "part_of": _briefs(s, d, parents(s, n["id"])),
+                         "contains": _briefs(s, d, [x["id"] for x in opened if not x.get("nearby")]),
+                         "nearby": _briefs(s, d, [x["id"] for x in opened if x.get("nearby")])})
 
 
 def _record(card: dict) -> dict:
@@ -299,28 +320,33 @@ def why_connected(a: NodeId, b: NodeId) -> dict:
 @server.tool()
 def timeline(node_id: NodeId, other_node_id: NodeId | None = None,
              limit: Annotated[int, Field(ge=1, le=200)] = 50) -> dict:
-    """Dated activity for a node, or the direct relationship history between `node_id` and `other_node_id`, newest
-    first: each link's kind, direction, dates and the record it came from (an item_id for `read_item`), no record
-    text. An introduction (INTRODUCED) joins two people who were introduced to each other, whichever its direction:
-    its `introducer` is who introduced them. Merged identities count as one."""
-    from igneous.timeline import timeline as dated_links
+    """Dated activity for a node, or its history with `other_node_id`, newest first. Each entry is one counterpart in
+    one record: every link between them (`links`: kind and direction), its dates, and the record it came from (an
+    item_id for `read_item`), no record text; a chat day the user wrote in and read is one entry. With
+    `other_node_id`: the links between the two, and the records both are on (a message one sent the other, a chat day
+    both took part in, an event both attended), where `b_links` says how the other is on it. An introduction
+    (INTRODUCED) joins two people who were introduced to each other, whichever its direction: its link's `introducer`
+    is who introduced them. Merged identities count as one."""
+    from igneous.timeline import timeline as dated
 
     with _reading() as (s, d):
-        r = dated_links(s, a=node_id, b=other_node_id, limit=limit)
-        named = d.names([e["counterpart"]["id"] for e in r["edges"]]
-                        + [e["introducer"]["id"] for e in r["edges"] if e.get("introducer")])
-        edges = []
-        for e in r["edges"]:
+        try:
+            r = dated(s, a=node_id, b=other_node_id, limit=limit)
+        except ValueError as e:
+            raise ToolError(str(e)) from e
+        named = d.names([e["counterpart"]["id"] for e in r["entries"]]
+                        + [x["introducer"]["id"] for e in r["entries"] for x in e["links"] if x.get("introducer")])
+        entries = []
+        for e in r["entries"]:
             other = e["counterpart"]
             if other["id"] not in named:
                 d.withhold_nodes(other["type"])
                 continue
-            link = {**e, "counterpart": {**other, "name": named[other["id"]]}}
-            if by := e.get("introducer"):
-                link["introducer"] = _introducer(d, by["id"], named, key="id")
-            edges.append(link)
+            links = [{**x, "introducer": _introducer(d, x["introducer"]["id"], named, key="id")}
+                     if x.get("introducer") else x for x in e["links"]]
+            entries.append({**e, "links": links, "counterpart": {**other, "name": named[other["id"]]}})
         return d.report({**r, "a": {**r["a"], "name": d.name(r["a"]["id"])},
-                         "b": {**r["b"], "name": d.name(r["b"]["id"])} if r["b"] else None, "edges": edges})
+                         "b": {**r["b"], "name": d.name(r["b"]["id"])} if r["b"] else None, "entries": entries})
 
 
 @server.tool()

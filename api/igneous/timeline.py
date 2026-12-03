@@ -1,10 +1,17 @@
-"""Dated activity of one node, or the dated links between two, as metadata (`GET /timeline`, MCP `timeline`).
+"""Dated activity of one node, or the dated history between two, as metadata (`GET /timeline`, MCP `timeline`).
 
-A person is all of their identities, and a counterpart is shown the way the explorer shows nodes: as its identity head,
-under the name the explorer gives it (a message by its subject, a group chat by its members), never hidden and never a
-service. The introducer of an introduction is named the same way. Beyond those names the answer carries no record
-text: no body, external id, metadata or quoted span, only which record each link came from. The MCP server passes it
-through igneous/disclosure.py like every tool result.
+An entry is one counterpart in one record: every link between the node and that counterpart which the record gives,
+so a chat day you both wrote in and read is one entry with its SENT and RECEIVED links, not two. Two nodes' history is
+the links between them and the records both are on: the mail one sent the other, a chat day both took part in, an event
+both attended, a message filed under a project; an entry for such a record also gives the second node's links to it.
+
+Each end is taken as why_connected takes it (graph/traversal.py `as_drawn`): a person is all of their identities, and
+an organization that stands for a thread (graph/backbone.py) is that thread too. A counterpart is shown the way the
+explorer shows nodes: as its identity head, under the name the explorer gives it (a message by its subject, a group chat
+by its members), never hidden and never a service; an introduction's link names who made it (`introducer`), the same
+way. A link you or the verifier rejected is no part of it. Beyond those names the answer carries no record text: no
+body, external id, metadata or quoted span, only which record each entry came from. The MCP server passes it through
+igneous/disclosure.py like every tool result.
 """
 from collections.abc import Mapping
 
@@ -15,25 +22,30 @@ from igneous.graph import identity
 from igneous.graph.visibility import shown
 from igneous.when import answered, date_only_sql
 
+# The nodes that are records: what two nodes can both be on.
+RECORDS = ("Message", "Event", "File")
+# One counterpart in one record, read one way: the links an entry groups share all of these.
+ENTRY = ("other", "source_item_id", "valid_from", "valid_to", "extractor", "extractor_version", "model", "confidence",
+         "span_start", "span_end")
 
-def _entity(s: Session, node_id: int) -> dict:
-    """{id, type} of the node, a person as their identity head. Raises identity.NotFound."""
-    n = identity.node(s, node_id)
-    return {"id": n["id"], "type": n["type"]}
+
+def _links(ids: list[int], types: list[str], outgoing: list[bool], by: dict[int, dict] | None = None) -> list[dict]:
+    """Links as an entry lists them: each one's id, kind and direction from the end it belongs to, and for an
+    introduction (INTRODUCED, which joins two people someone introduced to each other, whichever way it points) who
+    introduced them (`by`: {edge id: {id, name}})."""
+    return [{"id": i, "type": t, "direction": "outgoing" if out else "incoming",
+             **({"introducer": by[i]} if by and i in by else {})}
+            for i, t, out in zip(ids, types, outgoing, strict=True)]
 
 
-def _edge_payload(row: Mapping) -> dict:
-    """One dated link as graph metadata. An introduction (INTRODUCED) joins two people someone introduced to each other,
-    whichever way it points: `introducer` is who did."""
-    # An edge dated at one end only is shown as a point in time.
+def _entry(row: Mapping, others: list[dict] | None, by: dict[int, dict]) -> dict:
+    """One counterpart in one record: the links to it, their dates, and the record they came from."""
+    # A link dated at one end only is shown as a point in time.
     start = row["valid_from"] or row["occurred_at"] or row["valid_to"]
     end = row["valid_to"] or row["occurred_at"] or row["valid_from"]
-    return {
-        "id": row["id"],
-        "type": row["type"],
-        "direction": "outgoing" if row["a_is_src"] else "incoming",
-        "counterpart": {"id": row["other_id"], "type": row["other_type"], "name": row["other_name"]},
-        **({"introducer": row["introducer"]} if row.get("introducer") else {}),
+    entry = {
+        "links": _links(row["ids"], row["types"], row["outgoing"], by),
+        "counterpart": {"id": row["other"], "type": row["other_type"], "name": row["other_name"]},
         "interval": {"from": start, "to": end},
         "provenance": {
             "extractor": row["extractor"],
@@ -49,44 +61,79 @@ def _edge_payload(row: Mapping) -> dict:
             },
         },
     }
+    if others:
+        entry["b_links"] = others
+    return entry
 
 
 def timeline(s: Session, a: int, b: int | None = None, limit: int = 50) -> dict:
-    """Dated links between `a` and `b`, or `a`'s dated activity, newest first and at most `limit`; `truncated` says
-    whether there were more. Raises identity.NotFound."""
-    from igneous.graph.traversal import introducers, label, names
+    """`a`'s dated activity, or its dated history with `b`, newest first and at most `limit` entries; `truncated`
+    says whether there were more. Raises identity.NotFound, and ValueError when a and b are one (two identities of one
+    person, or an organization and its own thread)."""
+    from igneous.graph.traversal import as_drawn, introducers, label, names
 
-    entity_a = _entity(s, a)
-    entity_b = _entity(s, b) if b is not None else None
+    na = identity.node(s, a)
+    nb = identity.node(s, b) if b is not None else None
+    ids_a = as_drawn(s, na)[0]
+    ids_b = as_drawn(s, nb)[0] if nb is not None else None
+    if nb is not None and (na["id"] == nb["id"] or set(ids_a) & set(ids_b)):
+        raise ValueError("Those are the same node: pick two different things.")
     rows = s.execute(text(f"""
-        WITH ends AS (
-            SELECT e.*, e.src = ANY(:a) AS a_is_src,
+        WITH mine AS MATERIALIZED (
+            -- a's links, each with the node at its other end as its identity head
+            SELECT e.*, e.src = ANY(:a) AS outgoing,
                    COALESCE(c.canonical_id, CASE WHEN e.src = ANY(:a) THEN e.dst ELSE e.src END) AS other
             FROM edges e
             LEFT JOIN canonical c ON c.node_id = CASE WHEN e.src = ANY(:a) THEN e.dst ELSE e.src END
-            WHERE (e.src = ANY(:a) OR e.dst = ANY(:a))
-              AND (CAST(:b AS bigint[]) IS NULL OR e.src = ANY(:b) OR e.dst = ANY(:b)))
-        SELECT e.id, e.type, e.props, e.a_is_src, e.valid_from, e.valid_to, e.extractor, e.extractor_version, e.model,
-               e.confidence, e.source_item_id, e.span_start, e.span_end, si.source, si.occurred_at,
-               {date_only_sql('si')} AS date_only, other.id AS other_id, other.type AS other_type,
+            WHERE (e.src = ANY(:a) OR e.dst = ANY(:a)) AND NOT (e.src = ANY(:a) AND e.dst = ANY(:a))
+              AND COALESCE(e.props->>'verdict', '') <> 'drop'),
+        shared AS (
+            -- with b: the records a is on that b is on too
+            SELECT DISTINCT m.other AS record FROM mine m JOIN nodes r ON r.id = m.other AND r.type = ANY(:records)
+            JOIN edges e ON e.src = m.other AND e.dst = ANY(:b) AND COALESCE(e.props->>'verdict', '') <> 'drop'
+            WHERE CAST(:b AS bigint[]) IS NOT NULL
+            UNION
+            SELECT m.other FROM mine m JOIN nodes r ON r.id = m.other AND r.type = ANY(:records)
+            JOIN edges e ON e.dst = m.other AND e.src = ANY(:b) AND COALESCE(e.props->>'verdict', '') <> 'drop'
+            WHERE CAST(:b AS bigint[]) IS NOT NULL),
+        entries AS (
+            SELECT {", ".join(f"m.{c}" for c in ENTRY)}, array_agg(m.id ORDER BY m.id) AS ids,
+                   array_agg(m.type ORDER BY m.id) AS types, array_agg(m.outgoing ORDER BY m.id) AS outgoing,
+                   array_agg(m.props ORDER BY m.id) AS props
+            FROM mine m
+            WHERE CAST(:b AS bigint[]) IS NULL OR m.other = ANY(:b) OR m.other IN (SELECT record FROM shared)
+            GROUP BY {", ".join(f"m.{c}" for c in ENTRY)})
+        SELECT x.*, si.source, si.occurred_at, {date_only_sql('si')} AS date_only, other.type AS other_type,
                other.name AS other_name
-        FROM ends e
-        LEFT JOIN source_items si ON si.id = e.source_item_id
-        JOIN nodes other ON other.id = e.other AND {shown('other')}
-        WHERE e.other <> :head AND COALESCE(e.valid_from, e.valid_to, si.occurred_at) IS NOT NULL
-        ORDER BY COALESCE(e.valid_from, e.valid_to, si.occurred_at) DESC, e.id DESC
+        FROM entries x
+        LEFT JOIN source_items si ON si.id = x.source_item_id
+        JOIN nodes other ON other.id = x.other AND {shown('other')}
+        WHERE x.other <> ALL(CAST(:a AS bigint[])) AND COALESCE(x.valid_from, x.valid_to, si.occurred_at) IS NOT NULL
+        ORDER BY COALESCE(x.valid_from, x.valid_to, si.occurred_at) DESC, x.ids[1] DESC
         LIMIT :limit_plus_one
-    """), {"a": identity.members(s, entity_a["id"]), "head": entity_a["id"],
-           "b": identity.members(s, entity_b["id"]) if entity_b else None,
-           "limit_plus_one": limit + 1}).mappings().all()
+    """), {"a": ids_a, "b": ids_b, "records": list(RECORDS), "limit_plus_one": limit + 1}).mappings().all()
+    page = rows[:limit]
+    theirs: dict[int, list[dict]] = {}
+    if nb is not None:
+        # b's links to each record on the page that b is on (none for b itself: those links are the entry's own)
+        for record, ids, types, outgoing in s.execute(text("""
+                SELECT r, array_agg(id ORDER BY id), array_agg(type ORDER BY id), array_agg(outgoing ORDER BY id)
+                FROM (SELECT e.src AS r, e.id, e.type, false AS outgoing FROM edges e
+                      WHERE e.src = ANY(:records) AND e.dst = ANY(:b) AND COALESCE(e.props->>'verdict', '') <> 'drop'
+                      UNION ALL
+                      SELECT e.dst, e.id, e.type, true FROM edges e
+                      WHERE e.dst = ANY(:records) AND e.src = ANY(:b) AND COALESCE(e.props->>'verdict', '') <> 'drop') x
+                GROUP BY r"""), {"records": sorted({r["other"] for r in page if r["other"] not in ids_b}),
+                                 "b": ids_b}).all():
+            theirs[record] = _links(ids, types, outgoing)
     named = names(s)
-    by = introducers(s, rows[:limit], named)
+    by = introducers(s, [{"id": i, "type": t, "props": p} for row in page
+                         for i, t, p in zip(row["ids"], row["types"], row["props"], strict=True)], named)
     return {
-        "mode": "relationship" if entity_b else "activity",
-        "a": entity_a,
-        "b": entity_b,
-        "edges": [_edge_payload({**row, "other_name": label(row["other_name"], row["other_type"], named),
-                                 "introducer": by.get(row["id"])})
-                  for row in rows[:limit]],
+        "mode": "relationship" if nb is not None else "activity",
+        "a": {"id": na["id"], "type": na["type"]},
+        "b": {"id": nb["id"], "type": nb["type"]} if nb is not None else None,
+        "entries": [_entry({**row, "other_name": label(row["other_name"], row["other_type"], named)},
+                           theirs.get(row["other"]), by) for row in page],
         "truncated": len(rows) > limit,
     }
