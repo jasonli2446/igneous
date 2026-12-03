@@ -38,7 +38,7 @@ which come back with it once its verdict no longer drops it, and every other ver
 reason, confidence, verified_by), where the explorer reads it. A dropped link is judged again as a live one is, when
 what its verdict was made on changed (the instructions or its records): every stage proposes its links again on each
 build but entity resolution, which keeps two identities the checker said are two people apart, so the checker reads
-those dropped links itself (HELD_BACK).
+those dropped links itself (HELD_BACK), named and described as the graph would be with them (`_joined`).
 
 The judge reads only what may reach a model (igneous/llm.py): evidence from opted-in sources, only edges whose two
 ends a prompt may name, and an identity's key (an address, a number, a profile) only when a record from an opted-in
@@ -47,6 +47,7 @@ source carries it, else what kind of key it is. An edge it may see no evidence f
 import hashlib
 import json
 import re
+from contextlib import contextmanager
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -197,6 +198,27 @@ def _dropped(s: Session) -> list[dict]:
         ORDER BY d.type, d.extractor, d.src_key, d.dst_key
     """), {"claims": [f"{t}|{x}" for t, x in HELD_BACK]}).mappings().all()
     return [{**r, "dropped": True} for r in rows]
+
+
+@contextmanager
+def _joined(s: Session, a: int, b: int):
+    """The graph as it would be with a same-person link between `a` and `b`: their identity clusters one (`canonical`),
+    inside a savepoint undone on leaving. A dropped link is named (llm.nameable reads a person's records through their
+    identities) and described in it as it was while live, so it is judged as a live one is, and what it is judged on
+    holds once it is back."""
+    nested = s.begin_nested()
+    try:
+        s.execute(text("""
+            WITH h AS (SELECT COALESCE((SELECT canonical_id FROM canonical WHERE node_id = :a), :a) AS a,
+                              COALESCE((SELECT canonical_id FROM canonical WHERE node_id = :b), :b) AS b),
+            m AS (SELECT c.node_id FROM canonical c, h WHERE c.canonical_id IN (h.a, h.b)
+                  UNION SELECT a FROM h UNION SELECT b FROM h)
+            INSERT INTO canonical (node_id, canonical_id) SELECT m.node_id, h.a FROM m, h
+            ON CONFLICT (node_id) DO UPDATE SET canonical_id = EXCLUDED.canonical_id
+        """), {"a": a, "b": b})
+        yield
+    finally:
+        nested.rollback()
 
 
 _REPLY = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.I)
@@ -644,8 +666,18 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
     names = nameable(s, [e["src_id"] for e in rest] + [e["dst_id"] for e in rest] + intros, sources)
     todo: dict[tuple, list[tuple[dict, str, str]]] = {}
     strong: dict[tuple, list[tuple[dict, str, str]]] = {}
+    # A dropped same-person link is named and described as the graph would be with it (`_joined`), as it was live.
+    joined: dict[tuple, str | None] = {}
     for edge in rest:
-        if edge["src_id"] not in names or edge["dst_id"] not in names:
+        if edge.get("dropped") and edge["type"] == "SAME_AS":
+            with _joined(s, edge["src_id"], edge["dst_id"]):
+                ends = nameable(s, [edge["src_id"], edge["dst_id"]], sources)
+                joined[_key(edge)] = (_describe_identity(s, edge, sources)
+                                      if edge["src_id"] in ends and edge["dst_id"] in ends else None)
+    for edge in rest:
+        named = (joined[_key(edge)] is not None if _key(edge) in joined
+                 else edge["src_id"] in names and edge["dst_id"] in names)
+        if not named:
             stats["not_shared"] += 1  # a prompt may not name one of its ends (llm.nameable)
             continue
         evidence, unseen = ([], False) if edge["type"] == "SAME_AS" else _evidence(s, edge, sources)
@@ -658,8 +690,8 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
             s.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
                               VALUES (:e, :s, 'verified-on', '{}')"""), [{"e": edge["id"], "s": e["id"]} for e in evidence])
         claim = claim_of(edge)
-        desc = (_describe_identity(s, edge, sources) if edge["type"] == "SAME_AS"
-                else _describe(edge, evidence, unseen, names))
+        desc = (joined[_key(edge)] if _key(edge) in joined else _describe_identity(s, edge, sources)
+                if edge["type"] == "SAME_AS" else _describe(edge, evidence, unseen, names))
         d = digest(claim, desc)
         prior = known.get(_key(edge))
         if prior and prior[0] == f"strong:{d}":

@@ -493,3 +493,40 @@ def test_a_same_person_link_dropped_before_its_records_were_kept_comes_back_citi
     assert db.execute(text("SELECT source_item_id, kind, detail->>'side' FROM edge_evidence WHERE edge_id = :e "
                            "ORDER BY 1"), {"e": pair["link"]}).all() == [
         (pair["records"][pair["work"]], "name", "src"), (pair["records"][pair["home"]], "name", "dst")]
+
+
+def test_a_dropped_link_to_a_profile_no_opted_in_record_holds_is_judged_as_it_was_live(db, monkeypatch):
+    """Only mail is opted in. Dana's LinkedIn profile appears in no opted-in record, so a prompt may name it only as one
+    of Dana's identities, which it no longer is once the checker drops the link. The dropped link is named and
+    described as the graph would be with it, as it was judged while live: judged again under other instructions, its
+    profile by kind and never by its slug, and back when kept."""
+    from igneous.graph.resolve import refresh_canonical
+    from igneous.graph.spine import RANK_LINKEDIN
+
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    dana = node(db, "Person", "dana@school.test", "Dana Kimura")
+    profile = node(db, "Person", "linkedin:dana-kimura-wq41", "Dana Kimura", {"named_by": "linkedin"})
+    sent, _m = mail(db, "d1", dana, [me], "Lisbon", "See you in Lisbon.\nDana Kimura", T0)
+    card = item(db, "linkedin", "connections/dana", "Dana Kimura", "Dana Kimura, Lakeshore University", T0)
+    db.execute(text("""INSERT INTO spine_node_support (node_id, source_item_id, name, rank)
+                       VALUES (:n, :i, 'Dana Kimura', :r)"""), {"n": profile, "i": card, "r": RANK_LINKEDIN})
+    link = edge(db, dana, profile, "SAME_AS", "er")
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                       VALUES (:e, :d, 'name', '{"side": "src"}'), (:e, :p, 'name', '{"side": "dst"}')"""),
+               {"e": link, "d": sent, "p": card})
+    refresh_canonical(db)
+    db.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, confidence,
+                                                  source)
+                       VALUES ('Person:dana@school.test', 'Person:linkedin:dana-kimura-wq41', 'SAME_AS', 'er',
+                               'made under other instructions', 'drop', 0.95, 'model')"""))
+    verify.apply_verdicts(db)
+    assert db.execute(text("SELECT count(*) FROM canonical")).scalar() == 0
+    judge = Judge()
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None)
+    [(_system, prompt, model)] = judge.calls
+    assert model is None and "B: 'Dana Kimura' (a LinkedIn profile): no records shared with you" in prompt
+    assert "wq41" not in prompt
+    assert db.execute(text("SELECT count(*) FROM edges WHERE id = :e"), {"e": link}).scalar() == 1
+    assert db.execute(text("SELECT count(*) FROM canonical")).scalar() == 2
