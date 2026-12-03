@@ -4,7 +4,11 @@ Rule stages (threads, entities, organizations, resolve, history) are candidate g
 allowed to be wrong. This stage reads each derived edge's actual evidence and asks the model one question per
 edge: does this evidence show the relationship? The answer is {verdict: keep | drop | unsure, confidence,
 reason}. Nothing here is a rule about a particular kind of mistake; the same check catches a club mailing that
-made someone "part of" a game, two different people merged by name, or a project filed under the wrong org.
+made someone "part of" a game, two different people merged by name, or a project filed under the wrong org. The judge
+reads what the link rests on with its records: the reason its stage gave for it ("wrote with you from
+dana@school.edu", "what you wrote about your intern role names Heron") and, for an organization, the domains its people
+write from, since a record's own text seldom shows it (a climbing chat Dana writes from her school address), and each
+record from the part that names the link's ends.
 
 Verdicts are stored in `edge_verdicts`, keyed by the edge's natural identity ('Type:key' of both ends, edge type,
 extractor) so they survive stages that rebuild their edges every run, and by a digest of exactly what the judge read
@@ -34,16 +38,21 @@ end was folded into since (a folder's Project that joined the thread it is about
 
 `apply_verdicts` puts them on the graph: no derived link joins a pair you rejected (graph/derived.py), a link the
 verifier dropped moves to `edges_dropped` (one row per natural key, deleted with its verdict) with the records it cites,
-which come back with it when you say it's right, and every other verdict rides on its link (props.verdict, reason,
-confidence, verified_by), where the explorer reads it.
+which come back with it once its verdict no longer drops it, and every other verdict rides on its link (props.verdict,
+reason, confidence, verified_by), where the explorer reads it. A dropped link is judged again as a live one is, when
+what its verdict was made on changed (the instructions or its records): every stage proposes its links again on each
+build but entity resolution, which keeps two identities the checker said are two people apart, so the checker reads
+those dropped links itself (HELD_BACK), named and described as the graph would be with them (`_joined`).
 
 The judge reads only what may reach a model (igneous/llm.py): evidence from opted-in sources, only edges whose two
-ends a prompt may name, and an identity's key (an address, a number, a profile) only when a record from an opted-in
-source carries it, else what kind of key it is. An edge it may see no evidence for is left as it is.
+ends a prompt may name, an identity's key (an address, a number, a profile) only when a record from an opted-in
+source carries it, else what kind of key it is, a mail domain only where such a record carries an address, and in a
+reason an organization's name only where a prompt may name it. An edge it may see no evidence for is left as it is.
 """
 import hashlib
 import json
 import re
+from contextlib import contextmanager
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -55,7 +64,10 @@ from igneous.graph.derived import inferred
 # Relationships derived by heuristics, and what each claims, phrased for the judge. A third key part names a variant
 # by the kind of node A is.
 CLAIMS = {
-    ("PART_OF", "threads"): "the item is part of this thread of the person's life (trip, class, job, project...)",
+    ("PART_OF", "threads"): "this record (A) is about this trip, class, job or project (B): B is its subject or one of "
+                            "them (planning it, a dinner or a booking during it, work on it, news or a question about "
+                            "it), whoever it is from. A record that names B only in passing, about something else, is "
+                            "NOT",
     ("PART_OF", "threads", "group"): "this group chat or calendar series (A) is about this thread of the person's life "
                                      "(B): it was where the thread was planned or held, not just a chat or event "
                                      "that mentioned it once",
@@ -72,7 +84,8 @@ CLAIMS = {
     ("RELATED_TO", "entities", "evidence"): "this record (A) shows this project (B) going on: it is about the project "
                                             "itself, like a notice or a confirmation for it, or a search or a page "
                                             "about it. A record that only shares a word with it is NOT",
-    ("WORKED_AT", "organizations"): "this person worked at / was a member of this organization",
+    ("WORKED_AT", "organizations"): "this person worked at / was a member of this organization (at a school: studied, "
+                                    "taught or worked there)",
     ("SAME_AS", "er"): "these two identities (addresses, numbers or profiles) are the same human",
     ("INTRODUCED", "relationship-history"): "A and B were introduced to each other by the introducer named with the "
                                             "edge: the introducer wrote to both of them together, and A and B had not "
@@ -117,11 +130,12 @@ SAME_PERSON = ("For each edge decide from the evidence alone, knowing that one p
 
 def claim_of(edge: dict) -> tuple:
     """The claim an edge makes: (type, extractor), or its variant for the kind of node at A: a group chat or calendar
-    series about a thread, or a record that only shows a Project going on (its evidence: a notice, a search, a place;
-    every RELATED_TO the entities stage writes, and the threads stage's from anything but a person); or at B: a role,
-    for a thread the backbone placed under one."""
+    series about a thread (a one-off event is a record of it like any other), or a record that only shows a Project
+    going on (its evidence: a notice, a search, a place; every RELATED_TO the entities stage writes, and the threads
+    stage's from anything but a person); or at B: a role, for a thread the backbone placed under one."""
     kind = (edge["type"], edge["extractor"])
-    if kind == ("PART_OF", "threads") and edge["src_type"] in ("Thread", "Event"):
+    if kind == ("PART_OF", "threads") and (edge["src_type"] == "Thread"
+                                           or (edge["src_type"] == "Event" and edge.get("src_series"))):
         return (*kind, "group")
     if kind == ("RELATED_TO", "entities") or (kind == ("RELATED_TO", "threads") and edge["src_type"] != "Person"):
         return (*kind, "evidence")
@@ -154,8 +168,9 @@ def _edges(s: Session) -> list[dict]:
     rows = s.execute(text("""
         SELECT e.id, e.type, e.extractor, e.props, a.id AS src_id, b.id AS dst_id,
                a.type || ':' || a.key AS src_key, a.name AS src_name,
-               a.type AS src_type, b.type || ':' || b.key AS dst_key, b.name AS dst_name, b.type AS dst_type,
-               b.props->>'kind' AS dst_kind,
+               a.type AS src_type, COALESCE((a.props->>'series')::boolean, false) AS src_series,
+               b.type || ':' || b.key AS dst_key, b.name AS dst_name, b.type AS dst_type, b.props->>'kind' AS dst_kind,
+               a.props->'terms' AS src_terms, b.props->'terms' AS dst_terms, b.props->'domains' AS dst_domains,
                (SELECT array_agg(x ORDER BY x) FROM (
                    SELECT DISTINCT ev.source_item_id AS x FROM edge_evidence ev WHERE ev.edge_id = e.id
                    UNION SELECT e.source_item_id WHERE e.source_item_id IS NOT NULL) q) AS items
@@ -164,6 +179,59 @@ def _edges(s: Session) -> list[dict]:
         ORDER BY e.type, e.extractor, src_key, dst_key
     """), {"claims": claims}).mappings().all()
     return [dict(r) for r in rows]
+
+
+# The claims whose stage keeps a pair the checker dropped apart and never proposes their link again: entity resolution
+# holds two identities the checker confidently said are two people apart (graph/resolve.py `rejected`). Nothing brings
+# such a link back before the judge, so the checker judges its dropped links again itself (`_dropped`). Every other
+# stage proposes its links again on every build, and a dropped one is judged as a live one.
+HELD_BACK = (("SAME_AS", "er"),)
+
+
+def _dropped(s: Session) -> list[dict]:
+    """The links of a HELD_BACK claim the checker dropped, between nodes that are still there and with no live link in
+    their place, as `_edges` gives a live link (`dropped` marks them): their records are those they cited when dropped
+    that remain."""
+    rows = s.execute(text("""
+        SELECT d.id, d.type, d.extractor, d.props - 'verdict' - 'reason' - 'cited' AS props, a.id AS src_id,
+               b.id AS dst_id, d.src_key, a.name AS src_name, a.type AS src_type,
+               COALESCE((a.props->>'series')::boolean, false) AS src_series, d.dst_key, b.name AS dst_name,
+               b.type AS dst_type, b.props->>'kind' AS dst_kind, a.props->'terms' AS src_terms,
+               b.props->'terms' AS dst_terms, b.props->'domains' AS dst_domains,
+               (SELECT array_agg(x ORDER BY x) FROM (
+                   SELECT c.source_item_id AS x
+                   FROM jsonb_to_recordset(COALESCE(d.props->'cited', '[]')) AS c(source_item_id bigint)
+                   JOIN source_items si ON si.id = c.source_item_id
+                   UNION SELECT si.id FROM source_items si WHERE si.id = d.source_item_id) q) AS items
+        FROM edges_dropped d
+        JOIN nodes a ON a.type || ':' || a.key = d.src_key JOIN nodes b ON b.type || ':' || b.key = d.dst_key
+        WHERE d.type || '|' || d.extractor = ANY(:claims)
+          AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.type = d.type AND e.extractor = d.extractor
+                          AND ((e.src = a.id AND e.dst = b.id) OR (e.src = b.id AND e.dst = a.id)))
+        ORDER BY d.type, d.extractor, d.src_key, d.dst_key
+    """), {"claims": [f"{t}|{x}" for t, x in HELD_BACK]}).mappings().all()
+    return [{**r, "dropped": True} for r in rows]
+
+
+@contextmanager
+def _joined(s: Session, a: int, b: int):
+    """The graph as it would be with a same-person link between `a` and `b`: their identity clusters one (`canonical`),
+    inside a savepoint undone on leaving. A dropped link is named (llm.nameable reads a person's records through their
+    identities) and described in it as it was while live, so it is judged as a live one is, and what it is judged on
+    holds once it is back."""
+    nested = s.begin_nested()
+    try:
+        s.execute(text("""
+            WITH h AS (SELECT COALESCE((SELECT canonical_id FROM canonical WHERE node_id = :a), :a) AS a,
+                              COALESCE((SELECT canonical_id FROM canonical WHERE node_id = :b), :b) AS b),
+            m AS (SELECT c.node_id FROM canonical c, h WHERE c.canonical_id IN (h.a, h.b)
+                  UNION SELECT a FROM h UNION SELECT b FROM h)
+            INSERT INTO canonical (node_id, canonical_id) SELECT m.node_id, h.a FROM m, h
+            ON CONFLICT (node_id) DO UPDATE SET canonical_id = EXCLUDED.canonical_id
+        """), {"a": a, "b": b})
+        yield
+    finally:
+        nested.rollback()
 
 
 _REPLY = re.compile(r"^\s*((re|fwd?|aw|sv)\s*:\s*)+", re.I)
@@ -223,29 +291,71 @@ def _signs(ends: list[str], name: str) -> str:
     return next((end for end in ends if any(re.search(rf"\b{w}\b", end.lower()) for w in words)), "")
 
 
-def _identifier(s: Session, nid: int, key: str, sources: frozenset[str]) -> str:
+def _identifier(s: Session, nid: int | None, key: str, sources: frozenset[str]) -> str:
     """An identity's key (an address, a number, a profile) as a prompt may give it: itself when a record from an
-    opted-in source carries it (the records the spine built the identity from), else only what kind of key it is, with
-    an address's domain when an opted-in record carries an address there."""
+    opted-in source carries it (the records the spine built the identity `nid` from), else only what kind of key it
+    is, with an address's domain when an opted-in record carries an address there."""
     src = sorted(sources)
-    carried = s.execute(text("""
+    carried = nid is not None and s.execute(text("""
         SELECT EXISTS (SELECT 1 FROM spine_node_support x JOIN source_items si ON si.id = x.source_item_id
                        WHERE x.node_id = :n AND si.source = ANY(CAST(:src AS text[])))"""),
-                        {"n": nid, "src": src}).scalar()
+                                            {"n": nid, "src": src}).scalar()
     if carried:
         return key
     if "@" in key:
-        at = "@" + key.rsplit("@", 1)[1]
-        domain = s.execute(text("""
-            SELECT EXISTS (SELECT 1 FROM nodes p JOIN spine_node_support x ON x.node_id = p.id
-                           JOIN source_items si ON si.id = x.source_item_id
-                           WHERE p.type = 'Person' AND right(p.key, length(:at)) = :at
-                             AND si.source = ANY(CAST(:src AS text[])))"""), {"at": at, "src": src}).scalar()
-        return f"an address at {at[1:]}" if domain else "an email address"
+        domain = key.rsplit("@", 1)[1]
+        return f"an address at {domain}" if _domain_shown(s, domain, sources) else "an email address"
     kinds = {"linkedin": "a LinkedIn profile", "github": "a GitHub account", "name": "a name found in a record's text"}
     if ":" in key and key.split(":", 1)[0] in kinds:
         return kinds[key.split(":", 1)[0]]
     return "a phone number" if re.fullmatch(r"\+?\d[\d\s().-]{5,}", key) else "a chat handle"
+
+
+def _domain_shown(s: Session, domain: str, sources: frozenset[str]) -> bool:
+    """Whether a prompt may give a mail domain: a record from an opted-in source carries an address there."""
+    return s.execute(text("""
+        SELECT EXISTS (SELECT 1 FROM nodes p JOIN spine_node_support x ON x.node_id = p.id
+                       JOIN source_items si ON si.id = x.source_item_id
+                       WHERE p.type = 'Person' AND right(p.key, length(:at)) = :at
+                         AND si.source = ANY(CAST(:src AS text[])))"""),
+                     {"at": "@" + domain.lower(), "src": sorted(sources)}).scalar()
+
+
+_ADDRESS = re.compile(r"[\w.+'-]+@[\w-]+(?:\.[\w-]+)+")
+_NUMBER = re.compile(r"\+\d[\d ().-]{6,}\d")
+_DOMAIN = re.compile(r"(?<![\w@.-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?![\w.-])", re.I)
+
+
+def _disclosed(s: Session, reason: str, sources: frozenset[str]) -> str:
+    """A stage's reason ("wrote with you from dana@school.test", "two-way mail with 5 people at acme.test", "a class you
+    took while at State University") as a prompt may give it: each address or phone number in it as an identity's key
+    (`_identifier`: itself when an opted-in record carries it, else its kind), each mail domain only where an opted-in
+    record carries an address there, and an organization's name only where a prompt may name it (llm.nameable)."""
+    from igneous.llm import nameable
+
+    def key(m: re.Match) -> str:
+        found = m.group(0).lower()
+        nid = s.execute(text("SELECT id FROM nodes WHERE type = 'Person' AND key = :k"), {"k": found}).scalar()
+        return _identifier(s, nid, found, sources)
+
+    def domain(m: re.Match) -> str:
+        found = m.group(0).lower()
+        mail = s.execute(text("SELECT EXISTS (SELECT 1 FROM nodes WHERE type = 'Person' AND key LIKE :at)"),
+                         {"at": "%@" + found}).scalar()  # a domain holds no LIKE wildcard (`_DOMAIN`)
+        return m.group(0) if not mail or _domain_shown(s, found, sources) else "an email domain"
+
+    out = _DOMAIN.sub(domain, _NUMBER.sub(key, _ADDRESS.sub(key, reason)))
+    orgs = s.execute(text("""SELECT id, name FROM nodes WHERE type = 'Organization' AND length(name) >= 3
+                             AND strpos(lower(:r), lower(name)) > 0"""), {"r": out}).all()
+    shown = nameable(s, [o.id for o in orgs], sources) if orgs else {}
+    hidden = sorted({o.name for o in orgs if o.id not in shown}, key=len, reverse=True)
+    if hidden:  # in one pass, so a name inside one a prompt may give ("Lakeshore" in "Lakeshore University") stays
+        kept = [m.span() for o in orgs if o.id in shown
+                for m in re.finditer(rf"(?<!\w){re.escape(o.name)}(?!\w)", out, re.I)]
+        out = re.sub(r"(?<!\w)(?:" + "|".join(map(re.escape, hidden)) + r")(?!\w)",
+                     lambda m: m.group(0) if any(a <= m.start() and m.end() <= b for a, b in kept)
+                     else "an organization", out, flags=re.I)
+    return out
 
 
 def _count(n: int, thing: str) -> str:
@@ -383,14 +493,19 @@ def _evidence(s: Session, edge: dict, sources: frozenset[str]) -> tuple[list[dic
     return [dict(r) for r in rows], (rows[0]["unseen"] if rows else True)
 
 
-def _snippet(item: dict, terms: list[str]) -> str:
-    """The part of the item that mentions the claim, not just its first lines."""
+def _snippet(item: dict, terms: list[str], near: list[str] = ()) -> str:
+    """The part of the item that mentions the claim, not just its first lines: around the first of `terms` it names
+    (else of `near`, the other end's names and terms), and around both when both fit (a resume's role and the project
+    it names further on)."""
     body = re.sub(r"\s+", " ", item["body"])
-    for t in terms:
-        i = body.lower().find(t.lower())
-        if i >= 0:
-            return body[max(0, i - SNIPPET // 2): i + SNIPPET // 2]
-    return body[:SNIPPET]
+    low = body.lower()
+    at, other = (next((i for t in ts if t and (i := low.find(t.lower())) >= 0), None) for ts in (terms, near))
+    if at is None:
+        at, other = other, None
+    if at is None:
+        return body[:SNIPPET]
+    mid = (at + other) // 2 if other is not None and abs(other - at) < SNIPPET * 3 // 4 else at
+    return body[max(0, mid - SNIPPET // 2): mid + SNIPPET // 2]
 
 
 def _examples(s: Session, claim: tuple, batch: list[dict], sources: frozenset[str], k: int = EXAMPLES) -> list[str]:
@@ -421,19 +536,37 @@ def _examples(s: Session, claim: tuple, batch: list[dict], sources: frozenset[st
             for r in rows if r["a"] in names and r["b"] in names][:k]
 
 
-def _describe(edge: dict, evidence: list[dict], unseen: bool = False, names: dict[int, str] | None = None) -> str:
+def _grounds(s: Session, edge: dict, sources: frozenset[str]) -> dict:
+    """What a link rests on, as a prompt may give it (`_disclosed`): the reason its stage gave for it (props.why: "wrote
+    with you from dana@school.test", "what you wrote about your intern role names Heron") and, for an organization at
+    B, the domains its people write from."""
+    why = (edge.get("props") or {}).get("why")
+    why = "; ".join(why) if isinstance(why, list) else why
+    domains = edge.get("dst_domains") if edge["dst_type"] == "Organization" else None
+    return {"why": _disclosed(s, why, sources) if why else "",
+            "domains": [d for d in domains or [] if _domain_shown(s, d, sources)]}
+
+
+def _describe(edge: dict, evidence: list[dict], unseen: bool = False, names: dict[int, str] | None = None,
+              grounds: dict | None = None) -> str:
     """One edge as the judge reads it: both ends by the names a prompt may use (`names`, llm.nameable; any other is
-    not shared), the introducer of an introduction, and its evidence."""
-    names = names or {}
+    not shared), the introducer of an introduction, what it rests on (`_grounds`), and its evidence, each record from
+    the part that names its ends."""
+    names, grounds = names or {}, grounds or {}
     src, dst = names.get(edge["src_id"], "(not shared)"), names.get(edge["dst_id"], "(not shared)")
+    terms = [[name, *(edge.get(f"{end}_terms") or [])] for name, end in ((dst, "dst"), (src, "src"))]
     lines = [f"  - [{e['source']}, {when.record_day(e['occurred_at'], e.get('date_only', False))}"
              f"{f', {e['recipients']} recipients' if e['recipients'] else ''}] "
-             f"{e['title'][:100]} :: {_snippet(e, [dst, src])}" for e in evidence if e.get("occurred_at")]
+             f"{e['title'][:100]} :: {_snippet(e, *terms)}" for e in evidence if e.get("occurred_at")]
+    about = [edge.get("dst_kind")] + ([f"its addresses are at {', '.join(grounds['domains'])}"]
+                                      if grounds.get("domains") else [])
     head = (f"A = {edge['src_type']} '{src}'; B = {edge['dst_type']} '{dst}'"
-            + (f" ({edge['dst_kind']})" if edge.get("dst_kind") else ""))
+            + (f" ({'; '.join(a for a in about if a)})" if any(about) else ""))
     introducer = (edge.get("props") or {}).get("introducer")
     if edge["type"] == "INTRODUCED" and introducer is not None:
         head += f"; introducer = '{names.get(int(introducer), '(not shared)')}'"
+    if grounds.get("why"):
+        head += f"\nProposed because: {grounds['why']}"
     body = "\n".join(lines) or "  (no evidence items)"
     if unseen:
         body += "\n  (more records about them are in sources not shared with you)"
@@ -560,13 +693,14 @@ def _row(edge: dict, d: str, verdict: dict) -> dict:
 
 
 def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
-    """Settle the links with direct evidence, judge every other derived edge that has no verdict for what it would
-    be judged on now (storing each batch as it arrives), then apply every verdict in the caller's transaction.
-    `progress(count, total)` follows the model calls."""
+    """Settle the links with direct evidence, judge every other derived edge, and every dropped link of a claim whose
+    stage holds it back (HELD_BACK), that has no verdict for what it would be judged on now (storing each batch as it
+    arrives), then apply every verdict in the caller's transaction. `progress(count, total)` follows the model
+    calls."""
     from igneous.llm import allowed_sources, nameable
 
     stats = {"judged": 0, "keep": 0, "drop": 0, "unsure": 0, "cached": 0, "calls": 0, "strong": 0, "not_shared": 0,
-             "settled": 0}
+             "settled": 0, "dropped": 0}
     verdicts, keyed = verdicts_now(s)
     known = {(r[0], r[1], r[2], r[3]): (r[4], r[5], r[6]) for r in s.execute(text(
         f"SELECT src_key, dst_key, type, extractor, evidence, source, verdict FROM {verdicts} v"), keyed)}
@@ -590,6 +724,14 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
             forget.append({"a": edge["src_key"], "b": edge["dst_key"], "t": edge["type"], "x": edge["extractor"]})
             known.pop(_key(edge))
         rest.append(edge)
+    # A dropped link its stage holds back, read as a live one after them: the model's drop is judged again when what it
+    # was made on changed (the instructions or the records), and comes back when it no longer drops the link.
+    for edge in _dropped(s):
+        prior = known.get(_key(edge))
+        if prior is None or prior[1] != "model" or _key(edge) in confirmed:
+            continue  # yours stands, and your confirmation brings it back with no judge
+        stats["dropped"] += 1
+        rest.append(edge)
     if settled or forget:
         _store(settled, forget)
     sources = allowed_sources()
@@ -602,22 +744,32 @@ def run(s: Session, log=print, budget: int = BUDGET, progress=None) -> dict:
     names = nameable(s, [e["src_id"] for e in rest] + [e["dst_id"] for e in rest] + intros, sources)
     todo: dict[tuple, list[tuple[dict, str, str]]] = {}
     strong: dict[tuple, list[tuple[dict, str, str]]] = {}
+    # A dropped same-person link is named and described as the graph would be with it (`_joined`), as it was live.
+    joined: dict[tuple, str | None] = {}
     for edge in rest:
-        if edge["src_id"] not in names or edge["dst_id"] not in names:
+        if edge.get("dropped") and edge["type"] == "SAME_AS":
+            with _joined(s, edge["src_id"], edge["dst_id"]):
+                ends = nameable(s, [edge["src_id"], edge["dst_id"]], sources)
+                joined[_key(edge)] = (_describe_identity(s, edge, sources)
+                                      if edge["src_id"] in ends and edge["dst_id"] in ends else None)
+    for edge in rest:
+        named = (joined[_key(edge)] is not None if _key(edge) in joined
+                 else edge["src_id"] in names and edge["dst_id"] in names)
+        if not named:
             stats["not_shared"] += 1  # a prompt may not name one of its ends (llm.nameable)
             continue
         evidence, unseen = ([], False) if edge["type"] == "SAME_AS" else _evidence(s, edge, sources)
         if unseen and not evidence:
             stats["not_shared"] += 1  # every record behind it is in a source the model may not read
             continue
-        if evidence and not edge["items"]:
+        if evidence and not edge["items"] and not edge.get("dropped"):
             # A link proposed without records: what the judge reads becomes its evidence, so the why-view shows
             # what the verdict was made on instead of "no evidence".
             s.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
                               VALUES (:e, :s, 'verified-on', '{}')"""), [{"e": edge["id"], "s": e["id"]} for e in evidence])
         claim = claim_of(edge)
-        desc = (_describe_identity(s, edge, sources) if edge["type"] == "SAME_AS"
-                else _describe(edge, evidence, unseen, names))
+        desc = (joined[_key(edge)] if _key(edge) in joined else _describe_identity(s, edge, sources)
+                if edge["type"] == "SAME_AS" else _describe(edge, evidence, unseen, names, _grounds(s, edge, sources)))
         d = digest(claim, desc)
         prior = known.get(_key(edge))
         if prior and prior[0] == f"strong:{d}":
@@ -705,15 +857,79 @@ CITED = """SELECT * FROM jsonb_to_recordset(COALESCE({d}.props->'cited', '[]'))
            AS c(source_item_id bigint, kind text, detail jsonb)"""
 
 
+# A verdict `v` that drops the link `d` (a row of edges_dropped): yours, or the model's (of a same-person link, only one
+# as sure as entity resolution needs to keep the two apart).
+DROPS = "({v}.verdict = 'drop' AND ({v}.source = 'user' OR {d}.type <> 'SAME_AS' OR {v}.confidence >= :sure))"
+
+
+def _bring_back(s: Session, verdicts: str, keyed: dict, confirmed: str, blocked: list[str]) -> list:
+    """Bring back every dropped link whose verdict, read as the graph is keyed now, no longer drops it (your 'keep', or
+    the model's judging it again: a keep, an unsure, a same-person drop below the bar), or that you confirmed before a
+    fold; never one you rejected, nor one with a live link in its place. Each cites the records it cited when dropped
+    that remain, and comes back only while one does. A link of entity resolution dropped before its records were kept
+    cites what its match reads, each identity's naming record (graph/resolve.py `naming_records`), when both have one.
+    Returns the links brought back, (id, type) each."""
+    from igneous.graph.derived import blocked_sql
+    from igneous.graph.resolve import DROP_CONFIDENCE, NAMED, naming_records
+
+    rows = s.execute(text(f"""
+        SELECT d.id, d.src_key, d.dst_key, d.type, d.extractor, a.id AS a, b.id AS b, d.props ? 'cited' AS kept,
+               d.source_item_id IS NOT NULL AS own,
+               COALESCE((SELECT jsonb_agg(c ORDER BY c.source_item_id, c.kind) FROM ({CITED.format(d="d")}) c
+                         WHERE EXISTS (SELECT 1 FROM source_items si WHERE si.id = c.source_item_id)), '[]') AS cited
+        FROM edges_dropped d
+        JOIN nodes a ON a.type || ':' || a.key = d.src_key JOIN nodes b ON b.type || ':' || b.key = d.dst_key
+        LEFT JOIN {verdicts} v ON (v.src_key, v.dst_key, v.type, v.extractor) = (d.src_key, d.dst_key, d.type,
+                                                                                  d.extractor)
+        WHERE (v.src_key IS NULL OR NOT {DROPS.format(v="v", d="d")}
+               OR EXISTS (SELECT 1 FROM {CONFIRMED} WHERE (y.a, y.b, y.t, y.x) = (d.src_key, d.dst_key, d.type,
+                                                                                    d.extractor)))
+          AND (d.source_item_id IS NULL OR EXISTS (SELECT 1 FROM source_items si WHERE si.id = d.source_item_id))
+          AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.type = d.type AND e.extractor = d.extractor
+                          AND ((e.src = a.id AND e.dst = b.id) OR (e.src = b.id AND e.dst = a.id)))
+          {f"AND NOT {blocked_sql('a.id', 'b.id')}" if blocked else ""}
+        ORDER BY d.src_key, d.dst_key, d.type, d.extractor
+    """), {"blocked": blocked, "confirmed": confirmed, "sure": DROP_CONFIDENCE, **keyed}).mappings().all()
+    unkept = {r["id"]: r for r in rows if (r["type"], r["extractor"]) == ("SAME_AS", "er") and not r["kept"]
+              and not r["own"]}
+    named = naming_records(s, [x for r in unkept.values() for x in (r["a"], r["b"])]) if unkept else {}
+    cites: dict[int, list[tuple]] = {}
+    for r in rows:
+        cites[r["id"]] = [(c["source_item_id"], c["kind"], c.get("detail") or {}) for c in r["cited"]]
+        if r["id"] in unkept and r["a"] in named and r["b"] in named:
+            cites[r["id"]] = [(named[r["a"]], NAMED, {"side": "src"}), (named[r["b"]], NAMED, {"side": "dst"})]
+    keys = [r for r in rows if r["own"] or cites[r["id"]]]
+    if not keys:
+        return []
+    back = s.execute(text("""
+        INSERT INTO edges (id, src, dst, type, props, valid_from, valid_to, extractor, extractor_version, model,
+                           confidence, source_item_id, span_start, span_end)
+        SELECT d.id, k.a, k.b, d.type, d.props - 'verdict' - 'reason' - 'cited', d.valid_from, d.valid_to,
+               d.extractor, d.extractor_version, d.model, d.confidence, d.source_item_id, d.span_start, d.span_end
+        FROM edges_dropped d
+        JOIN unnest(CAST(:src AS text[]), CAST(:dst AS text[]), CAST(:t AS text[]), CAST(:x AS text[]),
+                    CAST(:a AS bigint[]), CAST(:b AS bigint[])) AS k(src_key, dst_key, t, x, a, b)
+          ON (k.src_key, k.dst_key, k.t, k.x) = (d.src_key, d.dst_key, d.type, d.extractor)
+        ON CONFLICT DO NOTHING RETURNING id, type
+    """), {"src": [r["src_key"] for r in keys], "dst": [r["dst_key"] for r in keys], "t": [r["type"] for r in keys],
+           "x": [r["extractor"] for r in keys], "a": [r["a"] for r in keys], "b": [r["b"] for r in keys]}).all()
+    evidence = [{"e": eid, "s": sid, "k": kind, "d": json.dumps(detail)} for eid, _type in back
+                for sid, kind, detail in cites[eid]]
+    if evidence:
+        s.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                          VALUES (:e, :s, :k, CAST(:d AS jsonb))"""), evidence)
+    return back
+
+
 def apply_verdicts(s: Session) -> int:
     """Put every verdict on the graph as it is now, and return how many links changed:
       - your rejections: no derived link joins a pair you said is wrong, under any of their identities;
       - the verifier's drops (of a same-person link, only one as sure as entity resolution needs to keep the two
         apart: resolve.DROP_CONFIDENCE): the link moves to `edges_dropped` (kept for the why-view and undo, one row per
-        natural key) with the records it cites (props.cited), and a 'keep' of yours on a dropped link ('This is right'
-        that lands while a rebuild drops it, or one on the link it was before a fold: `_confirmed_folded`) brings it
-        back citing those of them that remain, as long as one does (a link cites a record); a row whose verdict no
-        longer drops it goes;
+        natural key) with the records it cites (props.cited), and comes back once its verdict no longer drops it (a
+        'keep' of yours, 'This is right' that lands while a rebuild drops it, or the model's judging it again) or you
+        confirmed the link it was before a fold (`_confirmed_folded`), citing those records that remain, as long as
+        one does (`_bring_back`); then its row goes;
       - every other verdict rides on its link (props.verdict, reason, confidence, verified_by)."""
     from igneous.graph.derived import blocked_sql, rejections
     from igneous.graph.resolve import DROP_CONFIDENCE
@@ -753,32 +969,7 @@ def apply_verdicts(s: Session) -> int:
             span_start = EXCLUDED.span_start, span_end = EXCLUDED.span_end
         RETURNING type
     """), {"confirmed": confirmed, "sure": DROP_CONFIDENCE, **keyed}).scalars().all()
-    back = s.execute(text(f"""
-        INSERT INTO edges (id, src, dst, type, props, valid_from, valid_to, extractor, extractor_version, model,
-                           confidence, source_item_id, span_start, span_end)
-        SELECT d.id, a.id, b.id, d.type, d.props - 'verdict' - 'reason' - 'cited', d.valid_from, d.valid_to,
-               d.extractor, d.extractor_version, d.model, d.confidence, d.source_item_id, d.span_start, d.span_end
-        FROM edges_dropped d
-        JOIN (SELECT kv.src_key, kv.dst_key, kv.type, kv.extractor FROM {verdicts} kv
-              WHERE kv.source = 'user' AND kv.verdict = 'keep'
-              UNION SELECT y.a, y.b, y.t, y.x FROM {CONFIRMED}) v
-            ON (v.src_key, v.dst_key, v.type, v.extractor) = (d.src_key, d.dst_key, d.type, d.extractor)
-        JOIN nodes a ON a.type || ':' || a.key = d.src_key JOIN nodes b ON b.type || ':' || b.key = d.dst_key
-        WHERE (d.source_item_id IS NULL OR EXISTS (SELECT 1 FROM source_items si WHERE si.id = d.source_item_id))
-          AND (d.source_item_id IS NOT NULL OR EXISTS ({CITED.format(d="d")} JOIN source_items si
-                                                       ON si.id = c.source_item_id))
-          {f"AND NOT {blocked_sql('a.id', 'b.id')}" if blocked else ""}
-        ON CONFLICT DO NOTHING RETURNING id, type, extractor
-    """), {"blocked": blocked, "confirmed": confirmed, **keyed}).all()
-    if back:  # each brings back the records it cited that remain
-        s.execute(text(f"""
-            INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
-            SELECT d.id, c.source_item_id, c.kind, COALESCE(c.detail, '{{}}') FROM edges_dropped d
-            CROSS JOIN LATERAL ({CITED.format(d="d")}) c
-            JOIN unnest(CAST(:ids AS bigint[]), CAST(:types AS text[]), CAST(:xs AS text[])) AS r(id, type, x)
-              ON (r.id, r.type, r.x) = (d.id, d.type, d.extractor)
-            WHERE EXISTS (SELECT 1 FROM source_items si WHERE si.id = c.source_item_id)
-        """), {"ids": [r.id for r in back], "types": [r.type for r in back], "xs": [r.extractor for r in back]})
+    back = _bring_back(s, verdicts, keyed, confirmed, blocked)
     # An archived link goes when its verdict, read as the graph is keyed now, doesn't drop it, or you confirmed it
     # before a fold.
     s.execute(text(f"""

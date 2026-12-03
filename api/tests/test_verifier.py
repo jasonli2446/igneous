@@ -410,3 +410,162 @@ def test_a_dropped_link_you_keep_comes_back_citing_the_records_it_cited(db):
     assert db.execute(text("SELECT props ? 'cited' FROM edges WHERE id = :e"), {"e": links[home]}).scalar() is False
     assert db.execute(text("SELECT count(*) FROM edges WHERE id = :e"), {"e": links[school]}).scalar() == 0
     assert [v for v in uncited_violations(db) if v.edge_id in links.values()] == []
+
+
+def _two_addresses(db) -> dict:
+    """Sam's work and home addresses, each with mail of its own, joined by entity resolution's link citing one record
+    naming each, as resolve writes it, and dropped by the model with confidence: {work, home, link, records}."""
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    work, home = (node(db, "Person", key, "Sam Lee") for key in ("sam@work.test", "sam.lee@home.test"))
+    records = {who: mail(db, f"m-{who}", who, [me], "Budget", "Numbers attached.\nSam", T0)[0] for who in (work, home)}
+    link = edge(db, work, home, "SAME_AS", "er")
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                       VALUES (:e, :w, 'name', '{"side": "src"}'), (:e, :h, 'name', '{"side": "dst"}')"""),
+               {"e": link, "w": records[work], "h": records[home]})
+    from igneous.graph.resolve import refresh_canonical
+    refresh_canonical(db)
+    return {"work": work, "home": home, "link": link, "records": records}
+
+
+def _stale_drop(db, evidence: str = "made under other instructions") -> None:
+    db.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, confidence,
+                                                  reason, source)
+                       VALUES ('Person:sam@work.test', 'Person:sam.lee@home.test', 'SAME_AS', 'er', :d, 'drop', 0.9,
+                               'no recorded communication', 'model')
+                       ON CONFLICT (src_key, dst_key, type, extractor) DO UPDATE SET evidence = EXCLUDED.evidence,
+                           verdict = 'drop', confidence = 0.9, source = 'model'"""), {"d": evidence})
+
+
+def _one_person(db, pair: dict) -> bool:
+    return db.execute(text("""SELECT COALESCE((SELECT canonical_id FROM canonical WHERE node_id = :a), :a)
+                                     = COALESCE((SELECT canonical_id FROM canonical WHERE node_id = :b), :b)"""),
+                      {"a": pair["work"], "b": pair["home"]}).scalar()
+
+
+def test_a_same_person_link_dropped_under_other_instructions_is_judged_again_and_comes_back_when_kept(db, monkeypatch):
+    """Entity resolution never proposes a pair the checker dropped again, so the checker judges such a dropped link
+    again itself, as it judges a live one: when what its verdict was made on changed, within the run's budget, never
+    when the drop is yours. Kept, the link comes back citing its records, and the two are one person again."""
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    pair = _two_addresses(db)
+    _stale_drop(db)
+    verify.apply_verdicts(db)
+    assert not _one_person(db, pair) and db.execute(text("SELECT count(*) FROM edges_dropped")).scalar() == 1
+    judge = Judge(answer=lambda i, model: ("keep", 0.9))
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None, budget=0)
+    assert judge.calls == [] and not _one_person(db, pair)  # no call left this run: it waits
+    stats = verify.run(db, log=None)
+    [(system, prompt, model)] = judge.calls
+    assert stats["dropped"] == 1 and model is None and "the same human" in system
+    assert "A: 'Sam Lee' (sam@work.test)" in prompt and "B: 'Sam Lee' (sam.lee@home.test)" in prompt
+    assert _one_person(db, pair) and db.execute(text("SELECT count(*) FROM edges_dropped")).scalar() == 0
+    assert db.execute(text("SELECT source_item_id, detail->>'side' FROM edge_evidence WHERE edge_id = :e ORDER BY 1"),
+                      {"e": pair["link"]}).all() == [(pair["records"][pair["work"]], "src"),
+                                                     (pair["records"][pair["home"]], "dst")]
+    verify.run(db, log=None)
+    assert len(judge.calls) == 1  # judged on what it would be judged on now: never again until that changes
+    # Dropped again under these instructions, it stays dropped: nothing it was judged on has changed.
+    judge.answer = lambda i, model: ("drop", 0.9)
+    monkeypatch.setitem(verify.CLAIMS, ("SAME_AS", "er"), verify.CLAIMS[("SAME_AS", "er")] + ", the very same human")
+    verify.run(db, log=None)
+    verify.run(db, log=None)
+    assert len(judge.calls) == 2 and not _one_person(db, pair)
+    # Your "not the same person" on it is never judged again.
+    verify.record_correction(db, "Person:sam@work.test", "Person:sam.lee@home.test", "SAME_AS", "er", "drop")
+    monkeypatch.setitem(verify.CLAIMS, ("SAME_AS", "er"), verify.CLAIMS[("SAME_AS", "er")] + ", truly")
+    judge.answer = lambda i, model: ("keep", 0.9)
+    verify.run(db, log=None)
+    assert len(judge.calls) == 2 and not _one_person(db, pair)
+
+
+def test_a_same_person_link_dropped_before_its_records_were_kept_comes_back_citing_each_identitys_name(db, monkeypatch):
+    """A link the checker dropped before a dropped link kept the records it cited: kept when judged again, it comes back
+    citing what its match reads, the record that names each identity (graph/resolve.py `naming_records`)."""
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    pair = _two_addresses(db)
+    _stale_drop(db)
+    verify.apply_verdicts(db)
+    db.execute(text("UPDATE edges_dropped SET props = props - 'cited'"))  # as such a database holds it
+    monkeypatch.setattr(llm, "structured", Judge(answer=lambda i, model: ("keep", 0.9)))
+    verify.run(db, log=None)
+    assert _one_person(db, pair)
+    assert db.execute(text("SELECT source_item_id, kind, detail->>'side' FROM edge_evidence WHERE edge_id = :e "
+                           "ORDER BY 1"), {"e": pair["link"]}).all() == [
+        (pair["records"][pair["work"]], "name", "src"), (pair["records"][pair["home"]], "name", "dst")]
+
+
+def test_a_dropped_link_to_a_profile_no_opted_in_record_holds_is_judged_as_it_was_live(db, monkeypatch):
+    """Only mail is opted in. Dana's LinkedIn profile appears in no opted-in record, so a prompt may name it only as one
+    of Dana's identities, which it no longer is once the checker drops the link. The dropped link is named and
+    described as the graph would be with it, as it was judged while live: judged again under other instructions, its
+    profile by kind and never by its slug, and back when kept."""
+    from igneous.graph.resolve import refresh_canonical
+    from igneous.graph.spine import RANK_LINKEDIN
+
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    dana = node(db, "Person", "dana@school.test", "Dana Kimura")
+    profile = node(db, "Person", "linkedin:dana-kimura-wq41", "Dana Kimura", {"named_by": "linkedin"})
+    sent, _m = mail(db, "d1", dana, [me], "Lisbon", "See you in Lisbon.\nDana Kimura", T0)
+    card = item(db, "linkedin", "connections/dana", "Dana Kimura", "Dana Kimura, Lakeshore University", T0)
+    db.execute(text("""INSERT INTO spine_node_support (node_id, source_item_id, name, rank)
+                       VALUES (:n, :i, 'Dana Kimura', :r)"""), {"n": profile, "i": card, "r": RANK_LINKEDIN})
+    link = edge(db, dana, profile, "SAME_AS", "er")
+    db.execute(text("""INSERT INTO edge_evidence (edge_id, source_item_id, kind, detail)
+                       VALUES (:e, :d, 'name', '{"side": "src"}'), (:e, :p, 'name', '{"side": "dst"}')"""),
+               {"e": link, "d": sent, "p": card})
+    refresh_canonical(db)
+    db.execute(text("""INSERT INTO edge_verdicts (src_key, dst_key, type, extractor, evidence, verdict, confidence,
+                                                  source)
+                       VALUES ('Person:dana@school.test', 'Person:linkedin:dana-kimura-wq41', 'SAME_AS', 'er',
+                               'made under other instructions', 'drop', 0.95, 'model')"""))
+    verify.apply_verdicts(db)
+    assert db.execute(text("SELECT count(*) FROM canonical")).scalar() == 0
+    judge = Judge()
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None)
+    [(_system, prompt, model)] = judge.calls
+    assert model is None and "B: 'Dana Kimura' (a LinkedIn profile): no records shared with you" in prompt
+    assert "wq41" not in prompt
+    assert db.execute(text("SELECT count(*) FROM edges WHERE id = :e"), {"e": link}).scalar() == 1
+    assert db.execute(text("SELECT count(*) FROM canonical")).scalar() == 2
+
+
+def test_a_link_is_judged_on_what_it_rests_on_and_a_one_off_event_as_a_record(db, monkeypatch):
+    """Dana is linked to her school because she writes from its domain: the judge reads the reason the stage gave, the
+    address included (an opted-in record carries it), and the school's domain, so a chat about climbing that she
+    writes from her school address isn't read as nothing about the school. A project is placed under the internship
+    your resume says was spent on it: the judge reads the resume from the role to the project it names further on. A
+    one-off event during a trip is judged as one of the trip's records, not as a chat or series about it, and a
+    record about a class is the class's whoever it is from."""
+    monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
+    me = node(db, "Person", "me", "Mo Self", {"self": True})
+    dana = node(db, "Person", "dkimura@lakeshore.test", "Dana Kimura")
+    sid, _m = mail(db, "c1", dana, [me], "Lakeshore climbing", "Bouldering at six?", T0)
+    named, _m = mail(db, "u1", me, [dana], "Room change", "Lakeshore University moved the seminar.", T0)
+    school = node(db, "Organization", "lakeshore.test", "Lakeshore University",
+                  {"kind": "school", "domains": ["lakeshore.test"]}, named)
+    edge(db, dana, school, "WORKED_AT", "organizations", {"why": ["wrote with you from dkimura@lakeshore.test"]},
+         source_item=sid)
+    resume = item(db, "gmail", "r1", "Resume", "Northwind Robotics - Software Engineering Intern, Jan 2025 - present. "
+                  "Part-time during the school year, full-time in summer 2025, on the telemetry pipeline that carries "
+                  "every reading off the Heron sampling boats. " + "Earlier work. " * 40, T0)
+    role = node(db, "Project", "backbone:northwind/intern", "Software Engineering Intern", {"kind": "role"}, resume)
+    heron = node(db, "Project", "thread:heron", "Heron field trials", {"kind": "project", "terms": ["Heron"]}, resume)
+    edge(db, heron, role, "PART_OF", "backbone",
+         {"why": "what you wrote about your Software Engineering Intern role (Jan 2025 - present) names Heron"},
+         source_item=resume)
+    judge = Judge()
+    monkeypatch.setattr(llm, "structured", judge)
+    verify.run(db, log=None)
+    [member] = [prompt for system, prompt, _model in judge.calls if "was a member of this organization" in system]
+    assert "B = Organization 'Lakeshore University' (school; its addresses are at lakeshore.test)" in member
+    assert "Proposed because: wrote with you from dkimura@lakeshore.test" in member
+    [placed] = [prompt for system, prompt, _model in judge.calls if "was done in this role" in system]
+    assert "Proposed because: what you wrote about your Software Engineering Intern role" in placed
+    assert "Software Engineering Intern, Jan 2025" in placed and "Heron sampling boats" in placed
+    one_off = {"type": "PART_OF", "extractor": "threads", "src_type": "Event", "src_series": False}
+    assert verify.claim_of(one_off) == ("PART_OF", "threads")
+    assert verify.claim_of({**one_off, "src_series": True}) == ("PART_OF", "threads", "group")
+    assert "whoever it is from" in verify.system(("PART_OF", "threads"))

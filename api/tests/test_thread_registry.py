@@ -538,6 +538,26 @@ def test_mail_weeks_after_a_class_leaves_it_in_its_term(db):
     assert shown(db) == [(tid, _key, name, start, end)]
 
 
+def test_a_records_link_to_a_thread_names_the_term_it_names(db):
+    """A trip found by two terms, Iceland and the restaurant the crew ate at: the dinner on your calendar names only the
+    restaurant, and its link says so (the verifier reads the reason, and a record that doesn't name Iceland isn't one
+    that "mentions Iceland")."""
+    db.execute(text("""INSERT INTO thread_registry (key, name, kind, terms, span_start, span_end, status, origin, judged)
+                       VALUES ('thread:iceland', 'Iceland trip', 'trip', ARRAY['Iceland', 'Ama'], :a, :b, 'active',
+                               'burst', true)"""), {"a": at(10), "b": at(30)})
+    for i in range(3):
+        life_threads._mail(db, f"iceland{i}", "ana@pals.test", [ME], f"Iceland plans {i}", at(12 + i),
+                           "the Iceland route, day by day.")
+    life_threads._event(db, "cal/ama", "Dinner at Ama's", at(20), ["ana@pals.test"])
+    db.commit()
+    pipeline.run(db)
+    why = dict(db.execute(text("""SELECT si.external_id, e.props->>'why' FROM edges e JOIN nodes t ON t.id = e.dst
+                                  JOIN source_items si ON si.id = e.source_item_id
+                                  WHERE t.key = 'thread:iceland' AND e.type = 'PART_OF'""")).all())
+    assert why == {"iceland0": "mentions Iceland", "iceland1": "mentions Iceland", "iceland2": "mentions Iceland",
+                   "cal/ama": "mentions Ama"}
+
+
 @pytest.mark.usefixtures("local_models")
 def test_a_name_without_the_model_says_the_months_shown_beside_it_and_every_year_it_spans(db):
     """Lisbon is first raised on November 20, its six busiest weeks are mail, an itinerary, chat and a flight from
