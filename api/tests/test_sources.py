@@ -524,6 +524,40 @@ def test_a_persona_database_takes_nothing_but_the_persona(db, monkeypatch, tmp_p
     assert jobs.run("sync", "persona", lambda s, progress: {"inserted": 0})["status"] == "succeeded"
 
 
+def test_every_record_counts_once_for_the_entry_that_stored_it(db, monkeypatch):
+    """The persona's mailbox, read by the Enron demo's connector, counts for the persona; Takeout's calendar events for
+    Takeout though they are Google Calendar's; a ChatGPT export for its import though it is AI chats. The entries add
+    up to the records stored, each says which others stored records under its id, and one that holds nothing here
+    claims no opt-in of its own."""
+    from igneous.persona import formats
+
+    monkeypatch.setattr(sources, "check_requirements", lambda sid: (True, None))
+    monkeypatch.setattr(sources.settings, "llm_sources", "email,gcal,takeout,ai_chats,fs")
+    monkeypatch.setattr(sources.settings, "local_sources_model_enabled", True)
+    for source, n, meta, prefix in (("email", 3, {}, f"{formats.MAILBOX}/cur/"), ("gcal", 2, {"product": "Calendar"}, "c"),
+                                    ("takeout_chat", 4, {}, "t"), ("ai_chats", 2, {"tool": "chatgpt"}, "a"),
+                                    ("fs", 1, {}, "f")):
+        for i in range(n):
+            db.execute(text("""INSERT INTO source_items (source, external_id, content_hash, raw_meta)
+                               VALUES (:s, :e, :e, CAST(:m AS jsonb))"""),
+                       {"s": source, "e": f"{prefix}{i}", "m": json.dumps(meta)})
+    rows = {r["id"]: r for r in sources.describe(db)}
+    assert {sid: r["items"] for sid, r in rows.items() if r["items"]} == {
+        "persona": 3, "takeout": 6, "chatgpt": 2, "fs": 1}
+    assert sum(r["items"] for r in rows.values()) == db.execute(text("SELECT count(*) FROM source_items")).scalar()
+    assert rows["email"]["counted"] == "Synthetic persona stored 3 records under its id and counts them."
+    assert rows["gcal"]["counted"] == "Google Takeout stored 2 records under its id and counts them."
+    assert rows["ai_chats"]["counted"] == "ChatGPT export stored 2 records under its id and counts them."
+    assert rows["persona"]["counted"] == ("Its mailbox's 3 records count here; the other 9 count under the sources they "
+                                          "came through: Google Takeout 6, ChatGPT export 2, Local files 1.")
+    assert rows["takeout"]["counted"] is None and rows["fs"]["counted"] is None
+    # Nothing here and nothing can come: no opt-in line of its own, only one for what others stored under its id.
+    assert (rows["email"]["status"], rows["email"]["model"]["note"]) == (
+        "not_set_up", "Opted in: a hosted model may read them (IGNEOUS_LLM_SOURCES lists email).")
+    assert rows["gmail"]["model"]["note"] == rows["calendar_feed"]["model"]["note"] == ""
+    assert rows["takeout"]["model"]["note"].startswith("Opted in: a hosted model may read it")
+
+
 def test_the_persona_goes_only_into_a_database_of_its_own(db, monkeypatch):
     """Beside other records the persona's entry says why it can't be synced, and nothing starts it."""
     db.execute(text("INSERT INTO source_items (source, external_id, content_hash) VALUES ('gmail', 'm1', 'h')"))

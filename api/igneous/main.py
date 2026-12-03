@@ -431,7 +431,8 @@ class AskBody(BaseModel):
 def ask(body: AskBody, s: Session = Depends(get_session)):
     """A cited answer from the sources opted in to the hosted model (IGNEOUS_LLM_SOURCES), or `answerable: false`;
     `filters` says what narrowed the search, as in /search. When nothing was asked of the model, `reason` says why
-    and `answer` what to do: `no_opted_in_sources`, or `model_not_set_up` (hosted calls are off or no key is saved).
+    and `answer` what to do: `model_not_set_up` (hosted calls are off or no key is saved: said at once, before any
+    search), or `no_opted_in_sources`.
     503 when the hosted model can't be used now (unreachable, rate-limited, refusing the credentials); 502 when it
     gives no usable answer (a refusal, a cut-off or empty response, a rejected request). `detail` says which."""
     f = _request_filters(s, None, body.person, None, None)

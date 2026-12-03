@@ -26,7 +26,8 @@ This is Next.js 16 with React 19 and Tailwind CSS 4. Its APIs differ from older 
   ever loaded in the browser); `Inspector`, `EntityInspector`, `WhyConnected` and `Suggestions` fill the details panel.
 - `src/lib/api.ts`: every call to the API, with the exact shapes it answers.
 - `src/lib/sources.ts`: `GET /sources` as every page shares it, fetched once per page load: what a record from each
-  stored source is called (the one label map, from the names the Sources page uses) and each source's entry.
+  stored source is called (the one label map, from the names the Sources page uses), each source's entry, and whether
+  a hosted model is set up (without one, Ask and Brief me say so before you ask).
 - `src/lib/graph-style.ts`: every color drawn outside CSS (section hues, the theme's colors for the graph) and the words
   for node and link types and for who added a link. `dates.ts` formats dates, `theme.ts` holds the light/dark theme,
   `hooks.ts` the request hooks that let only the latest reply land, `corrections.ts` what a panel hands the page after

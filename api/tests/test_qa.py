@@ -91,6 +91,7 @@ def model(monkeypatch):
         return ChatResult(json.dumps(reply), {"input_tokens": 1, "output_tokens": 1})
 
     monkeypatch.setattr(llm, "chat", chat)
+    monkeypatch.setattr(llm, "unavailable", lambda: None)  # the stub stands in for a model that is set up
     monkeypatch.setattr(llm.settings, "llm_sources", "gmail")
     monkeypatch.setattr(llm.settings, "llm_enabled", True)
     monkeypatch.setattr(rerank, "_load_failure", None)
@@ -243,6 +244,13 @@ def test_ask_route_maps_provider_failures_and_validates_its_body(mailbox, model,
     r = client.post("/ask", json={"question": QUESTION, "mode": "lexical"})
     assert r.status_code == 502 and "refusal" in r.json()["detail"]
 
+    def busy(*_args, **_kwargs):
+        raise ProviderUnavailable("Bedrock is rate-limiting the model; try again shortly")
+
+    monkeypatch.setattr(llm, "chat", busy)
+    r = client.post("/ask", json={"question": QUESTION, "mode": "lexical"})
+    assert r.status_code == 503 and "rate-limiting" in r.json()["detail"]
+
     def off(*_args, **_kwargs):
         raise LLMDisabled("AWS_BEARER_TOKEN_BEDROCK is not set")
 
@@ -251,16 +259,13 @@ def test_ask_route_maps_provider_failures_and_validates_its_body(mailbox, model,
     r = client.post("/ask", json={"question": QUESTION, "mode": "lexical"})
     assert r.status_code == 200 and r.json()["reason"] == "model_not_set_up" and r.json()["answerable"] is False
     assert "AWS_BEARER_TOKEN_BEDROCK" in r.json()["answer"] and r.json()["citations"] == r.json()["evidence"] == []
-    # Without the model, a question nothing matches is still answered.
-    r = client.post("/ask", json={"question": "zzqx vbnm", "mode": "lexical"})
-    assert r.status_code == 200 and r.json()["answer"] == "No matching evidence." and "reason" not in r.json()
-
-    def busy(*_args, **_kwargs):
-        raise ProviderUnavailable("Bedrock is rate-limiting the model; try again shortly")
-
-    monkeypatch.setattr(llm, "chat", busy)
-    r = client.post("/ask", json={"question": QUESTION, "mode": "lexical"})
-    assert r.status_code == 503 and "rate-limiting" in r.json()["detail"]
+    # And it is said at once, before any search: whatever the question, nothing could answer it.
+    monkeypatch.setattr(llm, "unavailable", lambda: "no Bedrock key: set AWS_BEARER_TOKEN_BEDROCK")
+    monkeypatch.setattr(qa, "gather", lambda *_args, **_kwargs: pytest.fail("Ask searched with no model to answer"))
+    for question in (QUESTION, "zzqx vbnm"):
+        r = client.post("/ask", json={"question": question, "mode": "lexical"})
+        assert r.status_code == 200 and r.json()["reason"] == "model_not_set_up", question
+        assert "AWS_BEARER_TOKEN_BEDROCK" in r.json()["answer"] and r.json()["timing"] == {"retrieve_s": 0.0}
 
 
 def test_gathering_the_evidence_calls_no_model_and_is_what_ask_shows(mailbox, model, monkeypatch):
