@@ -1,0 +1,21 @@
+OK Lakeshore University     found=Lakeshore University               records= 147 include=None  leaks=0 parent=-    
+OK Northwind Robotics       found=Northwind · Dec-Jan 2025           records=  57 include=1.0   leaks=0 parent=-    
+OK Software Engineering Intern found=Software Engineering Intern        records=  23 include=None  leaks=0 parent=True 
+OK Software Engineer        found=Software Engineer                  records=   0 include=None  leaks=0 parent=True 
+OK Lisbon trip              found=Lisbon · Jan-Mar 2025              records=  36 include=1.0   leaks=0 parent=True 
+OK Iceland trip             found=Iceland · Apr-Jun 2026             records=  32 include=1.0   leaks=0 parent=True 
+OK CS 341                   found=CS 341 · Aug-Dec 2024              records=  30 include=1.0   leaks=0 parent=True 
+OK ENVS 210                 found=ENVS 210 · Aug-Dec 2024            records=  13 include=1.0   leaks=0 parent=True 
+OK CS 375                   found=CS 375 · Jan-May 2025              records=  22 include=1.0   leaks=0 parent=True 
+OK CS 362                   found=CS 362 · Jan-May 2025              records=  23 include=1.0   leaks=0 parent=True 
+OK CS 452                   found=CS 452 · Aug-Dec 2025              records=  33 include=1.0   leaks=0 parent=True 
+OK CS 481                   found=CS 481 · Jan-May 2026              records=  22 include=1.0   leaks=0 parent=True 
+OK Heron field trials       found=Heron · May-Jul 2025               records=  23 include=1.0   leaks=0 parent=True 
+OK Tidepool                 found=Tidepool                           records=  57 include=1.0   leaks=0 parent=True 
+threads {"found": 14, "of": 14, "duplicated": 0, "leaks": 0, "hierarchy_ok": 12, "hierarchy_of": 12, "participant_errors": 0}
+36 ground truth (the synthetic persona's, by construction) pairs
+  clusters      present              36 pairs  precision 1.000 recall 0.963 F1 0.981  (tp 26 fp 0 fn 1)
+  pairs >= 0.5  present              36 pairs  precision 1.000 recall 0.741 F1 0.851  (tp 20 fp 0 fn 7)
+  clusters      every labeled        36 pairs  precision 1.000 recall 0.963 F1 0.981  (tp 26 fp 0 fn 1)
+  pairs >= 0.5  every labeled        36 pairs  precision 1.000 recall 0.741 F1 0.851  (tp 20 fp 0 fn 7)
+ask {"answerable": 13, "gold_not_in_database": [], "recall@10": {"hybrid": 0.923, "dense": 0.923, "lexical": 0.846}}

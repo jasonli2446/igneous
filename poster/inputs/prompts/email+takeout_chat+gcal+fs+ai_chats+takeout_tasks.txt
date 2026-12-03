@@ -1,0 +1,38 @@
+Shared terms: Lisbon
+Window: 2025-01-22 to 2025-03-20 (35 records; a sample is listed)
+Records:
+0. [email, 2025-01-22] Spring break: Lisbon? :: Okay hear me out: Lisbon for spring break. Flights from Port Avalon are cheap in March, it's warm-ish, and there's a guesthouse in Alfama with two rooms. Who's in?
+1. [email, 2025-01-22] Re: Spring break: Lisbon? :: YES. I've wanted to go to Lisbon forever. On Wed, Jan 22, 2025 at 9:10 PM Sofia Lindgren <slindgren@lakeshore.example.edu> wrote: > Okay hear me out: Lisbon for spring break. Flights from Port Avalon are cheap in March, it's warm-ish, and t
+2. [email, 2025-01-22] Re: Spring break: Lisbon? :: Only if we do a day trip to Sintra.
+3. [email, 2025-01-22] Re: Spring break: Lisbon? :: I'm in! Atlantica has a direct flight Saturday March 8 at 6:40pm, back Saturday the 15th, about $640. I'll make a chat space so we stop flooding our inboxes.
+4. [takeout_chat, 2025-01-23] Lisbon spring break, 2025-01-23 :: [09:15] Mira Castellanos: welcome to the Lisbon chat! [09:20] Sofia Lindgren: 🇵🇹🇵🇹🇵🇹 [09:28] Rafael Ortiz: is the flight really $640 [09:33] Mira Castellanos: yes, booking this weekend
+5. [takeout_chat, 2025-01-26] Lisbon spring break, 2025-01-26 :: [20:40] Dana Kimura: found Casa Lumen in Alfama, two twin rooms, EUR 117 a night [20:43] Sofia Lindgren: the one with the tiles? yes please [20:46] Rafael Ortiz: book it
+6. [takeout_chat, 2025-02-02] Lisbon spring break, 2025-02-02 :: [19:30] Mira Castellanos: flights booked! AT 214 sat march 8, 6:40pm [19:33] Dana Kimura: AAAA [19:36] Sofia Lindgren: booking mine now
+7. [takeout_chat, 2025-02-06] Lisbon spring break, 2025-02-06 :: [20:10] Dana Kimura: Casa Lumen is booked, check-in Sunday morning, they let us in early [20:15] Mira Castellanos: thank you!!
+8. [ai_chats, 2025-02-10] 4-day Lisbon itinerary (chatgpt, 2025-02-10) :: [21:30] me: Plan 4 days in Lisbon for four college students in March, staying in Alfama, budget-friendly, with a day trip to Sintra. [21:31] assistant: Day 1 (Alfama and Baixa): São Jorge castle, Miradouro de Santa Luzia, Tram 28, dinner in
+9. [takeout_chat, 2025-02-10] Lisbon spring break, 2025-02-10 :: [22:05] Mira Castellanos: asked ChatGPT for a 4 day Lisbon plan, it's in our folder [22:09] Rafael Ortiz: does it include Sintra [22:11] Mira Castellanos: tuesday the 11th, all day
+10. [email, 2025-02-12] Lisbon budget :: Made a budget for Lisbon: flights $638, guesthouse EUR 175.50 each, Sintra train EUR 4.60 return, and about EUR 40 a day for food. Mira, can you keep the expenses during the trip? You're the spreadsheet person.
+11. [email, 2025-02-12] Re: Lisbon budget :: Happy to. I'll track everything and we'll settle up when we're back.
+12. [takeout_chat, 2025-02-18] Lisbon spring break, 2025-02-18 :: [12:30] Sofia Lindgren: fado night? there's a tiny place called Tasca do Mar [12:32] Dana Kimura: yes [12:35] Mira Castellanos: yes
+13. [takeout_chat, 2025-02-27] Lisbon spring break, 2025-02-27 :: [17:50] Rafael Ortiz: do we need cash in Lisbon [17:54] Dana Kimura: cards work almost everywhere [17:58] Sofia Lindgren: the tram takes the Viva Viagem card
+14. [email, 2025-03-01] Invitation: Lisbon spring break @ Sat Mar 8 - Sat Mar 15, 2025 (mcastellanos@lakeshore.example.edu) :: Dana Kimura has invited you to an event. Lisbon spring break Sat Mar 8, 2025 - Sat Mar 15, 2025 Where: Lisbon, Portugal Flight AT 214 leaves PAV at 6:40pm. Guesthouse: Casa Lumen, Rua do Vale 14. Invitation from Google Calendar
+15. [email, 2025-03-03] Lisbon :: Send me the name of the guesthouse in Lisbon so I can stop worrying. Love, Mom
+16. [email, 2025-03-04] Re: Lisbon :: Casa Lumen Guesthouse, Rua do Vale 14. I'll text when we land. Mira
+17. [fs, 2025-03-05] itinerary.md :: # Lisbon spring break itinerary March 8-15, 2025: Mira, Dana, Sofia, Rafael Stay: Casa Lumen Guesthouse, Rua do Vale 14 (Alfama) - Sun 9: arrive 7:25am, early check-in, Alfama walk, Tram 28 - Mon 10: Belém Tower, pastries, riverside walk - 
+18. [takeout_chat, 2025-03-05] Lisbon spring break, 2025-03-05 :: [21:00] Mira Castellanos: itinerary v2 in the folder, LX Factory moved to Thursday [21:07] Sofia Lindgren: perfect
+19. [takeout_chat, 2025-03-08] Lisbon spring break, 2025-03-08 :: [15:30] Dana Kimura: leaving for the airport at 4:30 [15:34] Rafael Ortiz: I'm already here lol [15:42] Mira Castellanos: see you at gate B4
+20. [gcal, 2025-03-08] Lisbon spring break :: Lisbon
+21. [takeout_chat, 2025-03-09] Lisbon spring break, 2025-03-09 :: [04:20] Sofia Lindgren: LANDED [04:22] Mira Castellanos: Lisbon!!! [04:26] Dana Kimura: the guesthouse has a cat
+22. [takeout_chat, 2025-03-10] Lisbon spring break, 2025-03-10 :: [09:10] Rafael Ortiz: Belém Tower line is long, going to the pastry place first [09:18] Mira Castellanos: get me two
+23. [takeout_chat, 2025-03-11] Lisbon spring break, 2025-03-11 :: [04:30] Mira Castellanos: train to Sintra 9:11 from Rossio, tickets on my phone [04:36] Dana Kimura: omw [13:45] Sofia Lindgren: Pena Palace was unreal [13:52] Rafael Ortiz: worth it
+24. [takeout_chat, 2025-03-12] Lisbon spring break, 2025-03-12 :: [16:30] Dana Kimura: fado at Tasca do Mar at 9! [16:31] Mira Castellanos: on our way
+25. [takeout_chat, 2025-03-13] Lisbon spring break, 2025-03-13 :: [11:00] Mira Castellanos: LX Factory bookstore is amazing [11:06] Rafael Ortiz: buy the map print
+26. [takeout_chat, 2025-03-14] Lisbon spring break, 2025-03-14 :: [18:10] Sofia Lindgren: last night in Lisbon 😭 [18:18] Dana Kimura: miradouro at sunset was the best [18:25] Mira Castellanos: checkout is 9, taxi at 8:30
+27. [gcal, 2025-03-15] Flight AT 215 LIS-PAV :: Lisbon Airport
+28. [takeout_chat, 2025-03-15] Lisbon spring break, 2025-03-15 :: [12:00] Rafael Ortiz: home. already miss it [12:03] Mira Castellanos: same
+29. [email, 2025-03-18] Lisbon photos :: Shared album with all the Lisbon photos: https://photos.example.com/album/lisbon-2025-7f3a. The Pena Palace panorama turned out great.
+30. [email, 2025-03-19] Re: Lisbon photos :: Crying at the fado one. Thank you!
+31. [email, 2025-03-20] Lisbon expenses: who owes what :: Settled the Lisbon expenses: EUR 314.70 total, EUR 78.68 each. Rafael owes Sofia EUR 33.33 and Dana EUR 30.95, and I owe Dana EUR 0.38. Spreadsheet's in our folder.
+32. [takeout_tasks, 2025-03-20] Tasks: Lisbon trip :: - Check passport expiry [completed, due 2025-01-31, done 2025-01-25] - Book flights (AT 214 / AT 215) [completed, due 2025-02-05, done 2025-02-03] - Buy EU plug adapters [completed, due 2025-03-06, done 2025-03-04] - Download offline map of
+33. [takeout_chat, 2025-03-20] Lisbon spring break, 2025-03-20 :: [19:40] Mira Castellanos: expenses are in the email, 78.68 each and it's all in the spreadsheet [19:49] Sofia Lindgren: thank you for doing the math! [19:58] Dana Kimura: and you owe me 38 cents, don't think I didn't see that
+34. [email, 2025-03-20] Re: Lisbon expenses: who owes what :: Sent! Thanks for keeping track.

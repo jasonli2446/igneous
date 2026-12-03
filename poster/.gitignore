@@ -1,0 +1,10 @@
+# Built from src/ by src/build.py and src/render.cjs; only the handed-off PDF and its preview are kept.
+figures/
+out/*
+!out/poster.pdf
+!out/poster.png
+.venv/
+node_modules/
+package.json
+package-lock.json
+__pycache__/
