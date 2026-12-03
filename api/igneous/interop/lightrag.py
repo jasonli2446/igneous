@@ -9,8 +9,8 @@ makes no model call and changes nothing in the database.
   commitments and decisions. Messages, events, files and group conversations are evidence, not entities.
 - **Facts** are the links between them: who took part in what (INVOLVED_IN), what is part of what (PART_OF), who
   worked or studied where (WORKED_AT) and belongs to what (MEMBER_OF), introductions with who made them (INTRODUCED),
-  related threads (RELATED_TO), and what a message says, as its sender's: who and what it mentions (MENTIONS), its
-  topics (ABOUT) and the commitments and decisions it states. Mail that is marketing or a notification says nothing
+  what is connected to what (RELATED_TO), and what a message says, as its sender's: who and what it mentions
+  (MENTIONS), its topics (ABOUT) and the commitments and decisions it states. Mail that is marketing or a notification says nothing
   of its sender's. A link the verifier dropped is not in `edges`, and a pair you rejected (graph/derived.py) is left
   out whatever links it.
 - **Evidence:** a fact cites one record behind it: its link's own record, one of its `edge_evidence`, or one the spine

@@ -246,6 +246,21 @@ def test_profile_citation_prefers_the_chunk_naming_the_employer(s):
     assert kg["chunks"][0]["content"] == "Engineer at Acme Corp"
 
 
+def test_a_stated_link_says_the_fact_and_cites_its_record_first(s):
+    """Your LinkedIn says you studied there; your mail only that you were there. The fact reads as your profile states
+    it and cites the profile, though the mail is newer; both records count."""
+    profile, _ = record(s, "Mira Castellanos: BS, Computer Science, Example University", external="profile", year=2024)
+    mail, _ = record(s, "Mira Castellanos at Example University: see you in class.", external="mail", year=2026)
+    me = node(s, "Person", "Mira Castellanos", key="me", props={"self": True})
+    org = node(s, "Organization", "Example University")
+    edge(s, me, org, "WORKED_AT", item=profile, extractor="profile",
+         props={"roles": [{"title": "BS, Computer Science", "school": True}]})
+    edge(s, me, org, "WORKED_AT", item=mail, extractor="organizations", props={"school": True})
+    kg = export(s)
+    assert said(kg) == "Mira Castellanos studied at Example University (2 records)."
+    assert [c["file_path"] for c in kg["chunks"]] == [f"gmail:{profile}"]
+
+
 def test_empty_opt_in_and_local_source_switch(s, monkeypatch):
     derived_graph(s)
     monkeypatch.setattr(llm.settings, "llm_sources", "")
