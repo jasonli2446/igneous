@@ -176,6 +176,11 @@ def _member_connections(s: Session, node: dict) -> tuple[dict, list[dict]]:
             out.append(_conn(r, r["type"].lower(), why, r["sources"]))
         stats = {"people": sum(1 for c in out if c["type"] == "Person"),
                  "sources": sorted({x for c in out for x in c["sources"]})}
+        if ntype == "Project":  # a project is made of records (its mail, chat days, events, files): theirs are its sources
+            stats["sources"] = s.execute(text("""
+                SELECT DISTINCT si.source FROM edges e JOIN nodes m ON m.id = e.src
+                JOIN source_items si ON si.id = m.source_item_id
+                WHERE e.dst = :n AND e.type = 'PART_OF' ORDER BY 1"""), {"n": nid}).scalars().all()
         stats["total_people"] = s.execute(text(f"""
             SELECT count(DISTINCT n.id) FROM edges e LEFT JOIN canonical c ON c.node_id = e.src
             JOIN nodes n ON n.id = COALESCE(c.canonical_id, e.src) AND n.type = 'Person' AND {shown('n')}

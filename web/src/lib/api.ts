@@ -84,6 +84,8 @@ export type WhyEdge = {
   id: number; type: string; extractor: string; origin: Origin; stated: boolean; how: string;
   src: number; dst: number; src_name: string | null; dst_name: string | null;
   verdict: "keep" | "drop" | "unsure" | null; reason: string | null; why: string | null; confidence: number | null;
+  /** Who gave the verdict: its own records (a group chat that lists them), the AI checker, or you. */
+  checked_by: "evidence" | "model" | "user" | null;
   evidence: SourceCard[];
   from?: number; to?: number;
 };

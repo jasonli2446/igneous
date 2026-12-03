@@ -100,7 +100,7 @@ def world(db):
     # Projects: Atlas with Sam (by his other address) and Ana; the hidden one with Sam.
     _edge(s, w["sam2"], w["atlas"], "INVOLVED_IN", "threads", verdict="keep", items=6)
     _edge(s, w["sam"], w["atlas"], "INVOLVED_IN", "threads", verdict="keep", items=2)
-    _edge(s, w["ana"], w["atlas"], "INVOLVED_IN", "threads", verdict="keep", items=3)
+    _edge(s, w["ana"], w["atlas"], "INVOLVED_IN", "threads", verdict="keep", verified_by="evidence", items=3)
     _edge(s, w["bank"], w["atlas"], "INVOLVED_IN", "threads", verdict="keep", items=1)
     _edge(s, w["sam"], w["secret"], "INVOLVED_IN", "threads", verdict="keep", items=1)
     # Where people work: Acme, for you from your resume and from your own mail; Ana and Bo by their addresses.
@@ -365,6 +365,7 @@ def test_every_edge_says_where_it_came_from(world, client, db):
     assert by["agent:helper"]["how"] == "Added by helper."
     assert (by["threads"]["origin"], by["threads"]["stated"]) == ("derived", False)
     assert by["threads"]["how"] == "Suggested automatically from shared words and timing."  # its verdict: keep
+    assert (by["threads"]["checked_by"], by["agent:helper"]["checked_by"]) == ("evidence", None)  # who checked it
     intro = client.get("/graph/explain", params={"a": w.ana, "b": w.sam}).json()["direct"]
     assert [(e["origin"], e["stated"]) for e in intro] == [("derived", False)]
     assert intro[0]["how"] == "Inferred from who wrote to whom, and when. Not checked yet."
