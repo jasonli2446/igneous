@@ -583,8 +583,9 @@ def mcp_check(database: str = typer.Option(None, help=DATABASE_HELP),
               paid: bool = typer.Option(False, "--paid", help="also call `ask` and `research`, which call the paid "
                                                               "hosted model"),
               write: bool = typer.Option(None, "--write/--read-only", help=WRITE_HELP)):
-    """Start the server as a client would, call each tool once, and report each call's time and outcome. Exits 1 if
-    a tool fails. The paid tools run only when asked for; the tools that write are listed, never called."""
+    """Start the server as a client would, with this shell's settings (api/.env, and any IGNEOUS_* variables over
+    it), call each tool once, and report each call's time and outcome. Exits 1 if a tool fails. The paid tools run
+    only when asked for; the tools that write are listed, never called."""
     from igneous import db, mcp_client
 
     if database:
