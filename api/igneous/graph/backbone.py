@@ -47,11 +47,12 @@ and the org and role threads it made, which go when their org leaves your backbo
 """
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from igneous import when
 from igneous.graph.derived import Writer, norm
 
 EXTRACTOR = "backbone"
@@ -176,7 +177,7 @@ def _described(org: dict, threads: list[dict], what: dict[int, str | None]) -> d
                 continue
             term = next((x for x in p.get("terms") or [] if len(x) >= 4
                          and re.search(rf"(?<![A-Za-z0-9]){re.escape(x)}(?![A-Za-z0-9])", said)), None)
-            if term and _inside(p, _day(r.get("start")), _day(r.get("end"))):
+            if term and _inside(p, _from(r.get("start")), _until(r.get("end"))):
                 out[t["id"]] = (term, r)
     return out
 
@@ -196,16 +197,24 @@ def _within(props: dict, org: dict) -> bool:
     return _inside(props, org["valid_from"], org["valid_to"])
 
 
-def _day(d: str | None) -> datetime | None:
-    return datetime.fromisoformat(d).replace(tzinfo=UTC) if d else None
+def _from(d: str | None) -> datetime | None:
+    """When a role began: the first day its start covers, as stated ('2025-01', '2022': igneous/when.py)."""
+    first = when.stated_first(d)
+    return datetime.combine(first, time(), UTC) if first else None
+
+
+def _until(d: str | None) -> datetime | None:
+    """When a role ended: the last day its end covers, as stated ('2026' ends on December 31)."""
+    last = when.stated_last(d)
+    return datetime.combine(last, time(), UTC) if last else None
 
 
 def _span(role: dict) -> str:
-    """When you held a role, as people write it: 'Jan 2025 - May 2026', 'since Jul 2026'."""
-    start, end = _day(role.get("start")), _day(role.get("end"))
+    """When you held a role, as its document states it: 'Jan 2025 - May 2026', '2022 - 2026', 'since Jul 2026'."""
+    start, end = when.stated_month(role.get("start")), when.stated_month(role.get("end"))
     if start and end:
-        return f"{start:%b %Y} - {end:%b %Y}"
-    return f"since {start:%b %Y}" if start else (f"until {end:%b %Y}" if end else "")
+        return f"{start} - {end}"
+    return f"since {start}" if start else (f"until {end}" if end else "")
 
 
 def _roles(w: Writer, org: dict, parent: int, hidden: set[str]) -> tuple[list[dict], list[str]]:
@@ -232,7 +241,7 @@ def _roles(w: Writer, org: dict, parent: int, hidden: set[str]) -> tuple[list[di
                confidence=1.0, source_item_id=r.get("source_item_id"), extractor="profile")
         keys.append(key)
         if f"Project:{key}" not in hidden:
-            out.append({"id": tid, "title": r["title"], "start": _day(r.get("start")), "end": _day(r.get("end")),
+            out.append({"id": tid, "title": r["title"], "start": _from(r.get("start")), "end": _until(r.get("end")),
                         "span": span, "school": bool(r.get("school"))})
     return out, keys
 
@@ -398,7 +407,7 @@ def run(s: Session, log=print) -> dict:
         p = (by_id.get(t) or {}).get("props") or {}
         held = [r for r in roles[o["id"]] if not w.rejected.blocks(t, r["id"])]
         if role is not None:
-            fits = [r for r in held if (r["title"], r["start"]) == (role["title"], _day(role.get("start")))]
+            fits = [r for r in held if (r["title"], r["start"]) == (role["title"], _from(role.get("start")))]
         else:
             fits = [r for r in held if r["school"] == (what.get(t) == "class") and _inside(p, r["start"], r["end"])]
             if len(fits) == 1:

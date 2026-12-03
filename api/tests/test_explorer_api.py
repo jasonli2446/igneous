@@ -285,6 +285,28 @@ def test_the_opening_view_shows_your_org_once_and_never_a_pair_you_rejected(worl
     assert all({e["src"], e["dst"]} != {w.me, w.bo} for e in expanded["edges"])
 
 
+def test_the_first_ring_weighs_your_organizations_by_how_much_they_are_your_life_now(world, client, db):
+    """Acme, where you work now, leads the ring at full strength, and so does a school you left last month; a cafe you
+    left two years ago fades from the day you left, like everything else, and comes after all of it."""
+    w = world
+    cafe = _node(db, "Organization", "org:old-cafe", "Old Cafe")
+    school = _node(db, "Organization", "uni.test", "State University", kind="school")
+    now = datetime.now(UTC)
+    for org, props, start, end in (
+            (cafe, {"roles": [{"title": "Barista", "start": "2022-09", "end": "2024-08"}]}, 1400, 800),
+            (school, {"school": True, "roles": [{"title": "BS", "start": "2022", "end": "2026", "school": True}]}, 1400,
+             30)):
+        db.execute(text("""INSERT INTO edges (src, dst, type, props, extractor, valid_from, valid_to)
+                           VALUES (:me, :o, 'WORKED_AT', CAST(:p AS jsonb), 'profile', :a, :b)"""),
+                   {"me": w.me, "o": org, "p": json.dumps(props), "a": now - timedelta(days=start),
+                    "b": now - timedelta(days=end)})
+    db.execute(text("UPDATE graph_version SET version = version + 1"))
+    ring = client.get("/graph/view").json()["nodes"][1:]
+    strength = {n["id"]: n["strength"] for n in ring}
+    assert [n["id"] for n in ring[:2]] == [w.acme, school] and strength[w.acme] == 1.0 and strength[school] > 0.7
+    assert cafe not in strength or (strength[cafe] < 0.01 and ring[-1]["id"] == cafe)
+
+
 def test_a_pair_you_rejected_stays_out_under_another_address_and_after_a_merge(world, client, db):
     """You said Sam, by his other address, isn't in Atlas, and that Ana isn't in a thread since found to be Atlas: the
     explorer joins neither to Atlas, in the opening view or when Atlas is opened (the reading the derived stages
