@@ -354,7 +354,7 @@ def test_node_summaries_carry_only_opted_in_records_and_names(graph, monkeypatch
 
 
 def test_topic_names_quote_only_opted_in_records(graph, monkeypatch):
-    """What you talk about with someone (#154): each topic's name comes from excerpts of its opted-in records alone, and
+    """What you talk about with someone: each topic's name comes from excerpts of its opted-in records alone, and
     names no node. Sam's mail is opted in and his texts (Pat's number, folded into him) are not: the two topics that
     mix them quote the mail only, and the one only texts hold (dinner) is named by its terms with no call."""
     from mixed_sources import talk

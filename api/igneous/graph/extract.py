@@ -2,7 +2,7 @@
 
 The model returns the exact quoted text for each mention; offsets are computed here by searching the source,
 because models are unreliable at counting characters. A mention whose quote isn't found verbatim is dropped,
-so every stored edge points at real text (criterion 2).
+so every stored edge points at real text.
 """
 import json
 import re

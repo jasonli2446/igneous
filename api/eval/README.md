@@ -1,8 +1,9 @@
 # Evaluation
 
-Two measurements, both on the six-mailbox Enron baseline and both reproducible on a fresh build of it: Ask against a
-gold question set (criterion 4), and entity resolution against labeled pairs (criterion 3). The gold records and the
-labeled pairs are keyed by stable ids, never by database row ids, so they score the same on any build.
+Every measurement here is reproducible on a fresh build of its corpus. Ask and entity resolution run on the
+six-mailbox Enron baseline, the threads and identities on the synthetic persona, and the scale test on ten mailboxes.
+The gold records and the labeled pairs are keyed by stable ids, never by database row ids, so they score the same on
+any build.
 
 ## The corpus
 
@@ -11,11 +12,12 @@ make enron                      # download the mailboxes into data/ (once)
 make baseline EXTRACT=0         # sync lay-k skilling-j allen-p arnold-j delainey-d lavorato-j, then the pipeline
 ```
 
-That is 26,259 emails (13,902 messages after duplicate copies merge). The sync takes about a minute and a half and
-the spine about two minutes; embedding takes most of the time (about 45 minutes on CPU). `EXTRACT=0` makes no model
-calls.
+That is 26,259 emails (13,902 messages after duplicate copies merge). On a 4-core machine the sync took 104 seconds
+and the spine, self and resolve stages 46 (2026-12-02); embedding takes most of the time (about 45 minutes on CPU).
+`EXTRACT=0` skips the extract stage; with nothing opted in to a model (`IGNEOUS_LLM_SOURCES` empty), the build makes
+no model call at all.
 
-## Ask (criterion 4)
+## Ask
 
 `questions.jsonl` holds 82 questions: 50 single-email, 15 multi-hop (asked in terms of email A, answered only by a
 reply B in the same thread), 5 hard multi-hop and 12 unanswerable. A hard multi-hop question comes from a verified
@@ -56,14 +58,14 @@ the database is opted in (`IGNEOUS_LLM_SOURCES=email` on the Enron database); ot
 
 `results/<date>.json` records the numbers and what produced them: the commit, the database and its corpus, the
 models, and the settings. `results/<date>-answers.jsonl` holds every config's answer to each question, its citations
-as keys, for the blind A/B grading criterion 4 calls for and for `--score`.
+as keys, for a blind A/B grading of the answers and for `--score`.
 
 ### Results
 
 Measured 2026-10-18 at commit `3478204` on the baseline (`results/2026-10-18.json`), scored with the metric above.
 Ask at that commit gave the full config 12 passages (8 hits plus up to 4 graph neighbours ranked by embedding
 similarity to the question) and the baseline 8, with no cross-encoder and no question filters; Ask as it ships now
-has not been measured, which needs a Bedrock key (#190).
+has not been measured: that run needs a model key.
 
 | | full (hybrid + graph) | baseline (dense, no graph) |
 |---|---|---|
@@ -100,7 +102,7 @@ among the passages Ask would show the model (`qa.gather`); the seconds are for f
 How the defaults follow: a pool of 16 finds every gold email 24 and 32 find, at about half their p95, so it is
 `IGNEOUS_RERANKER_POOL_SIZE`'s default. The cross-encoder adds one question of 70 over the graph slots, at about seven
 times the time; whether that question, and the order it gives the passages, improves the answers is for the
-model-graded run (#190) to say, and `IGNEOUS_RERANKER_ENABLED=false` trades it for sub-second retrieval meanwhile. The
+model-graded run to say, and `IGNEOUS_RERANKER_ENABLED=false` trades it for sub-second retrieval. The
 graph itself is worth ten questions over the baseline. These timings were taken while other jobs kept the 4-core
 machine at a load of about 6 to 8: an idle machine is faster, the ratios hold.
 
@@ -139,9 +141,10 @@ to 9 on 4 cores:
 An exact search takes time in proportion to the chunks it reads. On a synthetic table of 150,240 chunks (the
 persona's forty times over), the dense query took about 0.25 s with two parallel workers, at a load of 5 to 6. Most of
 that time goes to reading vectors stored out of line (TOAST). With each vector stored in its row, the same scan took
-0.08 s, which is the lever if the scale test (#59) needs one. Rerun with `eval/persona_eval.py` on each build.
+0.08 s. The scale test didn't need that: at its 81,285 chunks a dense search took 0.16 s at p50 (Scale, below).
+Rerun with `eval/persona_eval.py` on each build.
 
-## Entity resolution (criterion 3)
+## Entity resolution
 
 `er_pairs.csv`: 240 Person pairs sampled across the resolver's score range (¼ low, ½ middle, ¼ high), each named by
 the two identities' keys (an email address, or `name:<slug>` for a person model extraction found).
@@ -189,7 +192,7 @@ mark.andrew@ never meets andrews.mark@), an address that spells another person's
 (eva_quearry@ as "Leo Linbeck", an assistant for her principal) merges with no one by name, and a role mailbox
 (postmaster@) is no person. A phone or a name extracted from text still joins on its exact name when no other bearer
 has it, and automated senders are never candidates (two companies' customer_service@ mailboxes). The threshold is 0.5
-because raising it buys little precision for much recall. On that build the resolver scores 1,153 links; Larry Taylor
+because raising it buys little precision for much recall. On that build the resolver scores 1,152 links; Larry Taylor
 stays separate from Liz Taylor, and Kenneth Lay is one node (13 email identities).
 
 ## Life threads and projects
@@ -277,8 +280,8 @@ scratch gives the same graph too.
   internship; the hiring, before either role, is the company's own records.
 - Each placement is by what the thread is, with the model off too: the classes go under Lakeshore University, by its
   email domain or as classes she took while she was there; the Heron field trials, which Mira's LinkedIn description
-  of the internship names, under that role. The Lisbon and Iceland trips and Tidepool, a side project her LinkedIn lists as her own, stay under
-  nothing, though most of their people write from the school's domain.
+  of the internship names, under that role. The Lisbon and Iceland trips and Tidepool, a side project her LinkedIn
+  lists as her own, stay under nothing, though most of their people write from the school's domain.
 - Five people's phone numbers come from her contacts export: Dana's, Owen's and her mother's cards tie each number to
   an address; Priya's and Mira's brother Nico's hold only a number and a name, which resolution joins to their mail.
   All five join their person. A number joins one identity of its person (the card's address, or the mail of that
@@ -292,7 +295,7 @@ scratch gives the same graph too.
 - With the model off, threads keep their fallback names ("Lisbon · Jan-Mar 2025", kind "thread"). `--qa` needs the
   model.
 
-## Scale (criterion 1)
+## Scale
 
 The scale test builds the ten Enron mailboxes `make enron` extracts (the baseline's six and kaminski-v, kean-s,
 dasovich-j and beck-s): 120,139 emails, 51,211 messages once duplicate copies merge, into a database of their own.
@@ -387,6 +390,6 @@ What the scale test found:
   Thomas Thomas, Fang Fang and Locklear Locklear) had a SAME_AS link to themselves. A block holds each person once
   (`graph/resolve.py`), and `tests/test_resolve.py` keeps it so.
 
-## LightRAG on Igneous's graph (criterion 5)
+## LightRAG on Igneous's graph
 
 `lightrag_demo.py` loads `igneous export lightrag` into LightRAG and answers a question from it; see its docstring.

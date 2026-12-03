@@ -2,7 +2,7 @@
 
 Runs on the synthetic persona (`igneous_persona`), a fictional student's two years in every source the Sources page
 reads, and on the Enron corpus (`igneous`) for Ask at scale. Never on `igneous_personal`: personal data is never
-shown in a demo (CLAUDE.md, CO-5).
+shown in a demo (CLAUDE.md, Data and privacy).
 
 ## The persona
 
@@ -181,7 +181,7 @@ Pick 3–4. Each needs no setup beyond registration. Speak as Mira: the server's
    the city's sampling data (September 2025) and the 2026 pilot; what is still open; every statement citing item_ids,
    and `checked` showing nothing cited that the agent didn't read. Asked again, it answers at once from the stored
    briefing. `uv run igneous research "Brief me on the Tidepool project"` prints each step as it happens, and Brief me
-   on Tidepool's panel in the explorer shows them live. This prompt has not been run with the model yet: run it once
+   on Tidepool's panel in the explorer shows them live. This prompt has not been run with the model: run it once
    before recording.
 
 8. **Ask at scale** (the Enron corpus, `igneous-enron`):
@@ -202,8 +202,8 @@ in a fresh session before recording: times depend on the model and on the warm c
 
 ## 4. Capabilities to mention
 
-- **Sources:** 14+, multiple Google accounts with duplicate detection; addresses, LinkedIn profiles and contact
-  cards fold into one person; the resume and LinkedIn are the backbone.
+- **Sources:** 16, and the two demo ones; multiple Google accounts with duplicate detection; addresses, LinkedIn
+  profiles and contact cards fold into one person; the resume and LinkedIn are the backbone.
 - **Structure found, not configured:** trips, classes, jobs and projects from activity bursts, course codes, repos and
   recurring events; a persistent registry keeps them stable across rebuilds; classes and projects sit under the
   school or employer they belong to; course codes are whole identifiers (CS 341 is not ENVS 341), and a class is one
@@ -232,4 +232,4 @@ in a fresh session before recording: times depend on the model and on the warm c
 | A trip or org opens with almost nothing | Its records arrived after the last build. Press Rebuild (or run `igneous pipeline`); the graph switches over when it publishes. |
 | `ask` returns "ask is unavailable" | The server found no model key: run `cd api && uv run igneous connect bedrock` and start a new session. |
 | `ask` says no source is opted in, or answers show `withheld` counts | The server was registered without the persona's opt-ins: run step 6's `igneous mcp install` again. |
-| `me` takes a few seconds | First call after a graph change; it's cached after that. Warm it before recording. |
+| `me` takes a second or more | Each `claude` session starts its own server, which works out the view on its first `me` (1.2 s on the persona) and keeps it until the graph changes. |

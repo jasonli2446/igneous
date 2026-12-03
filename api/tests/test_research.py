@@ -1,4 +1,4 @@
-"""The research agent (#92): its loop and budget, the ledger of what it read, the briefing's citations, its runs
+"""The research agent: its loop and budget, the ledger of what it read, the briefing's citations, its runs
 (POST /research, GET /research/{id}, the cache by graph version), the MCP tool and the CLI. A scripted model stands in
 for the hosted one (tests/scripted_model.py)."""
 import asyncio

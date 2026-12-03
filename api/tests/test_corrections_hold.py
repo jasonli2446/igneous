@@ -1,4 +1,4 @@
-"""Corrections hold through every rebuild (#208): on every kind of derived Project, across thread merges and a
+"""Corrections hold through every rebuild: on every kind of derived Project, across thread merges and a
 person's other addresses, and while a rebuild writes; and every correction answers with what it changed and the id
 that undoes it."""
 import json

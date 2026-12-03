@@ -5,7 +5,7 @@
 The tools call the readers the explorer and the HTTP API call (graph/traversal.py, graph/find.py, graph/summary.py,
 graph/person_topics.py, items.py, timeline.py, graph/history.py, rag/), each through a read-only database session.
 What a tool returns reaches the model its client runs, an outbound path for the user's records like a hosted model's
-prompt (CO-1), so every answer goes through igneous/disclosure.py: text only from the sources opted in to hosted models
+prompt, so every answer goes through igneous/disclosure.py: text only from the sources opted in to hosted models
 (IGNEOUS_LLM_SOURCES), names only of the people and things those records name, and counts of the rest (`withheld`).
 With nothing opted in, the default, the tools return the graph's structure and counts only.
 

@@ -1,4 +1,4 @@
-"""The thread registry keeps a found thread found (#208): a failed or missing judgment never rejects a candidate, a
+"""The thread registry keeps a found thread found: a failed or missing judgment never rejects a candidate, a
 thread named without the model is judged once its records may be read, the model budget goes only to what is new,
 merged threads keep every record, and a thread whose row or org is gone leaves the graph. Seeds and resume terms
 match whole names, never part of a word or a generic word."""

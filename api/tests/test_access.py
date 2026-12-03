@@ -1,4 +1,5 @@
-"""The API answers only local callers: the web app's origin and the API's own pages, by a local host name (#209)."""
+"""The API answers only local callers: the web app's origin and the API's own pages, by a local host name. Its own
+docs page lists every route under one group."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -54,3 +55,17 @@ def test_another_sites_form_post_never_runs(client):
 def test_the_apis_own_docs_page_may_call_it(client):
     assert client.get("/health", headers={"origin": API}).status_code == 200
     assert client.get("/health", headers={"origin": "http://127.0.0.1:8000"}).status_code == 403  # another origin
+
+
+def test_the_docs_page_lists_every_route_under_one_group(client):
+    spec = client.get("/openapi.json").json()
+    groups = {t["name"] for t in spec["tags"]}
+    assert groups == {t["name"] for t in main.TAGS} and "computer" in spec["info"]["description"]
+    operations = [(path, method, op) for path, ops in spec["paths"].items() for method, op in ops.items()]
+    assert len(operations) > 40
+    for path, method, op in operations:
+        assert len(op["tags"]) == 1 and op["tags"][0] in groups, (method, path, op.get("tags"))
+    tag = {(path, method): op["tags"][0] for path, method, op in operations}
+    assert tag["/health", "get"] == "Health" and tag["/ask", "post"] == "Search and Ask"
+    assert tag["/graph/view", "get"] == "Explorer" and tag["/facts", "post"] == "Corrections"
+    assert tag["/sources", "get"] == "Sources" and tag["/research", "post"] == "Research"

@@ -140,7 +140,7 @@ def build() -> dict:
 
 
 def talk(g: dict) -> dict:
-    """Make Sam and Pat one person with conversations to cluster (person topics, #154): Pat's number folded into Sam,
+    """Make Sam and Pat one person with conversations to cluster (person topics): Pat's number folded into Sam,
     each record a vector (what its source's records share, plus its topic: Atlas, Atlas platform), and three texts
     about something else (dinner) that only the texts hold. Returns `g` with the texts' Message ids as g["dinner"]."""
     from igneous.config import settings

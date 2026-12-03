@@ -1,4 +1,4 @@
-"""The explorer's read API (#209): one identity per person, nothing hidden and no service anywhere, bounds and 404s,
+"""The explorer's read API: one identity per person, nothing hidden and no service anywhere, bounds and 404s,
 the empty state, where every edge came from, and no dead routes.
 
 A small graph has the traps a real mailbox has: you and Sam each have two addresses merged into one person, a one-on-one
