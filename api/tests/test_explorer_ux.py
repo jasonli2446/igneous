@@ -62,12 +62,41 @@ def test_your_own_summary_is_written_to_you():
     assert summary.fallback(you) == ('You appear in 40 messages, from Jan 2001 to Jun 2001. You talk most with Bo '
                                      'Sample (12). Your busiest group conversation is "Secret Chat".')
     prompt, _used = summary.prompt_for(you, frozenset({"email"}), [], {1, 2})
-    assert prompt.startswith('Item: Ada Example (the person whose graph this is: write to them as "you")')
-    # On someone else's panel, you are "you" too.
+    assert prompt.startswith("Item: you (the person whose graph this is)") and "Ada Example" not in prompt
+    # On someone else's panel, you are "you" too, never named.
     theirs = facts()
     theirs["connections"][0] = {**theirs["connections"][0], "you": True}
     assert "They talk most with you (12)." in summary.fallback(theirs)
-    assert "- Person Bo Sample (you): 12 messages" in summary.prompt_for(theirs, frozenset({"email"}), [], {1, 2})[0]
+    prompt = summary.prompt_for(theirs, frozenset({"email"}), [], {1, 2})[0]
+    assert "- you: 12 messages together" in prompt and "Bo Sample" not in prompt
+
+
+def test_the_model_writes_to_you_and_ranks_only_what_the_facts_rank(db, monkeypatch):
+    """Read by the model, the student's summaries named her in the third person ("a central contact for Mira
+    Castellanos") and ranked a colleague among her contacts from that colleague's own counts ("Priya Raman has been
+    your most frequent contact": third, by messages), and read "none in the last 30 days" against no day (#350). The
+    prompt names you only as "you", gives no count relative to a day it doesn't state, and its instructions say who
+    reads the note and that a count with you is no rank. A stand-in writes as the model did: about you as the prompt
+    names you, and ranking whoever the prompt lists first."""
+    sent = []
+
+    def model(system, user):
+        sent.append((system, user))
+        first = user.splitlines()[2].removeprefix("- ").split(":")[0].removeprefix("Person ")
+        return f"Ada Example's most frequent contact is {first}." if "rank" not in system else f"Ada writes with {first}."
+
+    theirs = facts()
+    theirs["connections"][0] = {**theirs["connections"][0], "name": "Mo Self", "you": True}
+    named(monkeypatch)
+    monkeypatch.setattr(summary, "gather", lambda s, n: theirs)
+    monkeypatch.setattr(summary, "snippets", lambda s, n, src: [])
+    monkeypatch.setattr(summary.settings, "llm_enabled", True)
+    monkeypatch.setattr(summary.settings, "llm_sources", "email")
+    out = summary.summarize(db, 1, model=model)
+    ((system, user),) = sent
+    assert out["summary"] == "Ada writes with you." and "Mo Self" not in user
+    assert 'call them "you", never by name' in system and "where they rank among your contacts" in system
+    assert "last 30 days" not in user and user.splitlines()[1] == "Messages: 40, from Jan 2001 to Jun 2001"
 
 
 def named(monkeypatch):

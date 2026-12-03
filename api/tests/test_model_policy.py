@@ -484,9 +484,10 @@ def test_node_summaries_carry_only_opted_in_records_and_names(graph, monkeypatch
 
 
 def test_topic_names_quote_only_opted_in_records(graph, monkeypatch):
-    """What you talk about with someone: each topic's name comes from excerpts of its opted-in records alone, and
-    names no node. Sam's mail is opted in and his texts (Pat's number, folded into him) are not: the two topics that
-    mix them quote the mail only, and the one only texts hold (dinner) is named by its terms with no call."""
+    """What you talk about with someone: each topic's name comes from excerpts of its opted-in records alone, and the
+    words that set it apart are read from those records too; it names no node. Sam's mail is opted in and his texts
+    (Pat's number, folded into him) are not: the two topics that mix them quote the mail only, and the one only texts
+    hold (dinner) is named by its terms with no call."""
     from mixed_sources import talk
 
     from igneous.graph.person_topics import person_topics
@@ -498,6 +499,7 @@ def test_topic_names_quote_only_opted_in_records(graph, monkeypatch):
     topics = out["lately"] + out["earlier"]
     assert len(topics) == 3 and len(rec.prompts) == 2 and rec.leaked() == []
     assert all("Atlas status from the Robotics Lab" in p for p in rec.prompts)
+    assert all("What sets it apart from their other conversations:" in p for p in rec.prompts)
     assert all("Sam Shared" not in p and "Me Myself" not in p for p in rec.prompts)  # no node is named
     dinner = next(t for t in topics if any("dinner" in term for term in t["terms"]))
     assert dinner["named_by"] == "terms" and dinner["records"] == 3

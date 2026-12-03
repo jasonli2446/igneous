@@ -24,8 +24,10 @@ HALF_LIFE_DAYS, split among the others on it. A topic with a record in the last 
 those records' weight; the rest are "earlier", ranked by all of theirs.
 
 Names: with hosted models on and some of a topic's records in opted-in sources (llm.allowed_sources), one cheap-model
-call names it from short excerpts of those records alone, under the rule every prompt follows (igneous/llm.py): the
-prompt carries no other text and names no node. Names are cached by their exact prompt in llm_cache, and a request
+call names it from short excerpts of those records alone and the words that set them apart from the rest of the
+person's opted-in conversations (its distinctive terms, below), under the rule every prompt follows (igneous/llm.py):
+the prompt carries no other text and names no node. A name says what sets its topic apart, so two topics about one
+kind of thing (dinners you cook together) are named for what each is about, never alike in other words. Names are cached by their exact prompt in llm_cache, and a request
 makes at most NAME_BUDGET calls. Otherwise, and whenever a call fails, a topic is named by its distinctive terms: the
 words and phrases its records use far more than the person's other records do.
 
@@ -70,12 +72,15 @@ TERMS = 3               # terms in a name made from them
 NAME_BUDGET = 12        # model calls per request
 EXCERPTS = 8            # records a naming prompt quotes
 EXCERPT_CHARS = 220
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"
 
 SYSTEM = (
     "You name one topic of someone's conversations with a person they know. You get short excerpts of the messages "
-    "about it, newest first. Reply with the topic's name, 2 to 6 words, the way they would say it: 'the Lisbon trip', "
-    "'rent and the landlord', 'CS 401 homework'. Use only what the excerpts say. No dates, no quotation marks.")
+    "about it, newest first, and the words that set it apart from their other conversations with that person. Reply "
+    "with the topic's name, 2 to 6 words, the way they would say it: 'the Lisbon trip', 'rent and the landlord', "
+    "'CS 401 homework'. The name says what sets this topic apart, as those words do, never only what kind of talk it "
+    "is: 'cooking dinner together' would fit every dinner they cook, 'the soup recipe' fits one. Use only what the "
+    "excerpts say. No dates, no quotation marks.")
 SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"],
           "additionalProperties": False}
 
@@ -457,15 +462,21 @@ def name_from_terms(found: list[str]) -> str | None:
     return " · ".join(found) if found else None
 
 
-def prompt(records: tuple[Record, ...], members: tuple[int, ...], sources: frozenset[str]) -> tuple[str, list[int]]:
+def prompt(records: tuple[Record, ...], members: tuple[int, ...], sources: frozenset[str],
+           pool: list[int] = ()) -> tuple[str, list[int]]:
     """A naming prompt's user message, from the EXCERPTS members nearest the cluster's centre whose source is in
-    `sources`, newest first, and the records it quotes. ('', []) when none may be quoted."""
+    `sources`, newest first, and the words that set those members apart from the rest of `pool` (the person's records:
+    `terms`, read from records in `sources` alone), and the records it quotes. ('', []) when none may be quoted."""
     quoted = [i for i in members if records[i].source in sources and records[i].excerpt][:EXCERPTS]
     quoted.sort(key=lambda i: (records[i].at, records[i].id), reverse=True)
     if not quoted:
         return "", []
     lines = [f"- {when.day(records[i].at)}: {records[i].excerpt}" for i in quoted]  # the day in your zone
-    return "Excerpts:\n" + "\n".join(lines), [records[i].id for i in quoted]
+    apart = terms(records, [i for i in members if records[i].source in sources],
+                  [i for i in pool if records[i].source in sources]) if pool else []
+    return ("Excerpts:\n" + "\n".join(lines)
+            + (f"\nWhat sets it apart from their other conversations: {', '.join(apart)}" if apart else ""),
+            [records[i].id for i in quoted])
 
 
 def cache_key(user: str) -> str:
@@ -588,8 +599,9 @@ def named_by_model(c: Clustered, shown: list[Topic], sources: frozenset[str], ma
     """{index in `shown`: name} for the topics a model named (cached) or names now (when `may_call`), each from
     excerpts of its records in `sources` only."""
     prompts = {}
+    pool = list(range(len(c.records)))
     for t, topic in enumerate(shown):
-        user, _quoted = prompt(c.records, topic.cluster.members, sources)
+        user, _quoted = prompt(c.records, topic.cluster.members, sources, pool)
         if user:
             prompts[t] = user
     return model_names(prompts, model, may_call=may_call) if prompts else {}

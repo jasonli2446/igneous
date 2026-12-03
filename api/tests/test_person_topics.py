@@ -8,6 +8,7 @@ talk about everything else, so the topics are what the clustering must find once
 The traps are a notification, a message Dana sent only to Bo, a record not embedded yet, and a hidden thread.
 """
 import json
+import re
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
@@ -238,6 +239,42 @@ def test_the_model_names_each_topic_once_within_its_budget(talk, monkeypatch):
     out = topics(t, model=model)
     assert out["lately"][0]["named_by"] == "terms" and all("tomatoes" not in c for c in calls)
     assert all("Lisbon tram" not in c for c in calls)  # the group chat's texts aren't quoted either
+
+
+def test_two_topics_of_one_kind_are_named_for_what_sets_each_apart(talk, monkeypatch):
+    """You and Dana cook dinner together often, pesto pasta one week and soup another: two topics of one kind. Named
+    each from its own excerpts alone, the model called the student's three such topics "making dinner together",
+    "cooking dinner together" and "cooking and sharing meals" (#350). Each prompt now says what sets its topic apart
+    from the rest of your conversations with them (its distinctive words, from opted-in records only), and the name
+    says it. A stand-in names as the model did: by the kind of talk, unless the prompt says what sets the topic apart."""
+    t = talk
+    for i, days in enumerate((70, 72, 74)):
+        t.say(f"pesto{i}", t.dana, [t.me], days, 4, f"[19:00] Dana Kim: making dinner tonight, pesto pasta again ({i})")
+    for i, days in enumerate((90, 92, 94)):
+        t.say(f"soup{i}", t.me, [t.dana], days, 5, f"[19:00] Me Myself: making dinner tonight, a big pot of soup ({i})")
+    t.s.execute(text("UPDATE graph_version SET version = version + 1"))
+    sent = []
+
+    def model(system, user):
+        sent.append(user)
+        apart = re.search(r"^What sets it apart from their other conversations: (.*)$", user, re.M)
+        return f"the {apart.group(1).split(', ')[0]}" if apart else "cooking dinner together"
+
+    monkeypatch.setattr(settings, "llm_enabled", True)
+    monkeypatch.setattr(settings, "llm_sources", "gmail,imessage")
+    out = topics(t, model=model)
+    shown_ = out["lately"] + out["earlier"]
+    dinner = {kind: x["name"] for x in shown_ for kind in ("pesto pasta", "soup") if kind in x["terms"]}
+    assert dinner["pesto pasta"] != dinner["soup"] and len({x["name"] for x in shown_}) == len(shown_), dinner
+    apart = [u.splitlines()[-1] for u in sent]
+    assert any("pesto pasta" in a for a in apart) and any("soup" in a for a in apart)
+    assert "never only what kind of talk it is" in pt.SYSTEM
+    # The words come from opted-in records only: with the texts out, the dinners (all texts) aren't named by the model.
+    monkeypatch.setattr(settings, "llm_sources", "gmail")
+    sent.clear()
+    out = topics(t, model=model)
+    assert not any("pesto" in u or "soup" in u for u in sent)
+    assert {x["named_by"] for x in out["lately"] + out["earlier"] if "pesto" in " ".join(x["terms"])} == {"terms"}
 
 
 def test_a_request_spends_at_most_its_budget_and_a_failure_keeps_the_terms(talk, monkeypatch):

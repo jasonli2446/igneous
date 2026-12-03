@@ -7,7 +7,8 @@ evidence (the messages two people share, the records behind someone's organizati
 A model writes the summary only under the rule every hosted call follows (igneous/llm.py): the prompt names the node
 and its connections only when `llm.visible_nodes` allows it and every source behind the connection is opted in
 (IGNEOUS_LLM_SOURCES); any other connection is a count. It carries no record text except a few subject lines from
-opted-in records. Model summaries are cached in `llm_cache`, keyed by node and a hash of the exact prompt, so they
+opted-in records. The note is written to you: the prompt calls you "you", never by your name, and gives only facts
+that hold whenever it is read (when the messages began and ended, never how many came "lately"). Model summaries are cached in `llm_cache`, keyed by node and a hash of the exact prompt, so they
 refresh when the node's connections change. With the model off, unconfigured, or failing, or nothing it may name, a
 deterministic summary built from the same facts is returned instead.
 """
@@ -26,15 +27,18 @@ from igneous.graph.traversal import category, label, names
 from igneous.graph.visibility import group_conversation, shown, visible
 
 log = logging.getLogger(__name__)
-PROMPT_VERSION = "v2"
+PROMPT_VERSION = "v3"
 MAX_CONNECTIONS = 14
 NO_SUBJECT = ("(no subject)", "")
 SCHEMA = {"type": "object", "properties": {"summary": {"type": "string"}}, "required": ["summary"],
           "additionalProperties": False}
 SYSTEM = (
     "You write a short note, 2 to 4 plain sentences, about how one item in someone's personal knowledge graph "
-    "connects to the rest of it. Use only the facts provided. Refer to people and things by name, never by id or "
-    "number code. Do not speculate about motives or content you were not given. No markdown, no lists.")
+    "connects to the rest of it. The note is for the person whose graph it is: call them \"you\", never by name or in "
+    "the third person, even where a record or a file names them. Use only the facts provided, and say what they show, "
+    "not what the connections mean or represent. Compare or rank only what the facts compare: someone's messages with "
+    "you don't say where they rank among your contacts. Refer to people and things by name, never by id or number "
+    "code. Do not speculate about motives or content you were not given. No markdown, no lists.")
 
 LABEL = {"Thread": "conversation", "Organization": "organization", "Person": "person"}
 # How someone's organization is known, by the extractor of the WORKED_AT or MEMBER_OF link.
@@ -266,18 +270,16 @@ def prompt_for(facts: dict, sources: frozenset[str], snips: list[dict], visible_
     """The user prompt, plus the source items it drew on. `visible_ids` are the nodes the model policy lets it name
     (llm.visible_nodes); every other connection is a count."""
     node, stats = facts["node"], facts["stats"]
-    what = ("the person whose graph this is: write to them as \"you\"" if node.get("you")
-            else LABEL.get(node["type"], node["type"].lower()))
-    lines = [f"Item: {node['name']} ({what})"]
+    lines = ["Item: you (the person whose graph this is)" if node.get("you")
+             else f"Item: {node['name']} ({LABEL.get(node['type'], node['type'].lower())})"]
     if stats.get("messages"):
-        lines.append(f"Messages: {stats['messages']:,}, from {_month(stats.get('first'))} to {_month(stats.get('last'))}"
-                     f"; {stats.get('recent', 0)} in the last 30 days")
+        lines.append(f"Messages: {stats['messages']:,}, from {_month(stats.get('first'))} to {_month(stats.get('last'))}")
     if stats.get("total_people"):
         lines.append(f"People involved: {stats['total_people']}")
     named = [c for c in facts["connections"] if _allowed(c, sources, visible_ids)]
     counted = [c for c in facts["connections"] if not _allowed(c, sources, visible_ids)]
     for c in named:
-        lines.append(f"- {c['type']} {c['name']}{' (you)' if c.get('you') else ''}: {c['why']}")
+        lines.append(f"- you: {c['why']}" if c.get("you") else f"- {c['type']} {c['name']}: {c['why']}")
     by_type: dict[str, int] = {}
     for c in counted:
         by_type[c["type"]] = by_type.get(c["type"], 0) + 1
