@@ -27,9 +27,10 @@ Names: with hosted models on and some of a topic's records in opted-in sources (
 call names it from short excerpts of those records alone and the words that set them apart from the rest of the
 person's opted-in conversations (its distinctive terms, below), under the rule every prompt follows (igneous/llm.py):
 the prompt carries no other text and names no node. A name says what sets its topic apart, so two topics about one
-kind of thing (dinners you cook together) are named for what each is about, never alike in other words. Names are cached by their exact prompt in llm_cache, and a request
-makes at most NAME_BUDGET calls. Otherwise, and whenever a call fails, a topic is named by its distinctive terms: the
-words and phrases its records use far more than the person's other records do.
+kind of thing (dinners you cook together) are named for what each is about, never alike in other words. Names are
+cached by their exact prompt in llm_cache, and a request makes at most NAME_BUDGET calls. Otherwise, and whenever a
+call fails, a topic is named by its distinctive terms: the words and phrases its records use far more than the
+person's other records do.
 
 The clusters are kept per (person, graph version) (graph/dirty.py); weights, the lately split and names are worked out
 per request.
@@ -78,9 +79,9 @@ SYSTEM = (
     "You name one topic of someone's conversations with a person they know. You get short excerpts of the messages "
     "about it, newest first, and the words that set it apart from their other conversations with that person. Reply "
     "with the topic's name, 2 to 6 words, the way they would say it: 'the Lisbon trip', 'rent and the landlord', "
-    "'CS 401 homework'. The name says what sets this topic apart, as those words do, never only what kind of talk it "
-    "is: 'cooking dinner together' would fit every dinner they cook, 'the soup recipe' fits one. Use only what the "
-    "excerpts say. No dates, no quotation marks.")
+    "'CS 401 homework'. The name says what sets this topic apart, from the most telling of those words (a dish, a "
+    "place, a thing), never only what kind of talk it is: 'cooking dinner together' would fit every dinner they cook, "
+    "'the soup recipe' fits one. Use only what the excerpts say. No dates, no quotation marks.")
 SCHEMA = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"],
           "additionalProperties": False}
 

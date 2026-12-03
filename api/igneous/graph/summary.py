@@ -7,10 +7,13 @@ evidence (the messages two people share, the records behind someone's organizati
 A model writes the summary only under the rule every hosted call follows (igneous/llm.py): the prompt names the node
 and its connections only when `llm.visible_nodes` allows it and every source behind the connection is opted in
 (IGNEOUS_LLM_SOURCES); any other connection is a count. It carries no record text except a few subject lines from
-opted-in records. The note is written to you: the prompt calls you "you", never by your name, and gives only facts
-that hold whenever it is read (when the messages began and ended, never how many came "lately"). Model summaries are cached in `llm_cache`, keyed by node and a hash of the exact prompt, so they
-refresh when the node's connections change. With the model off, unconfigured, or failing, or nothing it may name, a
-deterministic summary built from the same facts is returned instead.
+opted-in records. The note is written to you, its reader: the prompt names you on its Reader line (by your name only
+when the policy lets it, so the model knows you where a record, a file or an event names you), says whose messages a
+person's counts are (theirs, on their panel: never a rank among your contacts), and gives only facts that hold
+whenever it is read (when the messages began and ended, never how many came "lately"). Model summaries are cached in
+`llm_cache`, keyed by node and a hash of the exact prompt, so they refresh when the node's connections change. With
+the model off, unconfigured, or failing, or nothing it may name, a deterministic summary built from the same facts is
+returned instead.
 """
 import hashlib
 import logging
@@ -34,11 +37,12 @@ SCHEMA = {"type": "object", "properties": {"summary": {"type": "string"}}, "requ
           "additionalProperties": False}
 SYSTEM = (
     "You write a short note, 2 to 4 plain sentences, about how one item in someone's personal knowledge graph "
-    "connects to the rest of it. The note is for the person whose graph it is: call them \"you\", never by name or in "
-    "the third person, even where a record or a file names them. Use only the facts provided, and say what they show, "
-    "not what the connections mean or represent. Compare or rank only what the facts compare: someone's messages with "
-    "you don't say where they rank among your contacts. Refer to people and things by name, never by id or number "
-    "code. Do not speculate about motives or content you were not given. No markdown, no lists.")
+    "connects to the rest of it. The note is for the person whose graph it is, its reader: call them \"you\" and "
+    "\"your\", never by name or in the third person, also where a name, file or event names them (\"your resume\", "
+    "\"your 1:1 with Priya\"). Use only the facts provided: say what they show, never what they suggest or amount to "
+    "(no \"suggesting\", \"appears to\", \"network\", \"hub\") or what they leave out. Compare or rank only what "
+    "the facts compare: on someone's panel the counts are their messages, which say nothing of how they rank among "
+    "your contacts. Refer to people and things by name, never by id or number code. No markdown, no lists.")
 
 LABEL = {"Thread": "conversation", "Organization": "organization", "Person": "person"}
 # How someone's organization is known, by the extractor of the WORKED_AT or MEMBER_OF link.
@@ -241,7 +245,9 @@ def gather(s: Session, node_id: int) -> dict:
     for k in ("first", "last"):
         if isinstance(stats.get(k), datetime):
             stats[k] = stats[k].isoformat()
-    return {"node": node, "stats": stats, "connections": conns}
+    reader = s.execute(text("SELECT id, name FROM nodes WHERE id = :i"), {"i": me}).first() if me else None
+    return {"node": node, "stats": stats, "connections": conns,
+            "reader": {"id": reader.id, "name": label(reader.name, "Person", named)} if reader else None}
 
 
 def snippets(s: Session, node_id: int, sources: frozenset[str], limit: int = 4) -> list[dict]:
@@ -270,14 +276,20 @@ def prompt_for(facts: dict, sources: frozenset[str], snips: list[dict], visible_
     """The user prompt, plus the source items it drew on. `visible_ids` are the nodes the model policy lets it name
     (llm.visible_nodes); every other connection is a count."""
     node, stats = facts["node"], facts["stats"]
-    lines = ["Item: you (the person whose graph this is)" if node.get("you")
+    reader = facts.get("reader") or {}
+    lines = [f"Reader: you, {reader['name']}" if reader and reader["id"] in visible_ids else "Reader: you",
+             "Item: you" if node.get("you")
              else f"Item: {node['name']} ({LABEL.get(node['type'], node['type'].lower())})"]
     if stats.get("messages"):
-        lines.append(f"Messages: {stats['messages']:,}, from {_month(stats.get('first'))} to {_month(stats.get('last'))}")
+        lines.append(f"Messages: {stats['messages']:,}, "
+                     f"from {_month(stats.get('first'))} to {_month(stats.get('last'))}")
     if stats.get("total_people"):
         lines.append(f"People involved: {stats['total_people']}")
     named = [c for c in facts["connections"] if _allowed(c, sources, visible_ids)]
     counted = [c for c in facts["connections"] if not _allowed(c, sources, visible_ids)]
+    if node["type"] == "Person" and named:
+        lines.append("Your connections, counting your messages:" if node.get("you")
+                     else f"Connections of {node['name']}, counting {node['name']}'s messages:")
     for c in named:
         lines.append(f"- you: {c['why']}" if c.get("you") else f"- {c['type']} {c['name']}: {c['why']}")
     by_type: dict[str, int] = {}
@@ -363,7 +375,8 @@ def summarize(s: Session, node_id: int, model=_model_summary) -> dict:
     highlights = [{k: c[k] for k in ("id", "name", "type", "category", "why")} for c in facts["connections"]]
     body = {"summary": "", "highlights": highlights, "sources": [], "generated_by": "fallback"}
     node_id = facts["node"]["id"]
-    may_name = visible_nodes(s, [node_id, *(c["id"] for c in facts["connections"])], sources) \
+    reader = [facts["reader"]["id"]] if facts.get("reader") else []
+    may_name = visible_nodes(s, [node_id, *reader, *(c["id"] for c in facts["connections"])], sources) \
         if settings.llm_enabled and sources else set()
     # The prompt names the node itself, so the policy must let it be named, and it must have something to say.
     if node_id in may_name and any(_allowed(c, sources, may_name) for c in facts["connections"]):
